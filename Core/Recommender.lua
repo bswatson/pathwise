@@ -88,6 +88,7 @@ function Rec.BuildTasks(log, player, level, settings)
     for _, q in ipairs(log) do ctx.projected[q.questId] = true end
 
     for _, q in ipairs(log) do
+        ns.Yield()
         local id = q.questId
         if q.complete == -1 then
             info.failed[#info.failed + 1] = q
@@ -197,7 +198,7 @@ function Rec.BuildZoneIndexAsync()
             push(dungeonIndex, dungeon, questId)
             if src.IsDungeonQuest(questId) then dungeonTagged[dungeon] = true end
         end
-        if i % 250 == 0 then coroutine.yield() end
+        ns.Yield()
     end
     -- Places like the Deeprun Tram are in Questie's dungeon list but hold no dungeon-tagged quests.
     for areaId in pairs(dungeonIndex) do
@@ -207,8 +208,16 @@ function Rec.BuildZoneIndexAsync()
     Rec.dungeonIndex = dungeonIndex
 end
 
----Is this a quest the player could and would sensibly pick up now?
-function Rec.IsCandidate(questId, level, settings)
+-- Answers that only change when you accept, hand in or abandon a quest or level up (Pathwise.lua calls
+-- Rec.ClearCaches then). Asking Questie whether a quest is doable is slow, and the same few hundred
+-- quests are asked about on every re-plan.
+local candidateCache, xpCache, chainCache = {}, {}, {}
+
+function Rec.ClearCaches()
+    candidateCache, xpCache, chainCache = {}, {}, {}
+end
+
+local function checkCandidate(questId, level, settings)
     local src = S()
     if src.InLog(questId) or src.IsCompleted(questId) then return false end
     local qLevel, req = src.QuestLevels(questId)
@@ -217,8 +226,32 @@ function Rec.IsCandidate(questId, level, settings)
     if src.IsTrivial(qLevel) then return false end
     if src.IsRepeatable(questId) then return false end
     if not settings.includeDungeons and src.IsDungeonOrRaid(questId) then return false end
+    if not settings.includePvP and src.IsPvP(questId) then return false end
     if not src.HasWorldStarter(questId) or not src.IsStarterFriendly(questId) then return false end
     return src.IsDoable(questId)
+end
+
+---Is this a quest the player could and would sensibly pick up now?
+function Rec.IsCandidate(questId, level, settings)
+    local sig = level .. ":" .. tostring(settings.includeDungeons) .. ":" .. tostring(settings.includePvP)
+        .. ":" .. settings.maxLevelAbove
+    local cache = candidateCache[sig]
+    if not cache then cache = {}; candidateCache[sig] = cache end
+    local v = cache[questId]
+    if v == nil then
+        v = checkCandidate(questId, level, settings)
+        cache[questId] = v
+    end
+    return v
+end
+
+local function questXP(questId)
+    local v = xpCache[questId]
+    if v == nil then
+        v = S().QuestXP(questId)
+        xpCache[questId] = v
+    end
+    return v
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -243,7 +276,7 @@ Rec.NEW_CONTENT_BONUS = 1.5        -- new (Forever) quests count as worth this m
 ---Each leg is one way (the walk back to the route is not counted), so a quest whose work is off the
 ---route reads as roughly half its real cost. It ranks quests fairly against each other.
 ---@return table? estimate {detour, startAnchor, startDistance, objAnchor, areaId}, nil without a fixed giver
-local function estimateDetour(questId, anchors, player)
+local function estimateDetour(questId, anchors, player, limit)
     local src = S()
     local startC = candidatesFor(src.StarterPoints(questId), player)
     if #startC == 0 then return nil end
@@ -252,6 +285,8 @@ local function estimateDetour(questId, anchors, player)
         local a, d = nearestStop(c, anchors)
         if not dStart or d < dStart then bestStart, startAnchor, dStart = c, a, d end
     end
+    -- The giver alone is already too far: skip the (much costlier) objectives.
+    if limit and dStart >= limit then return {detour = dStart, startDistance = dStart, areaId = bestStart.areaId} end
     local dObj, objAnchor = 0, nil
     for _, o in ipairs(src.ObjectivesFromDB(questId)) do
         local c = candidatesFor(o.points, bestStart)
@@ -322,7 +357,7 @@ function Rec.Suggest(plan, settings)
     local out, seen = {}, {}
     local function add(questId, est, attunement)
         local level = src.QuestLevels(questId)
-        local xp = src.QuestXP(questId)
+        local xp = questXP(questId)
         local isNew = src.IsNewContent(questId)
         local entry = {
             questId = questId, name = src.QuestName(questId), level = level, xp = xp, isNew = isNew,
@@ -349,8 +384,9 @@ function Rec.Suggest(plan, settings)
 
     for area in pairs(zones) do
         for _, questId in ipairs(Rec.zoneIndex[area] or {}) do
+            ns.Yield()
             if not seen[questId] and Rec.IsCandidate(questId, plan.level, settings) then
-                local est = estimateDetour(questId, anchors, plan.player)
+                local est = estimateDetour(questId, anchors, plan.player, settings.maxDetour)
                 if est and est.detour < settings.maxDetour then
                     local qLevel = src.QuestLevels(questId)
                     if not src.IsReducedXP(qLevel, plan.level) or Rec.IsQuickDetour(questId, est, settings) then
@@ -386,6 +422,7 @@ end
 ---The full chain of quests leading to `goal`, prerequisites first. For "any one of" prerequisites the
 ---one you already did is followed, else the first one meant for your character.
 local function chainOf(goal)
+    if chainCache[goal] then return chainCache[goal] end
     local src = S()
     local order, seen = {}, {}
     local function visit(questId, depth)
@@ -410,13 +447,15 @@ local function chainOf(goal)
         order[#order + 1] = questId
     end
     visit(goal, 0)
+    chainCache[goal] = order
     return order
 end
 Rec.ChainOf = chainOf
 
 ---Where you stand on every dungeon key and raid attunement in ns.Attunements.
 ---@return table[] {name, kind, unlocks, done, total, complete, next = {{questId, name, level, req, state, giver, giverArea}}}
----state: "log" (in your quest log), "available" (pick it up now), "locked" (level or an earlier step).
+---state: "log" (in your quest log) or "available" (pick it up now). Steps you cannot take yet are not
+---listed, and a chain with nothing you can do right now is left out until you can.
 function Rec.Attunements(level)
     local src = S()
     local out = {}
@@ -432,9 +471,9 @@ function Rec.Attunements(level)
         if #goals > 0 then
             local entry = {name = a.name, kind = a.kind, unlocks = a.unlocks, complete = complete, next = {}, done = 0, total = 0}
             if not complete then
+                ns.Yield()
                 local chain = chainOf(goals[1])
                 entry.total = #chain
-                local firstLocked
                 for _, questId in ipairs(chain) do
                     if src.IsCompleted(questId) then
                         entry.done = entry.done + 1
@@ -451,19 +490,13 @@ function Rec.Attunements(level)
                         else
                             step.state = "locked"
                         end
-                        if step.state ~= "locked" then
-                            entry.next[#entry.next + 1] = step
-                        elseif not firstLocked then
-                            firstLocked = step
-                        end
+                        if step.state ~= "locked" then entry.next[#entry.next + 1] = step end
                     end
                 end
-                -- Nothing to do right now: show the first step that is still out of reach, and why.
-                if #entry.next == 0 and firstLocked then entry.next[1] = firstLocked end
             else
                 entry.done, entry.total = 1, 1
             end
-            out[#out + 1] = entry
+            if complete or #entry.next > 0 then out[#out + 1] = entry end
         end
     end
     return out
@@ -484,7 +517,7 @@ function Rec.BuildZoneSummaryAsync(level, settings)
         local count, newCount, minL, maxL = 0, 0, nil, nil
         for _, questId in ipairs(ids) do
             n = n + 1
-            if n % 150 == 0 then coroutine.yield() end
+            ns.Yield()
             if Rec.IsCandidate(questId, level, settings) then
                 local qLevel = src.QuestLevels(questId)
                 if not src.IsReducedXP(qLevel, level) then
@@ -566,6 +599,7 @@ function Rec.DungeonAdvice(level, settings)
         {__index = settings})
     local out = {}
     for areaId, ids in pairs(Rec.dungeonIndex) do
+        ns.Yield()
         local minL, maxL
         for _, questId in ipairs(ids) do
             local qLevel = src.QuestLevels(questId)

@@ -15,6 +15,7 @@ local DEFAULTS = {
     lowLevelMaxDetour = 150, -- yards: reduced-XP quests only when pickup and hand-in are this close to your route
     lowLevelMaxSeconds = 120, -- seconds: ... and their objectives take no longer than this
     includeDungeons = false,
+    includePvP = false,     -- PvP, arena and battleground quests
     maxZones = 3,
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here
     replanDistance = 200,   -- yards moved before the plan is redone
@@ -29,78 +30,140 @@ end
 ns.Print = print
 
 ---------------------------------------------------------------------------------------------------
--- Background jobs: long scans run a slice per frame so the game never stutters.
+-- Background jobs: all heavy work runs a slice per frame so the game never stutters.
+-- Work code calls ns.Yield() often; it only actually pauses once the slice has used its budget.
 ---------------------------------------------------------------------------------------------------
 
 local jobs = {}
 local jobFrame = CreateFrame("Frame")
-local FRAME_BUDGET = 0.004 -- seconds of work per frame
+local FRAME_BUDGET_MS = 3    -- total Pathwise work per frame
+local SLICE_MS = 1.5         -- a job pauses after this much work, so one frame can serve several jobs
+local sliceStart = 0
+
+ns.stats = {refreshes = {}, lastRefresh = nil, zoneSummaryMs = nil}
+
+function ns.Yield()
+    if coroutine.running() and debugprofilestop() - sliceStart > SLICE_MS then
+        coroutine.yield()
+    end
+end
 
 local function runJobs()
-    local deadline = debugprofilestop() + FRAME_BUDGET * 1000
+    local deadline = debugprofilestop() + FRAME_BUDGET_MS
     while #jobs > 0 and debugprofilestop() < deadline do
         local job = jobs[1]
+        sliceStart = debugprofilestop()
         local ok, err = coroutine.resume(job.co)
+        job.cpu = job.cpu + (debugprofilestop() - sliceStart)
+        job.slices = job.slices + 1
         if not ok then
             table.remove(jobs, 1)
             print("background job '" .. job.name .. "' failed: " .. tostring(err))
+            if job.failed then job.failed() end
         elseif coroutine.status(job.co) == "dead" then
             table.remove(jobs, 1)
-            if job.done then job.done() end
+            if job.done then job.done(job) end
+        else
+            -- Round-robin, so a long scan never holds up a quick re-plan.
+            table.remove(jobs, 1)
+            jobs[#jobs + 1] = job
         end
     end
     if #jobs == 0 then jobFrame:SetScript("OnUpdate", nil) end
 end
 
-function ns.RunJob(name, fn, done)
-    for _, j in ipairs(jobs) do if j.name == name then return end end
-    jobs[#jobs + 1] = {name = name, co = coroutine.create(fn), done = done}
+---@return boolean started false when a job of that name is already running
+function ns.RunJob(name, fn, done, failed)
+    for _, j in ipairs(jobs) do if j.name == name then return false end end
+    jobs[#jobs + 1] = {name = name, co = coroutine.create(fn), done = done, failed = failed, cpu = 0, slices = 0,
+        started = GetTime and GetTime() or 0}
     jobFrame:SetScript("OnUpdate", runJobs)
+    return true
 end
 
 ---------------------------------------------------------------------------------------------------
 -- Planning
 ---------------------------------------------------------------------------------------------------
 
-local pendingRefresh
+-- The quest log changes constantly while you quest (every kill and loot fires QUEST_LOG_UPDATE), so
+-- re-planning is debounced: it waits for things to settle, and never runs more often than this.
+local MIN_INTERVAL = 6       -- seconds between automatic re-plans
+local lastRefreshAt = -1000
+local refreshTimerPending = false
+local refreshAgain = false
 local lastPlanPos
 
-function ns.Refresh()
-    pendingRefresh = nil
-    if not ns.state.ready or not ns.settings.shown then return end
-    local ok, plan = pcall(Rec.Plan, ns.settings)
-    if not ok then
-        print("planning failed: " .. tostring(plan))
-        return
-    end
+local function now() return GetTime and GetTime() or 0 end
+
+local function computePlan()
+    local settings = ns.settings
+    local plan = Rec.Plan(settings)
     if not plan.error then
-        local okS, suggestions = pcall(Rec.Suggest, plan, ns.settings)
-        plan.suggestions = okS and suggestions or {}
-        local okZ, zones = pcall(Rec.ZoneAdvice, plan, ns.settings)
-        plan.zones = okZ and zones or nil
-        local okD, dungeons = pcall(Rec.DungeonAdvice, plan.level, ns.settings)
-        plan.dungeons = okD and dungeons or nil
-        if not okD then print("dungeon list failed: " .. tostring(dungeons)) end
-        lastPlanPos = plan.player
+        plan.suggestions = Rec.Suggest(plan, settings)
+        ns.Yield()
+        plan.zones = Rec.ZoneAdvice(plan, settings)
+        plan.dungeons = Rec.DungeonAdvice(plan.level, settings)
     end
-    ns.state.plan = plan
-    if ns.UI then ns.UI.Render(plan) end
+    return plan
 end
 
+local startRefresh
+
+local function finishRefresh(job, plan)
+    lastRefreshAt = now()
+    local s = ns.stats
+    s.lastRefresh = {cpu = job.cpu, slices = job.slices, at = lastRefreshAt}
+    s.refreshes[#s.refreshes + 1] = lastRefreshAt
+    while s.refreshes[1] and s.refreshes[1] < lastRefreshAt - 300 do table.remove(s.refreshes, 1) end
+    if not plan.error then lastPlanPos = plan.player end
+    ns.state.plan = plan
+    if ns.UI then ns.UI.Render(plan) end
+    if refreshAgain then
+        refreshAgain = false
+        ns.ScheduleRefresh(0)
+    end
+end
+
+startRefresh = function()
+    if not ns.state.ready or not ns.settings.shown then return end
+    local plan
+    local started = ns.RunJob("refresh", function() plan = computePlan() end,
+        function(job) finishRefresh(job, plan) end,
+        function() lastRefreshAt = now() end)
+    if not started then refreshAgain = true end
+end
+
+---Re-plan now (a click, a slash command, opening the window).
+function ns.Refresh()
+    startRefresh()
+end
+
+---Re-plan after `delay` seconds, at most once per MIN_INTERVAL. Repeated calls fold into one.
 function ns.ScheduleRefresh(delay)
-    if pendingRefresh then return end
-    pendingRefresh = true
-    C_Timer.After(delay or 1, ns.Refresh)
+    if refreshTimerPending then return end
+    refreshTimerPending = true
+    local wait = math.max(delay or 1, lastRefreshAt + MIN_INTERVAL - now())
+    C_Timer.After(wait, function()
+        refreshTimerPending = false
+        startRefresh()
+    end)
 end
 
 local function rebuildZoneSummary()
     if not Rec.zoneIndex then return end
     local level = UnitLevel("player")
-    ns.RunJob("zone-summary", function() Rec.BuildZoneSummaryAsync(level, ns.settings) end, function()
+    ns.RunJob("zone-summary", function() Rec.BuildZoneSummaryAsync(level, ns.settings) end, function(job)
+        ns.stats.zoneSummaryMs = job.cpu
         ns.ScheduleRefresh(0.1)
     end)
 end
 ns.RebuildZoneSummary = rebuildZoneSummary
+
+-- What you can pick up changes when you accept, hand in or abandon a quest, or level up.
+local function questStateChanged()
+    Rec.ClearCaches()
+end
+
 
 -- Flights are weighed against how fast you move on the ground, so learn that as you play: the
 -- fastest speed seen this session, outside flights and water (7 running, more once mounted).
@@ -180,12 +243,18 @@ events:SetScript("OnEvent", function(_, event, arg1)
             ns.ScheduleRefresh(0.5)
         end
     elseif ns.state.ready then
-        if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then
+        if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" or event == "QUEST_ACCEPTED"
+            or event == "QUEST_REMOVED" then
             -- What you can pick up has changed. Give Questie a moment to record it first.
-            C_Timer.After(2, rebuildZoneSummary)
+            C_Timer.After(2, function()
+                questStateChanged()
+                if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then rebuildZoneSummary() end
+                ns.ScheduleRefresh(0)
+            end)
+        else
+            -- Questie updates its own quest data a moment after the game's events.
+            ns.ScheduleRefresh(2)
         end
-        -- Questie updates its own quest data a moment after the game's events.
-        ns.ScheduleRefresh(1.5)
     end
 end)
 
@@ -215,8 +284,29 @@ SlashCmdList.PATHWISE = function(msg)
     elseif cmd == "dungeons" then
         s.includeDungeons = not s.includeDungeons
         print("dungeon quests in suggestions: " .. onOff(s.includeDungeons))
+        Rec.ClearCaches()
         rebuildZoneSummary()
         ns.Refresh()
+    elseif cmd == "pvp" then
+        s.includePvP = not s.includePvP
+        print("PvP and battleground quests: " .. onOff(s.includePvP))
+        Rec.ClearCaches()
+        rebuildZoneSummary()
+        ns.Refresh()
+    elseif cmd == "timing" then
+        local st = ns.stats
+        local r = st.lastRefresh
+        if r then
+            print(string.format("last re-plan: %.1f ms of work, spread over %d frame(s), %.0f s ago.",
+                r.cpu, r.slices, now() - r.at))
+        else
+            print("no re-plan yet.")
+        end
+        print(string.format("re-plans in the last 5 minutes: %d (at most one every %d s).", #st.refreshes, MIN_INTERVAL))
+        if st.zoneSummaryMs then
+            print(string.format("zone counts: %.0f ms of work, spread over many frames.", st.zoneSummaryMs))
+        end
+        print("Pathwise never uses more than " .. FRAME_BUDGET_MS .. " ms of a frame. /pw hides the window and stops re-planning.")
     elseif cmd == "check" then
         if not ns.state.ready then print("not started yet.") return end
         local c = Source.PositionCheck()
@@ -254,6 +344,8 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw depth 0-3  - follow-up quests to plan ahead (now " .. s.followUpDepth .. ")")
         print("  /pw detour <yards>  - most extra travel for a suggestion (now " .. s.maxDetour .. ")")
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
+        print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
+        print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw reset  - move the window back to its default spot")
         print("  /pw check  - compare your map position with Pathwise's zone mapping")
         print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")

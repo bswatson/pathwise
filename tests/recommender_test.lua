@@ -27,6 +27,7 @@ end
 local function fakeSource(world)
     local q = world.quests
     local S = {}
+    Rec.ClearCaches() -- a new world: forget answers about the last one, as a quest turn-in would
     S.PlayerPosition = function() return world.player end
     S.CurrentAreaId = function() return world.currentArea end
     S.QuestLog = function() return world.log or {} end
@@ -58,6 +59,7 @@ local function fakeSource(world)
     S.QuestSortArea = function(id) return q[id].sort or q[id].area end
     S.IsRaidOrPvP = function(id) return q[id].raid or false end
     S.IsDungeonQuest = function(id) return q[id].dungeon or false end
+    S.IsPvP = function(id) return q[id].pvp or false end
     S.QuestExists = function(id) return q[id] ~= nil end
     S.QuestXP = function(id) return q[id] and q[id].xp or 0 end
     S.ObjectiveUnits = function(id) return q[id].units or #(q[id].objectives or {}) end
@@ -230,6 +232,7 @@ do
             itemStarted = {level = 10, req = 8, noWorldStarter = true},
             enemyGiver = {level = 10, req = 8, unfriendly = true},
             notDoable = {level = 10, req = 8, notDoable = true},
+            battleground = {level = 10, req = 8, pvp = true},
         },
     }
     ns.Source = fakeSource(world)
@@ -243,6 +246,12 @@ do
         check(Rec.IsCandidate(id, 10, s) == expect[id], string.format("%s -> %s", id, tostring(expect[id])))
     end
     check(Rec.IsCandidate("dungeon", 10, settings({includeDungeons = true})), "dungeon quest allowed when dungeons are on")
+    check(not Rec.IsCandidate("battleground", 10, s), "PvP and battleground quests left out by default")
+    check(Rec.IsCandidate("battleground", 10, settings({includePvP = true})), "PvP quests allowed when PvP is on")
+    world.quests.ok.completed = true
+    check(Rec.IsCandidate("ok", 10, s), "answers are cached until something changes")
+    Rec.ClearCaches()
+    check(not Rec.IsCandidate("ok", 10, s), "after a turn-in clears the cache, the new answer is used")
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -254,8 +263,15 @@ do
     quests[601] = {area = nil}
     ns.Source = fakeSource({quests = quests})
     Rec.zoneIndex = nil
+    -- In the game ns.Yield pauses on a time budget; here, pause every 100 calls to prove it is called.
+    local calls, defaultYield = 0, ns.Yield
+    ns.Yield = function()
+        calls = calls + 1
+        if calls % 100 == 0 then coroutine.yield() end
+    end
     local yields = runCoroutine(Rec.BuildZoneIndexAsync)
-    check(yields == 2, "yields every 250 quests (" .. yields .. " yields for 601)")
+    ns.Yield = defaultYield
+    check(calls >= 601 and yields == 6, "offers to pause for every quest (" .. yields .. " pauses for 601)")
     check(#Rec.zoneIndex[ZONE_A] == 400 and #Rec.zoneIndex[ZONE_B] == 200, "quests bucketed by starting zone")
     local total = 0
     for _, ids in pairs(Rec.zoneIndex) do total = total + #ids end
@@ -530,12 +546,17 @@ do
 
     world.quests[302].inLog, world.quests[302].completed = false, true
     world.quests[303].completed = true
+    Rec.ClearCaches()
     list = Rec.Attunements(42)
-    check(#list[1].next == 1 and list[1].next[1].questId == 304 and list[1].next[1].state == "locked",
-        "with nothing to do now, the next locked step is shown (needs level 48)")
+    check(#list == 1 and list[1].name == "Some Dungeon",
+        "a chain whose next step needs a higher level (48) is hidden until you get there")
+    list = Rec.Attunements(48)
+    check(list[1].name == "Onyxia's Lair" and list[1].next[1].questId == 304 and list[1].next[1].state == "available",
+        "at level 48 it shows up again with the step you can now take")
 
     -- Suggestions: an available attunement step is suggested even far away and in another zone.
     world.quests[303].completed = false
+    Rec.ClearCaches()
     world.quests[303].xp = 100
     Rec.zoneIndex = nil
     runCoroutine(Rec.BuildZoneIndexAsync)
@@ -553,6 +574,7 @@ do
 
     -- Plan steps for attunement quests are marked.
     world.quests[302].inLog, world.quests[302].completed = true, false
+    Rec.ClearCaches()
     world.quests[302].finisher = {P(100, 0)}
     world.log = {logEntry(302, "Warlord's Command", 1)}
     plan = Rec.Plan(settings())

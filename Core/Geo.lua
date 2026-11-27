@@ -5,6 +5,10 @@ local _, ns = ...
 local Geo = {}
 ns.Geo = Geo
 
+-- Long computations call ns.Yield() as they go. Outside the game (tests) it does nothing; Pathwise.lua
+-- replaces it with one that pauses the background job once it has used its share of the frame.
+ns.Yield = ns.Yield or function() end
+
 -- Travelling between continents means boats, zeppelins or flights. We cannot measure that, so it
 -- is given one large flat cost: always worse than anything on the current continent.
 Geo.CROSS_CONTINENT_COST = 50000
@@ -115,7 +119,12 @@ end
 ---Groups points that lie within `radius` yards of a cluster's centre.
 ---Returns clusters sorted by size (largest first): {x, y, inst, count}.
 ---Greedy single pass, which is plenty for a few hundred spawn points.
+-- Spawn lists are cached by the data layer, so the same table comes back each time: cluster it once.
+local clusterCache = setmetatable({}, {__mode = "k"})
+
 function Geo.Cluster(points, radius)
+    local byRadius = clusterCache[points]
+    if byRadius and byRadius[radius] then return byRadius[radius] end
     local clusters = {}
     local r2 = radius * radius
     for i = 1, #points do
@@ -141,6 +150,8 @@ function Geo.Cluster(points, radius)
         end
     end
     table.sort(clusters, function(a, b) return a.count > b.count end)
+    if not byRadius then byRadius = {}; clusterCache[points] = byRadius end
+    byRadius[radius] = clusters
     return clusters
 end
 

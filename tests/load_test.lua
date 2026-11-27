@@ -48,8 +48,29 @@ local function runTimers()
     end
 end
 
+-- Each call to the profiler clock "takes" 0.05 ms, so long jobs really do get spread across frames.
 local clock = 0
-debugprofilestop = function() clock = clock + 0.0001; return clock end
+debugprofilestop = function() clock = clock + 0.05; return clock end
+local frameCount, maxFrameMs = 0, 0
+
+-- Runs frames (background jobs) and timers until there is nothing left to do.
+local function pump()
+    for _ = 1, 100000 do
+        local busy = false
+        for _, f in ipairs(frames) do
+            if f.scripts.OnUpdate then
+                busy = true
+                frameCount = frameCount + 1
+                local before = clock
+                f.scripts.OnUpdate(f)
+                maxFrameMs = math.max(maxFrameMs, clock - before)
+            end
+        end
+        if #timers > 0 then busy = true; runTimers() end
+        if not busy then return end
+    end
+    error("pump: jobs never finished")
+end
 UnitLevel = function() return 10 end
 SlashCmdList = {}
 C_Map = {
@@ -148,16 +169,11 @@ onEvent(eventFrame, "ADDON_LOADED", "Pathwise")
 check(type(PathwiseDB) == "table" and PathwiseDB.maxDetour == 900, "saved settings created with defaults")
 onEvent(eventFrame, "PLAYER_LOGIN")
 check(ns.state.ready, "started once Questie is ready")
-check(ns.state.plan and not ns.state.plan.error, "first plan built")
-
--- Run the background jobs (zone index, then zone summary) to completion.
-for _ = 1, 1000 do
-    local jobFrame
-    for _, f in ipairs(frames) do if f.scripts.OnUpdate then jobFrame = f end end
-    if not jobFrame then break end
-    jobFrame.scripts.OnUpdate(jobFrame)
-end
-runTimers()
+check(ns.state.plan == nil, "nothing is computed on the spot at login")
+-- Run the background jobs (plan, zone index, zone counts) to completion.
+pump()
+check(ns.state.plan and not ns.state.plan.error, "first plan built in the background")
+check(maxFrameMs < 5, string.format("no frame did more than %.1f ms of Pathwise work (%d frames)", maxFrameMs, frameCount))
 check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index built in the background")
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
@@ -190,7 +206,7 @@ for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "Z
     local ok, err = pcall(onEvent, eventFrame, e)
     check(ok, e .. (ok and "" or (": " .. tostring(err))))
 end
-runTimers()
+pump()
 
 -- Talk to a flight master: two nodes known, one not.
 GetTaxiMapID = function() return 1414 end
@@ -200,15 +216,15 @@ TaxiNodeName = function(i) return taxi[i][1] end
 TaxiNodePosition = function(i) return taxi[i][2], taxi[i][3] end
 TaxiNodeGetType = function(i) return taxi[i][4] end
 onEvent(eventFrame, "TAXIMAP_OPENED")
-runTimers()
+pump()
 local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
-    runTimers()
+    pump()
     check(ok, "/pw " .. cmd .. (ok and "" or (": " .. tostring(err))))
     if cmd == "check" then
         local out = table.concat(chat, "\n", before + 1)

@@ -98,6 +98,7 @@ local function relocate(start, route, present)
     local function loc(k) if k == 0 then return start end return route[k] and route[k].loc end
     for len = 1, 3 do
         for i = 1, n - len + 1 do
+            ns.Yield()
             local e = i + len - 1
             local before, first, last, after = loc(i - 1), loc(i), loc(e), loc(e + 1)
             local removeGain = dist(before, first) + (after and (dist(last, after) - dist(before, after)) or 0)
@@ -141,6 +142,7 @@ function Planner.Plan(start, tasks)
 
     local route = greedy(start, usable, present)
     for _ = 1, 60 do
+        ns.Yield()
         local a = reselectCandidates(start, route)
         local b = relocate(start, route, present)
         if not a and not b then break end

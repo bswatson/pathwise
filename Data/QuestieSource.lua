@@ -246,6 +246,21 @@ local function objectPoints(objectId, out)
     return Source.AddSpawns(DB.Object.Get(objectId, "spawns"), out)
 end
 
+-- Spawn positions never change during a session, and turning them into world points is the most
+-- expensive part of planning, so every list of points is computed once per quest.
+local starterCache, finisherCache, objectiveCache, logPointCache = {}, {}, {}, {}
+
+local function memo(cache, fn)
+    return function(questId)
+        local v = cache[questId]
+        if v == nil then
+            v = fn(questId)
+            cache[questId] = v
+        end
+        return v
+    end
+end
+
 ---Where you can pick a quest up. Item-started quests have no fixed place.
 function Source.StarterPoints(questId)
     local out = {}
@@ -338,6 +353,19 @@ function Source.ObjectivesFromDB(questId)
     return list
 end
 
+Source.StarterPoints = memo(starterCache, Source.StarterPoints)
+Source.FinisherPoints = memo(finisherCache, Source.FinisherPoints)
+Source.ObjectivesFromDB = memo(objectiveCache, Source.ObjectivesFromDB)
+
+---Is this a PvP, arena or battleground quest? Tagged PvP, or filed under a battleground or the
+---Battlegrounds quest category.
+local BATTLEGROUND_AREAS = {[2597] = true, [3277] = true, [3358] = true} -- Alterac Valley, Warsong Gulch, Arathi Basin
+function Source.IsPvP(questId)
+    if QDB.IsPvPQuest and QDB.IsPvPQuest(questId) then return true end
+    local sort = DB.Quest.Get(questId, "zoneOrSort")
+    return sort ~= nil and (BATTLEGROUND_AREAS[sort] or sort == -25) or false
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Player state
 ---------------------------------------------------------------------------------------------------
@@ -366,7 +394,7 @@ local function eligibleAfter(questId, afterQuestId, playerLevel)
     if not QuestiePlayer.HasRequiredRace(DB.Quest.Get(questId, "requiredRaces")) then return false end
     if not QuestiePlayer.HasRequiredClass(DB.Quest.Get(questId, "requiredClasses")) then return false end
     local _, req = Source.QuestLevels(questId)
-    if req > playerLevel + 1 then return false end
+    if req > playerLevel then return false end -- only follow-ups you can take at your level now
     for _, pre in ipairs(DB.Quest.Get(questId, "preQuestGroup") or {}) do
         if pre ~= afterQuestId and not Source.IsCompleted(pre) then return false end
     end
@@ -418,16 +446,22 @@ function Source.QuestLog()
         }
         if quest then
             for i, objective in pairs(quest.Objectives or {}) do
-                local points = {}
-                for _, spawnData in pairs(objective.spawnList or {}) do
-                    Source.AddSpawns(spawnData.Spawns, points)
-                end
-                if #points == 0 then
-                    local data = quest.ObjectiveData and quest.ObjectiveData[i]
-                    if data then
-                        points = Source.ObjectivePointsByType(data.Type, data.Id)
-                        if #points == 0 and data.Coordinates then Source.AddSpawns(data.Coordinates, points) end
+                local key = questId .. ":" .. i
+                local points = logPointCache[key]
+                if not points then
+                    points = {}
+                    for _, spawnData in pairs(objective.spawnList or {}) do
+                        Source.AddSpawns(spawnData.Spawns, points)
                     end
+                    if #points == 0 then
+                        local data = quest.ObjectiveData and quest.ObjectiveData[i]
+                        if data then
+                            points = Source.ObjectivePointsByType(data.Type, data.Id)
+                            if #points == 0 and data.Coordinates then Source.AddSpawns(data.Coordinates, points) end
+                        end
+                    end
+                    -- Questie fills spawn lists in lazily, so only remember a result that found something.
+                    if #points > 0 then logPointCache[key] = points end
                 end
                 entry.objectives[#entry.objectives + 1] = {
                     index = i,
@@ -440,6 +474,7 @@ function Source.QuestLog()
             table.sort(entry.objectives, function(a, b) return a.index < b.index end)
         end
         out[#out + 1] = entry
+        ns.Yield()
     end
     return out
 end
