@@ -12,6 +12,7 @@ local DEFAULTS = {
     maxSuggestions = 6,
     maxDetour = 900,        -- yards: suggestions costing more extra travel than this are not shown
     maxLevelAbove = 3,      -- suggest quests up to this many levels above you
+    lowLevelMaxDetour = 150, -- yards: quests giving reduced XP are only suggested when this close to your route
     includeDungeons = false,
     maxZones = 3,
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here

@@ -131,9 +131,14 @@ local function showQuest(questId, areaId)
 end
 UI.ShowQuest = showQuest
 
+-- Marks for quests that get priority: attunement steps and new (Forever) content.
+local function marks(attunement, isNew)
+    return (attunement and c("dungeon", "* ") or "") .. (isNew and c("flight", "new ") or "")
+end
+
 local function stepText(step)
     local t = step.task
-    local quest = t.name
+    local quest = marks(t.attunement, t.isNew) .. t.name
     if t.kind == "turnin" then
         local verb = t.ready and c("turnin", "Hand in") or c("turnin", "Then hand in")
         local line = verb .. " " .. quest
@@ -162,6 +167,8 @@ local function stepTooltip(step)
         tip[#tip + 1] = (t.text or "Objective") .. (t.progress and (" (" .. t.progress .. ")") or "")
         if t.projected then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end
     end
+    if t.attunement then tip[#tip + 1] = c("dungeon", "Step toward " .. t.attunement .. ".") end
+    if t.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever.") end
     tip[#tip + 1] = t.projected and "Click to show it on the map." or "Click to open it in your quest log and on the map."
     return tip
 end
@@ -236,19 +243,62 @@ function UI.Render(plan)
         for _, s in ipairs(sugg) do
             local where
             if s.startAnchor and s.startAnchor.stop then
-                where = "giver at stop " .. s.startAnchor.stop
+                where = "giver at stop " .. s.startAnchor.stop .. ", +" .. travelTime(s.detour)
+            elseif s.startDistance then
+                where = "giver " .. travelTime(s.startDistance) .. " away, +" .. travelTime(s.detour)
             else
-                where = "giver " .. travelTime(s.startDistance) .. " away"
+                where = "in " .. ns.Source.ZoneName(s.areaId)
             end
             local tip = {
                 string.format("[%d] %s", s.level, s.name),
                 "Given by " .. (s.giver or "?") .. " in " .. ns.Source.ZoneName(s.areaId),
-                "Extra travel if you add it: about " .. travelTime(s.detour),
             }
+            if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ": always suggested.") end
+            if s.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever: ranked higher.") end
+            if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %d XP", s.xp) end
+            if s.startDistance then tip[#tip + 1] = "Extra travel if you add it: about " .. travelTime(s.detour) end
             if s.objAnchor and s.objAnchor.stop then tip[#tip + 1] = "Its objectives are near stop " .. s.objAnchor.stop .. "." end
             tip[#tip + 1] = "Click to show it on the map."
-            addLine(string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where .. ", +" .. travelTime(s.detour)), 1, tip,
+            addLine(marks(s.attunement, s.isNew) .. string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where), 1, tip,
                 function() showQuest(s.questId, s.areaId) end)
+        end
+
+        -- Attunements and dungeon keys
+        local att = plan.attunements
+        if att and #att > 0 then
+            gap()
+            addLine(c("header", "Attunements and keys"))
+            for _, a in ipairs(att) do
+                local tip = {a.name .. (a.unlocks ~= "attunement" and (" (" .. a.unlocks .. ")") or " attunement")}
+                if a.complete then
+                    addLine(c("dungeon", a.name) .. c("note", "  done"), 1, tip)
+                else
+                    tip[#tip + 1] = string.format("%d of %d quests in the chain done", a.done, a.total)
+                    addLine(c("dungeon", a.name) .. c("note", string.format("  %d/%d", a.done, a.total)), 1, tip)
+                    for i, step in ipairs(a.next) do
+                        if i > 2 then
+                            addLine(c("note", string.format("... and %d more you can do now", #a.next - 2)), 2)
+                            break
+                        end
+                        local what
+                        if step.state == "log" then
+                            what = c("turnin", "in your log")
+                        elseif step.state == "available" then
+                            what = c("pickup", "pick up") .. c("note", step.giverArea and (" in " .. ns.Source.ZoneName(step.giverArea)) or "")
+                        elseif step.req and plan.level and step.req > plan.level then
+                            what = c("warn", "needs level " .. step.req)
+                        else
+                            what = c("warn", "locked")
+                        end
+                        local stepTip = {string.format("[%d] %s", step.level, step.name), "Part of the " .. a.name .. " chain."}
+                        if step.giver then stepTip[#stepTip + 1] = "From " .. step.giver .. (step.giverArea and (" in " .. ns.Source.ZoneName(step.giverArea)) or "") end
+                        stepTip[#stepTip + 1] = "Click to show it on the map."
+                        local questId, areaId = step.questId, step.giverArea
+                        addLine(string.format("[%d] %s", step.level, step.name) .. "  " .. what, 2, stepTip,
+                            function() showQuest(questId, areaId) end)
+                    end
+                end
+            end
         end
 
         -- Dungeons
@@ -295,6 +345,7 @@ function UI.Render(plan)
             for _, best in ipairs(z.best) do
                 local range = best.minLevel == best.maxLevel and tostring(best.minLevel) or (best.minLevel .. "-" .. best.maxLevel)
                 local line = c("zone", best.name) .. c("note", string.format("  %d quests, level %s", best.count, range))
+                if best.newCount and best.newCount > 0 then line = line .. c("flight", string.format(", %d new", best.newCount)) end
                 if best.onRoute then line = line .. c("note", ", on your route") end
                 if best.otherContinent then line = line .. c("note", ", other continent") end
                 local areaId = best.areaId

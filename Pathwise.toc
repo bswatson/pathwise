@@ -12,6 +12,7 @@ Core\Geo.lua
 Core\Planner.lua
 Data\QuestieSource.lua
 Data\Flights.lua
+Data\Attunements.lua
 Core\Recommender.lua
 UI\Panel.lua
 Pathwise.lua

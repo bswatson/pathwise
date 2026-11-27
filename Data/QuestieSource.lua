@@ -12,6 +12,7 @@ ns.Source = Source
 local DB          -- LibQuestieDB
 local QDB         -- Questie's QuestieDB module (IsDoable, IsComplete, IsTrivial, IsFriendlyToPlayer)
 local ZoneDB, HBD, ActiveQuests, QuestieLib, QuestiePlayer
+local QuestXP     -- optional: quest XP rewards
 
 local MAX_NPC_SOURCES = 12   -- an item can drop from dozens of mobs; the first dozen is enough to find camps
 local MAX_POINTS = 400        -- cap per objective so clustering stays cheap
@@ -33,6 +34,8 @@ function Source.Init()
         QuestieLib = QuestieLoader:ImportModule("QuestieLib")
         QuestiePlayer = QuestieLoader:ImportModule("QuestiePlayer")
     end)
+    -- XP only sharpens the ranking of suggestions; without it they fall back to travel alone.
+    pcall(function() QuestXP = QuestieLoader:ImportModule("QuestXP") end)
     if not ok then return false, tostring(err) end
     for name, fn in pairs({
         ["QuestieDB.IsDoable"] = QDB.IsDoable,
@@ -171,6 +174,42 @@ function Source.QuestLevels(questId)
     local ok, level, req = pcall(QuestieLib.GetEffectiveQuestLevel, questId)
     if not ok then return 0, 0 end
     return level or 0, req or 0
+end
+
+function Source.QuestExists(questId)
+    return DB.Quest.Get(questId, "name") ~= nil
+end
+
+---XP the quest rewards you now (Questie's estimate, with your level and buffs applied). 0 if unknown.
+function Source.QuestXP(questId)
+    if not QuestXP or not QuestXP.GetQuestLogRewardXP then return 0 end
+    local ok, xp = pcall(QuestXP.GetQuestLogRewardXP, QuestXP, questId)
+    return ok and tonumber(xp) or 0
+end
+
+---Does a quest of this level give less than full XP at your level? Uses Forever's rule from Questie's
+---QuestXP: the reward drops below 100% once the quest is more than 5 levels under you.
+function Source.IsReducedXP(questLevel, playerLevel)
+    if not questLevel or questLevel <= 0 then return false end
+    return 2 * (questLevel - playerLevel) + 20 < 10
+end
+
+---Content added after the original game: WoW Forever's new zones and quests (and the newer Era quests
+---Forever carries). QuestieDB has no flag for this, but the original game's quest ids all sit below 10000,
+---and everything newer in the Forever data (Mount Hyjal, Riverglades, ...) is numbered far above it.
+function Source.IsNewContent(questId)
+    return questId >= 10000
+end
+
+---Quests that must be done before this one: all of `group`, and any one of `single`.
+function Source.Prerequisites(questId)
+    return DB.Quest.Get(questId, "preQuestGroup") or {}, DB.Quest.Get(questId, "preQuestSingle") or {}
+end
+
+---Is this quest meant for your race and class (ignoring level and prerequisites)?
+function Source.IsForPlayer(questId)
+    return QuestiePlayer.HasRequiredRace(DB.Quest.Get(questId, "requiredRaces"))
+        and QuestiePlayer.HasRequiredClass(DB.Quest.Get(questId, "requiredClasses"))
 end
 
 function Source.AllQuestIds()

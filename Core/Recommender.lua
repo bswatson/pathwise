@@ -140,7 +140,13 @@ function Rec.Plan(settings)
     if not player then return {error = "Your position is unknown here (instance or unmapped area)."} end
     local level = UnitLevel and UnitLevel("player") or 1
     local log = src.QuestLog()
+    local okA, attunements = pcall(Rec.Attunements, level)
+    if not okA then attunements = {} end
     local tasks, info = Rec.BuildTasks(log, player, level, settings)
+    for _, t in ipairs(tasks) do
+        t.attunement = Rec.attunementQuests and Rec.attunementQuests[t.questId]
+        t.isNew = src.IsNewContent(t.questId)
+    end
     local route = Planner.Plan(player, tasks)
     local stops = Planner.GroupIntoStops(route, settings.stopRadius)
 
@@ -151,7 +157,7 @@ function Rec.Plan(settings)
         if stop.loc.inst == player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
     end
     return {
-        player = player, level = level, log = log, info = info,
+        player = player, level = level, log = log, info = info, attunements = attunements,
         stops = here, elsewhere = elsewhere, taskCount = #route,
         travel = Planner.RouteCost(player, here),
     }
@@ -228,7 +234,62 @@ local function nearestStop(p, anchors)
     return best, bestD
 end
 
----@return table[] suggestions sorted best first
+-- How a suggestion is weighed. A quest's value is the XP it gives for the time it costs: the extra
+-- travel to fit it in, plus a few minutes to actually do it.
+Rec.QUEST_MINUTES = 3              -- rough time to do a quest's objectives once you are there
+Rec.NEW_CONTENT_BONUS = 1.5        -- new (Forever) quests count as worth this much more XP
+
+---Estimates how much extra travel a quest adds to the plan (ground yards), and where it fits.
+---Each leg is one way (the walk back to the route is not counted), so a quest whose work is off the
+---route reads as roughly half its real cost. It ranks quests fairly against each other.
+---@return table? estimate {detour, startAnchor, startDistance, objAnchor, areaId}, nil without a fixed giver
+local function estimateDetour(questId, anchors, player)
+    local src = S()
+    local startC = candidatesFor(src.StarterPoints(questId), player)
+    if #startC == 0 then return nil end
+    local bestStart, startAnchor, dStart
+    for _, c in ipairs(startC) do
+        local a, d = nearestStop(c, anchors)
+        if not dStart or d < dStart then bestStart, startAnchor, dStart = c, a, d end
+    end
+    local dObj, objAnchor = 0, nil
+    for _, o in ipairs(src.ObjectivesFromDB(questId)) do
+        local c = candidatesFor(o.points, bestStart)
+        local bestD, bestA
+        for _, loc in ipairs(c) do
+            local a, d = nearestStop(loc, anchors)
+            local viaStart = Geo.Distance(loc, bestStart)
+            if viaStart < d then a, d = nil, viaStart end
+            if not bestD or d < bestD then bestD, bestA = d, a end
+        end
+        if bestD and bestD > dObj then dObj, objAnchor = bestD, bestA end
+    end
+    local fin = candidatesFor(src.FinisherPoints(questId), bestStart)
+    local dFin = 0
+    if #fin > 0 then
+        local _, d = nearestStop(fin[1], anchors)
+        dFin = math.min(d, Geo.Distance(fin[1], bestStart))
+    end
+    return {
+        detour = dStart + dObj + dFin, startAnchor = startAnchor, startDistance = dStart,
+        objAnchor = objAnchor, areaId = bestStart.areaId,
+    }
+end
+
+---XP per minute, with the new-content bonus. With no XP data (or at max level) every quest is worth
+---the same, so the ranking falls back to the cheapest detour.
+local function score(xp, detour, isNew)
+    local minutes = detour / Geo.groundSpeed / 60 + Rec.QUEST_MINUTES
+    local value = (xp > 0 and xp or 1) * (isNew and Rec.NEW_CONTENT_BONUS or 1)
+    return value / minutes
+end
+Rec.Score = score
+
+---Quests worth picking up now, best first:
+---  1. the next steps of your dungeon and raid attunement chains, wherever they are;
+---  2. quests near your route, by XP per minute of extra time (new Forever content counts extra).
+---Quests far enough below you to give reduced XP only make it in when they cost almost nothing.
+---@return table[] suggestions
 function Rec.Suggest(plan, settings)
     if not Rec.zoneIndex or not plan.player then return {} end
     local src = S()
@@ -241,59 +302,154 @@ function Rec.Suggest(plan, settings)
         if stop.loc.areaId then zones[stop.loc.areaId] = true end
     end
 
-    local out = {}
+    local out, seen = {}, {}
+    local function add(questId, est, attunement)
+        local level = src.QuestLevels(questId)
+        local xp = src.QuestXP(questId)
+        local isNew = src.IsNewContent(questId)
+        local entry = {
+            questId = questId, name = src.QuestName(questId), level = level, xp = xp, isNew = isNew,
+            attunement = attunement, giver = src.StarterName(questId), detour = Geo.CROSS_CONTINENT_COST,
+        }
+        if est then
+            for k, v in pairs(est) do entry[k] = v end
+        else
+            entry.areaId = src.StarterArea(questId)
+        end
+        entry.score = score(xp, entry.detour, isNew)
+        out[#out + 1] = entry
+        seen[questId] = true
+    end
+
+    -- Attunement steps you can take now are always suggested, however far away.
+    for _, a in ipairs(plan.attunements or {}) do
+        for _, step in ipairs(a.next or {}) do
+            if step.state == "available" and not seen[step.questId] then
+                add(step.questId, estimateDetour(step.questId, anchors, plan.player), a.name)
+            end
+        end
+    end
+
     for area in pairs(zones) do
         for _, questId in ipairs(Rec.zoneIndex[area] or {}) do
-            if Rec.IsCandidate(questId, plan.level, settings) then
-                local starters = src.StarterPoints(questId)
-                local startC = candidatesFor(starters, plan.player)
-                if #startC > 0 then
-                    -- Detour estimate: reach the giver, the worst objective, and the hand-in from the plan.
-                    -- Each leg is one way (the walk back to the route is not counted), so a quest whose
-                    -- work is off the route reads as roughly half its real cost. It ranks quests fairly
-                    -- against each other, but maxDetour is effectively a one-way distance.
-                    local bestStart, startAnchor, dStart
-                    for _, c in ipairs(startC) do
-                        local a, d = nearestStop(c, anchors)
-                        if not dStart or d < dStart then bestStart, startAnchor, dStart = c, a, d end
-                    end
-                    local dObj, objAnchor = 0, nil
-                    for _, o in ipairs(src.ObjectivesFromDB(questId)) do
-                        local c = candidatesFor(o.points, bestStart)
-                        local bestD, bestA
-                        for _, loc in ipairs(c) do
-                            local a, d = nearestStop(loc, anchors)
-                            local viaStart = Geo.Distance(loc, bestStart)
-                            if viaStart < d then a, d = nil, viaStart end
-                            if not bestD or d < bestD then bestD, bestA = d, a end
-                        end
-                        if bestD and bestD > dObj then dObj, objAnchor = bestD, bestA end
-                    end
-                    local fin = candidatesFor(src.FinisherPoints(questId), bestStart)
-                    local dFin = 0
-                    if #fin > 0 then
-                        local _, d = nearestStop(fin[1], anchors)
-                        dFin = math.min(d, Geo.Distance(fin[1], bestStart))
-                    end
-                    local detour = dStart + dObj + dFin
-                    if detour < settings.maxDetour then
-                        local level = src.QuestLevels(questId)
-                        out[#out + 1] = {
-                            questId = questId, name = src.QuestName(questId), level = level,
-                            detour = detour, giver = src.StarterName(questId),
-                            startAnchor = startAnchor, startDistance = dStart, objAnchor = objAnchor,
-                            areaId = bestStart.areaId,
-                        }
+            if not seen[questId] and Rec.IsCandidate(questId, plan.level, settings) then
+                local est = estimateDetour(questId, anchors, plan.player)
+                if est and est.detour < settings.maxDetour then
+                    local qLevel = src.QuestLevels(questId)
+                    if not src.IsReducedXP(qLevel, plan.level) or est.detour <= settings.lowLevelMaxDetour then
+                        add(questId, est)
                     end
                 end
             end
         end
     end
+
     table.sort(out, function(a, b)
+        if (a.attunement ~= nil) ~= (b.attunement ~= nil) then return a.attunement ~= nil end
+        if math.abs(a.score - b.score) > 1e-6 then return a.score > b.score end
         if math.abs(a.detour - b.detour) > 1 then return a.detour < b.detour end
         return a.questId < b.questId
     end)
-    for i = #out, settings.maxSuggestions + 1, -1 do out[i] = nil end
+    -- Attunement steps never get cut; the rest fill up to maxSuggestions.
+    local keep, others = {}, 0
+    for _, s in ipairs(out) do
+        if s.attunement then
+            keep[#keep + 1] = s
+        elseif others < settings.maxSuggestions then
+            keep[#keep + 1] = s
+            others = others + 1
+        end
+    end
+    return keep
+end
+
+---------------------------------------------------------------------------------------------------
+-- Dungeon keys and raid attunements
+---------------------------------------------------------------------------------------------------
+
+---The full chain of quests leading to `goal`, prerequisites first. For "any one of" prerequisites the
+---one you already did is followed, else the first one meant for your character.
+local function chainOf(goal)
+    local src = S()
+    local order, seen = {}, {}
+    local function visit(questId, depth)
+        if seen[questId] or depth > 60 then return end
+        seen[questId] = true
+        local group, single = src.Prerequisites(questId)
+        for _, pre in ipairs(group) do
+            if src.QuestExists(pre) and src.IsForPlayer(pre) then visit(pre, depth + 1) end
+        end
+        if #single > 0 then
+            local chosen
+            for _, pre in ipairs(single) do
+                if src.IsCompleted(pre) then chosen = pre; break end
+            end
+            if not chosen then
+                for _, pre in ipairs(single) do
+                    if src.QuestExists(pre) and src.IsForPlayer(pre) then chosen = pre; break end
+                end
+            end
+            if chosen then visit(chosen, depth + 1) end
+        end
+        order[#order + 1] = questId
+    end
+    visit(goal, 0)
+    return order
+end
+Rec.ChainOf = chainOf
+
+---Where you stand on every dungeon key and raid attunement in ns.Attunements.
+---@return table[] {name, kind, unlocks, done, total, complete, next = {{questId, name, level, req, state, giver, giverArea}}}
+---state: "log" (in your quest log), "available" (pick it up now), "locked" (level or an earlier step).
+function Rec.Attunements(level)
+    local src = S()
+    local out = {}
+    Rec.attunementQuests = {}
+    for _, a in ipairs(ns.Attunements or {}) do
+        local goals, complete = {}, false
+        for _, id in ipairs(a.goals) do
+            if src.QuestExists(id) and src.IsForPlayer(id) then
+                goals[#goals + 1] = id
+                if src.IsCompleted(id) then complete = true end
+            end
+        end
+        if #goals > 0 then
+            local entry = {name = a.name, kind = a.kind, unlocks = a.unlocks, complete = complete, next = {}, done = 0, total = 0}
+            if not complete then
+                local chain = chainOf(goals[1])
+                entry.total = #chain
+                local firstLocked
+                for _, questId in ipairs(chain) do
+                    if src.IsCompleted(questId) then
+                        entry.done = entry.done + 1
+                    else
+                        Rec.attunementQuests[questId] = a.name
+                        local qLevel, req = src.QuestLevels(questId)
+                        local step = {questId = questId, name = src.QuestName(questId), level = qLevel, req = req}
+                        if src.InLog(questId) then
+                            step.state = "log"
+                        elseif req <= level and src.IsDoable(questId) then
+                            step.state = "available"
+                            step.giver = src.StarterName(questId)
+                            step.giverArea = src.StarterArea(questId)
+                        else
+                            step.state = "locked"
+                        end
+                        if step.state ~= "locked" then
+                            entry.next[#entry.next + 1] = step
+                        elseif not firstLocked then
+                            firstLocked = step
+                        end
+                    end
+                end
+                -- Nothing to do right now: show the first step that is still out of reach, and why.
+                if #entry.next == 0 and firstLocked then entry.next[1] = firstLocked end
+            else
+                entry.done, entry.total = 1, 1
+            end
+            out[#out + 1] = entry
+        end
+    end
     return out
 end
 
@@ -303,27 +459,37 @@ end
 
 Rec.zoneSummary = nil
 
----Coroutine body: counts the quests the player could pick up in every zone.
+---Coroutine body: counts the quests the player could pick up in every zone. Quests that would give
+---reduced XP are not counted; new (Forever) quests weigh extra when ranking zones.
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
     local summary, n = {}, 0
     for area, ids in pairs(Rec.zoneIndex or {}) do
-        local count, minL, maxL = 0, nil, nil
+        local count, newCount, minL, maxL = 0, 0, nil, nil
         for _, questId in ipairs(ids) do
             n = n + 1
             if n % 150 == 0 then coroutine.yield() end
             if Rec.IsCandidate(questId, level, settings) then
                 local qLevel = src.QuestLevels(questId)
-                count = count + 1
-                minL = math.min(minL or qLevel, qLevel)
-                maxL = math.max(maxL or qLevel, qLevel)
+                if not src.IsReducedXP(qLevel, level) then
+                    count = count + 1
+                    if src.IsNewContent(questId) then newCount = newCount + 1 end
+                    minL = math.min(minL or qLevel, qLevel)
+                    maxL = math.max(maxL or qLevel, qLevel)
+                end
             end
         end
         if count > 0 then
-            summary[#summary + 1] = {areaId = area, count = count, minLevel = minL, maxLevel = maxL}
+            summary[#summary + 1] = {
+                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
+                weight = count + (Rec.NEW_CONTENT_BONUS - 1) * newCount,
+            }
         end
     end
-    table.sort(summary, function(a, b) return a.count > b.count end)
+    table.sort(summary, function(a, b)
+        if a.weight ~= b.weight then return a.weight > b.weight end
+        return a.areaId < b.areaId
+    end)
     Rec.zoneSummary = {level = level, zones = summary}
 end
 
@@ -347,7 +513,7 @@ function Rec.ZoneAdvice(plan, settings)
         if z.areaId ~= current then
             local centre = src.ToWorld(z.areaId, 50, 50)
             best[#best + 1] = {
-                areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count,
+                areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
                 minLevel = z.minLevel, maxLevel = z.maxLevel,
                 otherContinent = centre and centre.inst ~= plan.player.inst or false,
                 onRoute = onRoute[z.areaId] or false,

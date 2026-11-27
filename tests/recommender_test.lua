@@ -58,6 +58,12 @@ local function fakeSource(world)
     S.QuestSortArea = function(id) return q[id].sort or q[id].area end
     S.IsRaidOrPvP = function(id) return q[id].raid or false end
     S.IsDungeonQuest = function(id) return q[id].dungeon or false end
+    S.QuestExists = function(id) return q[id] ~= nil end
+    S.QuestXP = function(id) return q[id] and q[id].xp or 0 end
+    S.IsNewContent = function(id) return type(id) == "number" and id >= 10000 end
+    S.IsReducedXP = function(qLevel, level) return qLevel > 0 and 2 * (qLevel - level) + 20 < 10 end
+    S.Prerequisites = function(id) return q[id].group or {}, q[id].single or {} end
+    S.IsForPlayer = function(id) return not q[id].otherFaction end
     S.ToWorld = function(areaId)
         if areaId == ZONE_FAR then return {x = 0, y = 0, inst = 1, areaId = areaId} end
         return {x = 0, y = 0, inst = 0, areaId = areaId}
@@ -69,6 +75,7 @@ local function settings(over)
     local s = {
         followUpDepth = 1, followUpRange = 1500, stopRadius = 90, maxStops = 10, maxSuggestions = 6,
         maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, maxZones = 3, moveOnBelow = 3,
+        lowLevelMaxDetour = 150,
     }
     for k, v in pairs(over or {}) do s[k] = v end
     return s
@@ -417,6 +424,123 @@ do
     local stillRfk = false
     for _, d in ipairs(list) do if d.areaId == RFK then stillRfk = true end end
     check(not stillRfk, "a dungeon you have outlevelled drops off")
+end
+
+---------------------------------------------------------------------------------------------------
+print("Suggest: XP per minute, low-level quests, new content")
+---------------------------------------------------------------------------------------------------
+do
+    local function camp(x, y) return {P(x, y), P(x + 5, y), P(x, y + 5)} end
+    local function quest(name, level, xp, giverX, workX, extra)
+        local t = {name = name, level = level, req = level - 3, area = ZONE_A, xp = xp,
+            starter = {P(giverX, 0)}, finisher = {P(giverX, 0)},
+            objectives = {{text = "x", points = camp(workX, 0)}}}
+        for k, v in pairs(extra or {}) do t[k] = v end
+        return t
+    end
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [201] = quest("Big XP, short walk", 30, 2400, 0, 200),
+            [202] = quest("Small XP, right here", 30, 600, 0, 20),
+            [203] = quest("Big XP, long walk", 30, 2400, 0, 800),
+            [204] = quest("Low level, right here", 23, 400, 0, 30),     -- 7 below: reduced XP, but nearly free
+            [205] = quest("Low level, short walk", 23, 400, 0, 400),    -- 7 below: reduced XP, not worth it
+            [206] = quest("Five below", 25, 1500, 0, 400),              -- 5 below still gives full XP on Forever
+            [20207] = quest("New zone quest", 30, 2000, 0, 200),        -- same as 201 but new content, less XP
+        },
+    }
+    ns.Source = fakeSource(world)
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local out = Rec.Suggest({player = world.player, level = 30, stops = {}}, settings({maxSuggestions = 10}))
+    local rank = {}
+    for i, s in ipairs(out) do rank[s.questId] = i end
+    check(rank[201] and rank[203] and rank[201] < rank[203], "same XP: the shorter detour wins")
+    check(rank[201] and rank[202] and rank[201] < rank[202], "a bit more walking is worth it for four times the XP")
+    check(rank[204] ~= nil, "a reduced-XP quest that costs almost nothing is still suggested")
+    check(rank[205] == nil, "a reduced-XP quest that needs a walk is left out")
+    check(rank[206] ~= nil, "a quest 5 levels below still gives full XP on Forever, so it stays")
+    check(rank[20207] and rank[20207] < rank[201], "new Forever content outranks a similar original quest")
+    check(out[rank[20207]].isNew and not out[rank[201]].isNew, "new content is marked")
+    check(Rec.Score(1000, 0, false) > Rec.Score(1000, 700, false), "score falls as the detour grows")
+end
+
+---------------------------------------------------------------------------------------------------
+print("Attunements and dungeon keys")
+---------------------------------------------------------------------------------------------------
+do
+    -- A Horde chain that starts early and branches:
+    --   301 (lvl 15, done) -> 302 (lvl 40, in log) -> 304 (needs 302 and 303) -> 305 goal
+    --   303 (lvl 45, available)                    -/
+    --   306 is the Alliance version of 305; 307 / 308 are "any one of" prerequisites of 302.
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [301] = {name = "Early errand", level = 15, req = 10, area = ZONE_A, completed = true},
+            [307] = {name = "Alliance start", level = 15, req = 10, area = ZONE_A, otherFaction = true},
+            [308] = {name = "Horde start", level = 15, req = 10, area = ZONE_A, group = {301}},
+            [302] = {name = "Warlord's Command", level = 40, req = 35, area = ZONE_A, inLog = true, single = {307, 308}},
+            [303] = {name = "Far away lead", level = 45, req = 40, area = ZONE_B, starter = {P(5000, 0, ZONE_B)},
+                     finisher = {P(5000, 0, ZONE_B)}},
+            [304] = {name = "Proof of Valor", level = 50, req = 48, area = ZONE_A, group = {302, 303}},
+            [305] = {name = "Blood of the Champion", level = 60, req = 55, area = ZONE_A, single = {304}},
+            [306] = {name = "Drakefire Amulet", level = 60, req = 55, area = ZONE_A, otherFaction = true},
+            [401] = {name = "Key quest", level = 30, req = 25, area = ZONE_A, completed = true},
+        },
+    }
+    world.quests[308].completed = true
+    ns.Source = fakeSource(world)
+    ns.Attunements = {
+        {name = "Onyxia's Lair", kind = "raid", unlocks = "Drakefire Amulet", goals = {306, 305}},
+        {name = "Some Dungeon", kind = "dungeon", unlocks = "Key", goals = {401}},
+        {name = "Not in this database", kind = "raid", unlocks = "attunement", goals = {999}},
+    }
+    local chain = Rec.ChainOf(305)
+    local pos = {}
+    for i, id in ipairs(chain) do pos[id] = i end
+    check(#chain == 6 and pos[305] == 6, "whole chain found from the goal, goal last")
+    check(pos[301] < pos[308] and pos[308] < pos[302] and pos[302] < pos[304] and pos[303] < pos[304],
+        "prerequisites come before what they unlock")
+    check(pos[307] == nil, "the other faction's alternative is skipped")
+
+    local list = Rec.Attunements(42)
+    check(#list == 2, "attunements missing from the database are skipped")
+    local ony = list[1]
+    check(ony.name == "Onyxia's Lair" and not ony.complete, "the goal meant for your faction is used")
+    check(ony.done == 2 and ony.total == 6, "progress counts the steps already done")
+    local states = {}
+    for _, s in ipairs(ony.next) do states[s.questId] = s.state end
+    check(states[302] == "log" and states[303] == "available", "next steps: one in your log, one to pick up")
+    check(states[304] == nil, "locked steps are not listed while there is something to do")
+    check(list[2].complete, "a finished key shows as done")
+    check(Rec.attunementQuests[303] == "Onyxia's Lair" and Rec.attunementQuests[301] == nil,
+        "open chain quests are known as attunement steps")
+
+    world.quests[302].inLog, world.quests[302].completed = false, true
+    world.quests[303].completed = true
+    list = Rec.Attunements(42)
+    check(#list[1].next == 1 and list[1].next[1].questId == 304 and list[1].next[1].state == "locked",
+        "with nothing to do now, the next locked step is shown (needs level 48)")
+
+    -- Suggestions: an available attunement step is suggested even far away and in another zone.
+    world.quests[303].completed = false
+    world.quests[303].xp = 100
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local plan = {player = world.player, level = 42, stops = {}, attunements = Rec.Attunements(42)}
+    local out = Rec.Suggest(plan, settings({maxSuggestions = 0}))
+    check(#out == 1 and out[1].questId == 303 and out[1].attunement == "Onyxia's Lair",
+        "the attunement step is suggested first, beyond the detour limit, and never cut")
+
+    -- Plan steps for attunement quests are marked.
+    world.quests[302].inLog, world.quests[302].completed = true, false
+    world.quests[302].finisher = {P(100, 0)}
+    world.log = {logEntry(302, "Warlord's Command", 1)}
+    plan = Rec.Plan(settings())
+    check(plan.stops[1].steps[1].task.attunement == "Onyxia's Lair", "your plan marks attunement steps")
+    check(plan.attunements and #plan.attunements == 2, "the plan carries attunement progress")
+    ns.Attunements = nil
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

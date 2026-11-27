@@ -68,6 +68,7 @@ local quests = {
     [1] = {name = "In the log", startedBy = {{100}}, finishedBy = {{100}}, objectives = {}},
     [2] = {name = "Nearby", startedBy = {{101}}, finishedBy = {{101}}, objectives = {{{200, "Wolf"}}}},
     [3] = {name = "Deviate Hides", startedBy = {{101}}, finishedBy = {{101}}, objectives = {}, zoneOrSort = 718},
+    [7848] = {name = "Attunement to the Core", startedBy = {{101}}, finishedBy = {{101}}, objectives = {}},
 }
 local npcs = {
     [100] = {name = "Marshal", spawns = {[12] = {{42, 60}}}, zoneID = 12, questStarts = {}},
@@ -76,7 +77,7 @@ local npcs = {
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
 LibQuestieDB = {
-    Quest = {Get = getter(quests), GetAllIds = function() return {1, 2, 3} end},
+    Quest = {Get = getter(quests), GetAllIds = function() return {1, 2, 3, 7848} end},
     Npc = {Get = getter(npcs)},
     Object = {Get = function() end},
     Item = {Get = function() end},
@@ -160,8 +161,12 @@ runTimers()
 check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index built in the background")
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
-check(plan.suggestions and plan.suggestions[1] and plan.suggestions[1].questId == 2, "the nearby quest is suggested")
+check(plan.suggestions and plan.suggestions[2] and plan.suggestions[2].questId == 2, "the nearby quest is suggested after the attunement step")
 check(plan.zones ~= nil, "zone advice computed")
+local mc
+for _, a in ipairs(plan.attunements or {}) do if a.name == "Molten Core" then mc = a end end
+check(mc and mc.next[1] and mc.next[1].state == "available", "Molten Core attunement found with its next step")
+check(plan.suggestions[1].questId == 7848 and plan.suggestions[1].attunement, "attunement step suggested first")
 check(plan.dungeons and plan.dungeons[1] and plan.dungeons[1].name == "Wailing Caverns"
     and plan.dungeons[1].available[1].questId == 3, "dungeon at your level listed with its quest")
 for _, msg in ipairs(chat) do
