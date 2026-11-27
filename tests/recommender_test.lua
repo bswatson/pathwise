@@ -60,6 +60,7 @@ local function fakeSource(world)
     S.IsDungeonQuest = function(id) return q[id].dungeon or false end
     S.QuestExists = function(id) return q[id] ~= nil end
     S.QuestXP = function(id) return q[id] and q[id].xp or 0 end
+    S.ObjectiveUnits = function(id) return q[id].units or #(q[id].objectives or {}) end
     S.IsNewContent = function(id) return type(id) == "number" and id >= 10000 end
     S.IsReducedXP = function(qLevel, level) return qLevel > 0 and 2 * (qLevel - level) + 20 < 10 end
     S.Prerequisites = function(id) return q[id].group or {}, q[id].single or {} end
@@ -75,7 +76,7 @@ local function settings(over)
     local s = {
         followUpDepth = 1, followUpRange = 1500, stopRadius = 90, maxStops = 10, maxSuggestions = 6,
         maxDetour = 900, maxLevelAbove = 3, includeDungeons = false, maxZones = 3, moveOnBelow = 3,
-        lowLevelMaxDetour = 150,
+        lowLevelMaxDetour = 150, lowLevelMaxSeconds = 120,
     }
     for k, v in pairs(over or {}) do s[k] = v end
     return s
@@ -445,7 +446,9 @@ do
             [202] = quest("Small XP, right here", 30, 600, 0, 20),
             [203] = quest("Big XP, long walk", 30, 2400, 0, 800),
             [204] = quest("Low level, right here", 23, 400, 0, 30),     -- 7 below: reduced XP, but nearly free
-            [205] = quest("Low level, work off route", 23, 400, 0, 400), -- 7 below, but pickup and hand-in on the route
+            [205] = quest("Low level, work off route", 23, 400, 0, 400), -- pickup and hand-in on route, work 400 yd out
+            [210] = quest("Low level, just a delivery", 23, 400, 0, 0, {objectives = {}}),
+            [211] = quest("Low level, ten kills nearby", 23, 400, 0, 30, {units = 10}),
             [208] = quest("Low level, hand-in away", 23, 400, 0, 30, {finisher = {P(400, 0)}}),
             [209] = quest("Low level, giver away", 23, 400, 400, 420),
             [206] = quest("Five below", 25, 1500, 0, 400),              -- 5 below still gives full XP on Forever
@@ -461,7 +464,11 @@ do
     check(rank[201] and rank[203] and rank[201] < rank[203], "same XP: the shorter detour wins")
     check(rank[201] and rank[202] and rank[201] < rank[202], "a bit more walking is worth it for four times the XP")
     check(rank[204] ~= nil, "a reduced-XP quest that costs almost nothing is still suggested")
-    check(rank[205] ~= nil, "a reduced-XP quest whose pickup and hand-in are on the route stays")
+    check(rank[205] == nil, "a reduced-XP quest whose work is 400 yd out (about 2 min there and back) is left out")
+    check(rank[210] ~= nil, "a reduced-XP quest with no objectives, picked up and handed in on the route, stays")
+    check(rank[211] == nil, "a reduced-XP quest with ten kills (about 2.5 min) is left out")
+    local quick, secs = Rec.IsQuickDetour(204, {startDistance = 0, finishDistance = 0, objectiveDistance = 30}, settings())
+    check(quick and secs < 30, string.format("one nearby objective takes about %.0f s", secs))
     check(rank[208] == nil, "a reduced-XP quest handed in 400 yd off the route is left out")
     check(rank[209] == nil, "a reduced-XP quest picked up 400 yd off the route is left out")
     check(rank[206] ~= nil, "a quest 5 levels below still gives full XP on Forever, so it stays")

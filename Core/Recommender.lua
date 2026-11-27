@@ -272,9 +272,24 @@ local function estimateDetour(questId, anchors, player)
         dFin = math.min(d, Geo.Distance(fin[1], bestStart))
     end
     return {
-        detour = dStart + dObj + dFin, startAnchor = startAnchor, startDistance = dStart,
+        detour = dStart + dObj + dFin, startAnchor = startAnchor, startDistance = dStart, objectiveDistance = dObj,
         finishDistance = finishDistance, objAnchor = objAnchor, areaId = bestStart.areaId,
     }
+end
+
+Rec.SECONDS_PER_UNIT = 15          -- per mob to kill or item to collect, for the quick-quest test
+
+---For quests that give reduced XP: worth it only when the pickup and hand-in are on the route
+---(within lowLevelMaxDetour) and the objectives, if any, take a minute or two at most: walking out to
+---them and back, plus SECONDS_PER_UNIT for each thing to kill or collect.
+---@return boolean quick, number seconds estimated time for the objectives
+function Rec.IsQuickDetour(questId, est, settings)
+    if est.startDistance > settings.lowLevelMaxDetour then return false, 0 end
+    if (est.finishDistance or 0) > settings.lowLevelMaxDetour then return false, 0 end
+    local units = S().ObjectiveUnits(questId)
+    if units == 0 then return true, 0 end
+    local seconds = 2 * (est.objectiveDistance or 0) / Geo.groundSpeed + units * Rec.SECONDS_PER_UNIT
+    return seconds <= settings.lowLevelMaxSeconds, seconds
 end
 
 ---XP per minute, with the new-content bonus. With no XP data (or at max level) every quest is worth
@@ -338,9 +353,7 @@ function Rec.Suggest(plan, settings)
                 local est = estimateDetour(questId, anchors, plan.player)
                 if est and est.detour < settings.maxDetour then
                     local qLevel = src.QuestLevels(questId)
-                    local nearRoute = est.startDistance <= settings.lowLevelMaxDetour
-                        and (est.finishDistance or 0) <= settings.lowLevelMaxDetour
-                    if not src.IsReducedXP(qLevel, plan.level) or nearRoute then
+                    if not src.IsReducedXP(qLevel, plan.level) or Rec.IsQuickDetour(questId, est, settings) then
                         add(questId, est)
                     end
                 end

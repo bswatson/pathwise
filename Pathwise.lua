@@ -13,6 +13,7 @@ local DEFAULTS = {
     maxDetour = 900,        -- yards: suggestions costing more extra travel than this are not shown
     maxLevelAbove = 3,      -- suggest quests up to this many levels above you
     lowLevelMaxDetour = 150, -- yards: reduced-XP quests only when pickup and hand-in are this close to your route
+    lowLevelMaxSeconds = 120, -- seconds: ... and their objectives take no longer than this
     includeDungeons = false,
     maxZones = 3,
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here

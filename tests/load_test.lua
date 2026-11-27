@@ -162,6 +162,10 @@ check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index bui
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
+check(ns.Source.ObjectiveUnits(2) == 1 and ns.Source.ObjectiveUnits(1) == 0, "objective units: one unnumbered objective, none")
+quests[2].objectivesText = {"Kill 8 Wolves and bring 2 Wolf Pelts to the Farmer."}
+check(ns.Source.ObjectiveUnits(2) == 10, "objective units read from the objective text")
+quests[2].objectivesText = nil
 local mc
 for _, a in ipairs(plan.attunements or {}) do if a.name == "Molten Core" then mc = a end end
 check(mc and mc.next[1] and mc.next[1].state == "available", "Molten Core attunement found with its next step")

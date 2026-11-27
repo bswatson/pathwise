@@ -201,6 +201,28 @@ function Source.IsNewContent(questId)
     return questId >= 10000
 end
 
+---Roughly how many things a quest asks you to kill, collect or use. The database has no counts, so
+---they are read from the objective text ("Bring 10 Scorpid Stingers"); an objective with no number
+---counts as one.
+function Source.ObjectiveUnits(questId)
+    local objectives = DB.Quest.Get(questId, "objectives") or {}
+    local listed = 0
+    for i = 1, 5 do
+        if type(objectives[i]) == "table" then listed = listed + #objectives[i] end
+    end
+    if objectives[4] and type(objectives[4][1]) == "number" then listed = listed + 1 end -- reputation
+    if DB.Quest.Get(questId, "triggerEnd") then listed = listed + 1 end
+    if listed == 0 then return 0 end
+    local units = 0
+    for _, line in ipairs(DB.Quest.Get(questId, "objectivesText") or {}) do
+        for n in tostring(line):gmatch("%f[%d](%d+)%f[%D]") do
+            n = tonumber(n)
+            if n and n > 0 and n <= 50 then units = units + n end
+        end
+    end
+    return math.max(units, listed)
+end
+
 ---Quests that must be done before this one: all of `group`, and any one of `single`.
 function Source.Prerequisites(questId)
     return DB.Quest.Get(questId, "preQuestGroup") or {}, DB.Quest.Get(questId, "preQuestSingle") or {}
