@@ -16,7 +16,25 @@ local Geo = ns.Geo
 local Planner = {}
 ns.Planner = Planner
 
+-- Travel cost between two points. While a plan is being built this is a memoised version of
+-- Geo.Distance: the optimiser asks for the same pairs thousands of times, and with flight paths each
+-- answer is costly.
 local dist = Geo.Distance
+
+local function memoDistance()
+    local rows = {}
+    local geoDistance = Geo.Distance
+    return function(a, b)
+        local row = rows[a]
+        if not row then row = {}; rows[a] = row end
+        local d = row[b]
+        if not d then
+            d = geoDistance(a, b)
+            row[b] = d
+        end
+        return d
+    end
+end
 
 local function routeCost(start, route)
     local total, prev = 0, start
@@ -55,9 +73,9 @@ local function greedy(start, tasks, present)
                     if present[dep] and not done[dep] then ready = false break end
                 end
                 if ready then
-                    local loc, d = Geo.Nearest(current, task.candidates)
-                    if loc and (not bestD or d < bestD) then
-                        bestTask, bestLoc, bestD = task, loc, d
+                    for _, loc in ipairs(task.candidates) do
+                        local d = dist(current, loc)
+                        if not bestD or d < bestD then bestTask, bestLoc, bestD = task, loc, d end
                     end
                 end
             end
@@ -92,9 +110,11 @@ local function reselectCandidates(start, route)
 end
 
 -- Or-opt: lift out a run of 1-3 consecutive steps and put it back where it costs least.
--- Costs are computed as deltas, so a pass is O(n^2) instead of O(n^3).
+-- Costs are computed as deltas, so a pass is O(n^2) instead of O(n^3). Every improving move found
+-- in a pass is applied (not just the first), so few passes are needed.
 local function relocate(start, route, present)
     local n = #route
+    local improved = false
     local function loc(k) if k == 0 then return start end return route[k] and route[k].loc end
     for len = 1, 3 do
         for i = 1, n - len + 1 do
@@ -103,27 +123,29 @@ local function relocate(start, route, present)
             local before, first, last, after = loc(i - 1), loc(i), loc(e), loc(e + 1)
             local removeGain = dist(before, first) + (after and (dist(last, after) - dist(before, after)) or 0)
             -- Gap g sits between original positions g-1 and g (g = 0..n), skipping the segment itself.
+            local bestG, bestDelta
             for g = 1, n + 1 do
                 if g < i or g > e + 1 then
                     local a, b = loc(g - 1), loc(g)
-                    local insertCost = dist(a, first) + (b and (dist(last, b) - dist(a, b)) or 0)
-                    if insertCost - removeGain < -1 then
+                    local delta = dist(a, first) + (b and (dist(last, b) - dist(a, b)) or 0) - removeGain
+                    if delta < -1 and (not bestDelta or delta < bestDelta) then
                         local candidate = {}
                         for k = 1, n do
                             if k == g then for s = i, e do candidate[#candidate + 1] = route[s] end end
                             if k < i or k > e then candidate[#candidate + 1] = route[k] end
                         end
                         if g == n + 1 then for s = i, e do candidate[#candidate + 1] = route[s] end end
-                        if isValid(candidate, present) then
-                            for k = 1, n do route[k] = candidate[k] end
-                            return true
-                        end
+                        if isValid(candidate, present) then bestG, bestDelta = candidate, delta end
                     end
                 end
             end
+            if bestG then
+                for k = 1, n do route[k] = bestG[k] end
+                improved = true
+            end
         end
     end
-    return false
+    return improved
 end
 
 ---@param start table point where the player is now
@@ -140,13 +162,15 @@ function Planner.Plan(start, tasks)
     -- Deterministic order so the same quest log always gives the same plan.
     table.sort(usable, function(a, b) return a.id < b.id end)
 
+    dist = memoDistance()
     local route = greedy(start, usable, present)
-    for _ = 1, 60 do
+    for _ = 1, 25 do
         ns.Yield()
         local a = reselectCandidates(start, route)
         local b = relocate(start, route, present)
         if not a and not b then break end
     end
+    dist = Geo.Distance
 
     local prev = start
     for i = 1, #route do

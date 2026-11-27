@@ -136,13 +136,14 @@ end
 ---------------------------------------------------------------------------------------------------
 
 ---@param mark fun(phase: string)? called after each phase, for /pw timing
-function Rec.Plan(settings, mark)
+---@param log table[]? the quest log, if the caller already read it
+function Rec.Plan(settings, mark, log)
     mark = mark or function() end
     local src = S()
     local player = src.PlayerPosition()
     if not player then return {error = "Your position is unknown here (instance or unmapped area)."} end
     local level = UnitLevel and UnitLevel("player") or 1
-    local log = src.QuestLog()
+    log = log or src.QuestLog()
     mark("quest log")
     -- No pcall around anything that calls ns.Yield: the game's Lua cannot pause inside a pcall.
     local attunements = Rec.Attunements(level)
@@ -168,6 +169,21 @@ function Rec.Plan(settings, mark)
         stops = here, elsewhere = elsewhere, taskCount = #route,
         travel = Planner.RouteCost(player, here),
     }
+end
+
+---A fingerprint of everything in the quest log that a plan depends on: which quests, finished or
+---not, and each objective's progress. Equal fingerprints mean the quest log gave no reason to re-plan.
+function Rec.LogSignature(log)
+    local parts = {}
+    for _, q in ipairs(log) do
+        local p = {q.questId, q.complete}
+        for _, o in ipairs(q.objectives or {}) do
+            p[#p + 1] = (o.done and "d" or "") .. (o.progress or "") .. "#" .. #(o.points or {})
+        end
+        parts[#parts + 1] = table.concat(p, ",")
+    end
+    table.sort(parts)
+    return table.concat(parts, ";")
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -264,10 +280,17 @@ end
 -- Quests worth picking up because they fit the route
 ---------------------------------------------------------------------------------------------------
 
+-- A suggestion is a short side trip from the route, so its cost is measured on foot: flight paths
+-- don't help over a few hundred yards, and checking them for every candidate is costly.
+local function walk(a, b)
+    if a.inst ~= b.inst then return Geo.CROSS_CONTINENT_COST end
+    return Geo.Straight(a, b)
+end
+
 local function nearestStop(p, anchors)
     local best, bestD
     for _, a in ipairs(anchors) do
-        local d = Geo.Distance(p, a.loc)
+        local d = walk(p, a.loc)
         if not bestD or d < bestD then best, bestD = a, d end
     end
     return best, bestD
@@ -299,7 +322,7 @@ local function estimateDetour(questId, anchors, player, limit)
         local bestD, bestA
         for _, loc in ipairs(c) do
             local a, d = nearestStop(loc, anchors)
-            local viaStart = Geo.Distance(loc, bestStart)
+            local viaStart = walk(loc, bestStart)
             if viaStart < d then a, d = nil, viaStart end
             if not bestD or d < bestD then bestD, bestA = d, a end
         end
@@ -310,7 +333,7 @@ local function estimateDetour(questId, anchors, player, limit)
     if #fin > 0 then
         local _, d = nearestStop(fin[1], anchors)
         finishDistance = d
-        dFin = math.min(d, Geo.Distance(fin[1], bestStart))
+        dFin = math.min(d, walk(fin[1], bestStart))
     end
     return {
         detour = dStart + dObj + dFin, startAnchor = startAnchor, startDistance = dStart, objectiveDistance = dObj,

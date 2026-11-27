@@ -209,6 +209,19 @@ end
 print("Events and slash commands")
 ---------------------------------------------------------------------------------------------------
 
+-- Standing still with nothing changing (opening the map fires QUEST_LOG_UPDATE, for one): no re-plan.
+local planBefore, skippedBefore = ns.state.plan, ns.stats.skipped or 0
+onEvent(eventFrame, "QUEST_LOG_UPDATE")
+pump()
+check(ns.state.plan == planBefore and (ns.stats.skipped or 0) == skippedBefore + 1,
+    "a quest log update that changes nothing is skipped")
+-- Progress on an objective does re-plan.
+log[1].quest.Objectives = {{Description = "Wolf pelts", Completed = false, Needed = 8, Collected = 3}}
+onEvent(eventFrame, "QUEST_LOG_UPDATE")
+pump()
+check(ns.state.plan ~= planBefore, "objective progress triggers a new plan")
+log[1].quest.Objectives = {}
+
 for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA"}) do
     local ok, err = pcall(onEvent, eventFrame, e)
     check(ok, e .. (ok and "" or (": " .. tostring(err))))

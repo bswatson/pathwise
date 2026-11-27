@@ -74,6 +74,21 @@ local settings = {
     moveOnBelow = 3, lowLevelMaxDetour = 150, lowLevelMaxSeconds = 120,
 }
 
+-- Twelve flight masters spread over the area, as on a well-travelled continent.
+local nodes = {}
+for i = 1, 12 do
+    local n = P(math.random(-4000, 4000), math.random(-4000, 4000)); n.name = "FM" .. i
+    nodes[i] = n
+end
+ns.Geo.SetFlightNetwork(nodes)
+
+local function routeOnly()
+    local t0 = os.clock()
+    local tasks = Rec.BuildTasks(log, P(0, 0), 30, settings)
+    local route = ns.Planner.Plan(P(0, 0), tasks)
+    return (os.clock() - t0) * 1000, #tasks, ns.Planner.RouteCost(P(0, 0), route)
+end
+
 local function replan()
     local t0 = os.clock()
     local plan = Rec.Plan(settings)
@@ -93,6 +108,9 @@ print(string.format("  first re-plan %.0f ms (%d doable checks), second %.0f ms 
 check(#plan.stops > 0 and #plan.suggestions > 0, "plan and suggestions built")
 check(calls.doable - doableFirst == 0, "the second re-plan asks Questie nothing it already asked")
 check(second < first, "the second re-plan is cheaper than the first")
+local ms, n, cost = routeOnly()
+print(string.format("  route for %d steps with flight paths: %.0f ms, %.0f yd", n, ms, cost))
+check(ms < 60, "routing a busy log with flight paths stays cheap")
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

@@ -104,7 +104,26 @@ local lastPlanPos
 
 local function now() return GetTime and GetTime() or 0 end
 
-local function computePlan()
+-- What the last plan was built from. When none of it has changed (you stood still and nothing in your
+-- quest log moved on), a requested re-plan is skipped: the result would be the same.
+local lastInputs
+
+local function inputSignature(log)
+    local s = ns.settings
+    local settingsSig = {}
+    for _, k in ipairs({"followUpDepth", "followUpRange", "stopRadius", "maxStops", "maxSuggestions", "maxDetour",
+        "maxLevelAbove", "includeDungeons", "includePvP", "maxZones", "moveOnBelow", "lowLevelMaxDetour",
+        "lowLevelMaxSeconds"}) do
+        settingsSig[#settingsSig + 1] = tostring(s[k])
+    end
+    return table.concat({
+        Rec.LogSignature(log), UnitLevel("player"), table.concat(settingsSig, ","),
+        ns.Flights.Count(), string.format("%.1f", ns.Geo.groundSpeed),
+        tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary),
+    }, "|")
+end
+
+local function computePlan(force)
     local settings = ns.settings
     local phases, last = {}, jobWork()
     local function mark(name)
@@ -112,7 +131,15 @@ local function computePlan()
         phases[#phases + 1] = {name = name, ms = w - last}
         last = w
     end
-    local plan = Rec.Plan(settings, mark)
+    local log = Source.QuestLog()
+    local sig = inputSignature(log)
+    local pos = Source.PlayerPosition()
+    if not force and lastInputs and sig == lastInputs and pos and lastPlanPos and pos.inst == lastPlanPos.inst
+        and ns.Geo.Straight(pos, lastPlanPos) <= settings.replanDistance then
+        return nil -- nothing changed
+    end
+    lastInputs = sig
+    local plan = Rec.Plan(settings, mark, log)
     if not plan.error then
         plan.suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
@@ -129,6 +156,10 @@ local startRefresh
 local function finishRefresh(job, plan)
     lastRefreshAt = now()
     local s = ns.stats
+    if not plan then
+        s.skipped = (s.skipped or 0) + 1
+        return
+    end
     s.lastRefresh = {cpu = job.cpu, slices = job.slices, at = lastRefreshAt, phases = plan.phases}
     s.refreshes[#s.refreshes + 1] = {at = lastRefreshAt, cpu = job.cpu}
     while s.refreshes[1] and s.refreshes[1].at < lastRefreshAt - 300 do table.remove(s.refreshes, 1) end
@@ -141,10 +172,10 @@ local function finishRefresh(job, plan)
     end
 end
 
-startRefresh = function()
+startRefresh = function(force)
     if not ns.state.ready or not ns.settings.shown then return end
     local plan
-    local started = ns.RunJob("refresh", function() plan = computePlan() end,
+    local started = ns.RunJob("refresh", function() plan = computePlan(force) end,
         function(job) finishRefresh(job, plan) end,
         function() lastRefreshAt = now() end)
     if not started then refreshAgain = true end
@@ -152,7 +183,7 @@ end
 
 ---Re-plan now (a click, a slash command, opening the window).
 function ns.Refresh()
-    startRefresh()
+    startRefresh(true)
 end
 
 ---Re-plan after `delay` seconds, at most once per MIN_INTERVAL. Repeated calls fold into one.
@@ -326,6 +357,7 @@ SlashCmdList.PATHWISE = function(msg)
         for _, x in ipairs(st.refreshes) do recent[#recent + 1] = string.format("%.0f", x.cpu) end
         print(string.format("re-plans in the last 5 minutes: %d (at most one every %d s)%s", #st.refreshes, MIN_INTERVAL,
             #recent > 0 and (", ms each: " .. table.concat(recent, ", ")) or "."))
+        print(string.format("re-plans skipped because nothing had changed: %d", st.skipped or 0))
         print("the first re-plan after logging in is the slowest: it looks up every location once and keeps them.")
         if st.zoneSummaryMs then
             print(string.format("zone counts: %.0f ms of work, spread over many frames.", st.zoneSummaryMs))
