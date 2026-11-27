@@ -265,14 +265,15 @@ local function estimateDetour(questId, anchors, player)
         if bestD and bestD > dObj then dObj, objAnchor = bestD, bestA end
     end
     local fin = candidatesFor(src.FinisherPoints(questId), bestStart)
-    local dFin = 0
+    local dFin, finishDistance = 0, nil
     if #fin > 0 then
         local _, d = nearestStop(fin[1], anchors)
+        finishDistance = d
         dFin = math.min(d, Geo.Distance(fin[1], bestStart))
     end
     return {
         detour = dStart + dObj + dFin, startAnchor = startAnchor, startDistance = dStart,
-        objAnchor = objAnchor, areaId = bestStart.areaId,
+        finishDistance = finishDistance, objAnchor = objAnchor, areaId = bestStart.areaId,
     }
 end
 
@@ -285,10 +286,11 @@ local function score(xp, detour, isNew)
 end
 Rec.Score = score
 
----Quests worth picking up now, best first:
----  1. the next steps of your dungeon and raid attunement chains, wherever they are;
----  2. quests near your route, by XP per minute of extra time (new Forever content counts extra).
----Quests far enough below you to give reduced XP only make it in when they cost almost nothing.
+---Quests worth picking up now, best first by XP per minute of extra time (new Forever content counts
+---extra). Quests near your route, plus the next steps of your dungeon and raid attunement chains,
+---which are always included wherever they are, but ranked like any other quest.
+---Quests far enough below you to give reduced XP only make it in when both their pickup and their
+---hand-in are within lowLevelMaxDetour of your route.
 ---@return table[] suggestions
 function Rec.Suggest(plan, settings)
     if not Rec.zoneIndex or not plan.player then return {} end
@@ -336,7 +338,9 @@ function Rec.Suggest(plan, settings)
                 local est = estimateDetour(questId, anchors, plan.player)
                 if est and est.detour < settings.maxDetour then
                     local qLevel = src.QuestLevels(questId)
-                    if not src.IsReducedXP(qLevel, plan.level) or est.detour <= settings.lowLevelMaxDetour then
+                    local nearRoute = est.startDistance <= settings.lowLevelMaxDetour
+                        and (est.finishDistance or 0) <= settings.lowLevelMaxDetour
+                    if not src.IsReducedXP(qLevel, plan.level) or nearRoute then
                         add(questId, est)
                     end
                 end
@@ -345,7 +349,6 @@ function Rec.Suggest(plan, settings)
     end
 
     table.sort(out, function(a, b)
-        if (a.attunement ~= nil) ~= (b.attunement ~= nil) then return a.attunement ~= nil end
         if math.abs(a.score - b.score) > 1e-6 then return a.score > b.score end
         if math.abs(a.detour - b.detour) > 1 then return a.detour < b.detour end
         return a.questId < b.questId

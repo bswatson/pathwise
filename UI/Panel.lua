@@ -253,7 +253,7 @@ function UI.Render(plan)
                 string.format("[%d] %s", s.level, s.name),
                 "Given by " .. (s.giver or "?") .. " in " .. ns.Source.ZoneName(s.areaId),
             }
-            if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ": always suggested.") end
+            if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ": always listed, wherever it is.") end
             if s.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever: ranked higher.") end
             if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %d XP", s.xp) end
             if s.startDistance then tip[#tip + 1] = "Extra travel if you add it: about " .. travelTime(s.detour) end

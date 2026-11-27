@@ -161,12 +161,17 @@ runTimers()
 check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index built in the background")
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
-check(plan.suggestions and plan.suggestions[2] and plan.suggestions[2].questId == 2, "the nearby quest is suggested after the attunement step")
 check(plan.zones ~= nil, "zone advice computed")
 local mc
 for _, a in ipairs(plan.attunements or {}) do if a.name == "Molten Core" then mc = a end end
 check(mc and mc.next[1] and mc.next[1].state == "available", "Molten Core attunement found with its next step")
-check(plan.suggestions[1].questId == 7848 and plan.suggestions[1].attunement, "attunement step suggested first")
+local hasMc, hasNearby = false, false
+for _, s in ipairs(plan.suggestions) do
+    if s.questId == 7848 and s.attunement then hasMc = true end
+    if s.questId == 2 then hasNearby = true end
+end
+check(hasMc, "attunement step is in the suggestions")
+check(hasNearby, "the nearby quest is suggested")
 check(plan.dungeons and plan.dungeons[1] and plan.dungeons[1].name == "Wailing Caverns"
     and plan.dungeons[1].available[1].questId == 3, "dungeon at your level listed with its quest")
 for _, msg in ipairs(chat) do

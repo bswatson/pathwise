@@ -445,7 +445,9 @@ do
             [202] = quest("Small XP, right here", 30, 600, 0, 20),
             [203] = quest("Big XP, long walk", 30, 2400, 0, 800),
             [204] = quest("Low level, right here", 23, 400, 0, 30),     -- 7 below: reduced XP, but nearly free
-            [205] = quest("Low level, short walk", 23, 400, 0, 400),    -- 7 below: reduced XP, not worth it
+            [205] = quest("Low level, work off route", 23, 400, 0, 400), -- 7 below, but pickup and hand-in on the route
+            [208] = quest("Low level, hand-in away", 23, 400, 0, 30, {finisher = {P(400, 0)}}),
+            [209] = quest("Low level, giver away", 23, 400, 400, 420),
             [206] = quest("Five below", 25, 1500, 0, 400),              -- 5 below still gives full XP on Forever
             [20207] = quest("New zone quest", 30, 2000, 0, 200),        -- same as 201 but new content, less XP
         },
@@ -459,7 +461,9 @@ do
     check(rank[201] and rank[203] and rank[201] < rank[203], "same XP: the shorter detour wins")
     check(rank[201] and rank[202] and rank[201] < rank[202], "a bit more walking is worth it for four times the XP")
     check(rank[204] ~= nil, "a reduced-XP quest that costs almost nothing is still suggested")
-    check(rank[205] == nil, "a reduced-XP quest that needs a walk is left out")
+    check(rank[205] ~= nil, "a reduced-XP quest whose pickup and hand-in are on the route stays")
+    check(rank[208] == nil, "a reduced-XP quest handed in 400 yd off the route is left out")
+    check(rank[209] == nil, "a reduced-XP quest picked up 400 yd off the route is left out")
     check(rank[206] ~= nil, "a quest 5 levels below still gives full XP on Forever, so it stays")
     check(rank[20207] and rank[20207] < rank[201], "new Forever content outranks a similar original quest")
     check(out[rank[20207]].isNew and not out[rank[201]].isNew, "new content is marked")
@@ -531,7 +535,14 @@ do
     local plan = {player = world.player, level = 42, stops = {}, attunements = Rec.Attunements(42)}
     local out = Rec.Suggest(plan, settings({maxSuggestions = 0}))
     check(#out == 1 and out[1].questId == 303 and out[1].attunement == "Onyxia's Lair",
-        "the attunement step is suggested first, beyond the detour limit, and never cut")
+        "the attunement step is included beyond the detour limit, and never cut")
+    world.quests[309] = {name = "Good XP nearby", level = 42, req = 40, area = ZONE_A, xp = 3000,
+        starter = {P(20, 0)}, finisher = {P(20, 0)}}
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    out = Rec.Suggest(plan, settings())
+    check(#out == 2 and out[1].questId == 309 and out[2].questId == 303,
+        "the attunement step is ranked like any other quest, not forced first")
 
     -- Plan steps for attunement quests are marked.
     world.quests[302].inLog, world.quests[302].completed = true, false
