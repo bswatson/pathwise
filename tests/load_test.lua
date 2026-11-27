@@ -156,6 +156,13 @@ for _, file in ipairs(files) do
     end
 end
 
+-- The game's Lua 5.1 cannot pause a coroutine inside pcall (LuaJIT can, so nothing else here would
+-- notice). Core code runs inside background jobs and calls ns.Yield, so it must not use pcall.
+for _, file in ipairs({"Core/Geo.lua", "Core/Planner.lua", "Core/Recommender.lua"}) do
+    local text = io.open(file):read("*a"):gsub("%-%-[^\n]*", "")
+    check(not text:find("pcall%("), file .. " has no pcall (it would break pausing in the game)")
+end
+
 local eventFrame
 for _, f in ipairs(frames) do if f.events.ADDON_LOADED then eventFrame = f end end
 check(eventFrame ~= nil, "registered for ADDON_LOADED")

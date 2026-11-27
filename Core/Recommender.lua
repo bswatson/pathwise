@@ -135,21 +135,27 @@ end
 -- Plan
 ---------------------------------------------------------------------------------------------------
 
-function Rec.Plan(settings)
+---@param mark fun(phase: string)? called after each phase, for /pw timing
+function Rec.Plan(settings, mark)
+    mark = mark or function() end
     local src = S()
     local player = src.PlayerPosition()
     if not player then return {error = "Your position is unknown here (instance or unmapped area)."} end
     local level = UnitLevel and UnitLevel("player") or 1
     local log = src.QuestLog()
-    local okA, attunements = pcall(Rec.Attunements, level)
-    if not okA then attunements = {} end
+    mark("quest log")
+    -- No pcall around anything that calls ns.Yield: the game's Lua cannot pause inside a pcall.
+    local attunements = Rec.Attunements(level)
+    mark("attunements")
     local tasks, info = Rec.BuildTasks(log, player, level, settings)
     for _, t in ipairs(tasks) do
         t.attunement = Rec.attunementQuests and Rec.attunementQuests[t.questId]
         t.isNew = src.IsNewContent(t.questId)
     end
+    mark("quest steps")
     local route = Planner.Plan(player, tasks)
     local stops = Planner.GroupIntoStops(route, settings.stopRadius)
+    mark("route")
 
     -- Stops on another continent always come last (see Geo.CROSS_CONTINENT_COST); list them apart and
     -- leave them out of the travel total, which would otherwise read "another continent".

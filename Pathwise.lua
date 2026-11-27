@@ -48,12 +48,21 @@ function ns.Yield()
     end
 end
 
+local currentJob
+
+---Work done so far by the running job, in ms (for /pw timing).
+local function jobWork()
+    return currentJob and (currentJob.cpu + debugprofilestop() - sliceStart) or 0
+end
+
 local function runJobs()
     local deadline = debugprofilestop() + FRAME_BUDGET_MS
     while #jobs > 0 and debugprofilestop() < deadline do
         local job = jobs[1]
         sliceStart = debugprofilestop()
+        currentJob = job
         local ok, err = coroutine.resume(job.co)
+        currentJob = nil
         job.cpu = job.cpu + (debugprofilestop() - sliceStart)
         job.slices = job.slices + 1
         if not ok then
@@ -97,13 +106,21 @@ local function now() return GetTime and GetTime() or 0 end
 
 local function computePlan()
     local settings = ns.settings
-    local plan = Rec.Plan(settings)
+    local phases, last = {}, jobWork()
+    local function mark(name)
+        local w = jobWork()
+        phases[#phases + 1] = {name = name, ms = w - last}
+        last = w
+    end
+    local plan = Rec.Plan(settings, mark)
     if not plan.error then
         plan.suggestions = Rec.Suggest(plan, settings)
-        ns.Yield()
+        mark("suggestions")
         plan.zones = Rec.ZoneAdvice(plan, settings)
         plan.dungeons = Rec.DungeonAdvice(plan.level, settings)
+        mark("dungeons and zones")
     end
+    plan.phases = phases
     return plan
 end
 
@@ -112,9 +129,9 @@ local startRefresh
 local function finishRefresh(job, plan)
     lastRefreshAt = now()
     local s = ns.stats
-    s.lastRefresh = {cpu = job.cpu, slices = job.slices, at = lastRefreshAt}
-    s.refreshes[#s.refreshes + 1] = lastRefreshAt
-    while s.refreshes[1] and s.refreshes[1] < lastRefreshAt - 300 do table.remove(s.refreshes, 1) end
+    s.lastRefresh = {cpu = job.cpu, slices = job.slices, at = lastRefreshAt, phases = plan.phases}
+    s.refreshes[#s.refreshes + 1] = {at = lastRefreshAt, cpu = job.cpu}
+    while s.refreshes[1] and s.refreshes[1].at < lastRefreshAt - 300 do table.remove(s.refreshes, 1) end
     if not plan.error then lastPlanPos = plan.player end
     ns.state.plan = plan
     if ns.UI then ns.UI.Render(plan) end
@@ -299,10 +316,17 @@ SlashCmdList.PATHWISE = function(msg)
         if r then
             print(string.format("last re-plan: %.1f ms of work, spread over %d frame(s), %.0f s ago.",
                 r.cpu, r.slices, now() - r.at))
+            local parts = {}
+            for _, p in ipairs(r.phases or {}) do parts[#parts + 1] = string.format("%s %.0f", p.name, p.ms) end
+            if #parts > 0 then print("  ms by part: " .. table.concat(parts, ", ")) end
         else
             print("no re-plan yet.")
         end
-        print(string.format("re-plans in the last 5 minutes: %d (at most one every %d s).", #st.refreshes, MIN_INTERVAL))
+        local recent = {}
+        for _, x in ipairs(st.refreshes) do recent[#recent + 1] = string.format("%.0f", x.cpu) end
+        print(string.format("re-plans in the last 5 minutes: %d (at most one every %d s)%s", #st.refreshes, MIN_INTERVAL,
+            #recent > 0 and (", ms each: " .. table.concat(recent, ", ")) or "."))
+        print("the first re-plan after logging in is the slowest: it looks up every location once and keeps them.")
         if st.zoneSummaryMs then
             print(string.format("zone counts: %.0f ms of work, spread over many frames.", st.zoneSummaryMs))
         end

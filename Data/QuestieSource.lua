@@ -15,7 +15,7 @@ local ZoneDB, HBD, ActiveQuests, QuestieLib, QuestiePlayer
 local QuestXP     -- optional: quest XP rewards
 
 local MAX_NPC_SOURCES = 12   -- an item can drop from dozens of mobs; the first dozen is enough to find camps
-local MAX_POINTS = 400        -- cap per objective so clustering stays cheap
+local MAX_POINTS = 200        -- cap per objective: enough to find the camps, and cheap to convert and cluster
 
 function Source.IsReady()
     return type(Questie) == "table" and type(Questie.API) == "table" and Questie.API.isReady == true
