@@ -11,13 +11,105 @@ Geo.CROSS_CONTINENT_COST = 50000
 
 local sqrt = math.sqrt
 
----@return number yards
-function Geo.Distance(a, b)
+-- Flight paths. Every cost in Pathwise is in "ground yards": how far you could travel on foot (or
+-- mounted) in the same time. A flight's cost is its time converted to ground yards.
+Geo.FLY_SPEED = 31          -- yards per second on a flight path, in a straight line
+Geo.FLIGHT_PATH_FACTOR = 1.3  -- flight routes bend around terrain and hop through nodes
+Geo.FLIGHT_OVERHEAD = 25    -- seconds: talking to the flight master, take-off and landing
+Geo.groundSpeed = 7         -- yards per second on the ground (running); raised when you are mounted
+
+local function straight(a, b)
+    local dx, dy = a.x - b.x, a.y - b.y
+    return sqrt(dx * dx + dy * dy)
+end
+Geo.Straight = straight
+
+-- [inst] = list of known flight masters {x, y, inst, name}
+local network = {}
+-- point -> {node1, node2}: the two closest flight masters, cached per point table
+local nearCache = setmetatable({}, {__mode = "k"})
+
+---Sets the flight masters you know. `nodes` is a list of points with a `name`.
+---Pass nil or {} to plan on foot only.
+function Geo.SetFlightNetwork(nodes)
+    network = {}
+    for _, n in ipairs(nodes or {}) do
+        local list = network[n.inst]
+        if not list then list = {}; network[n.inst] = list end
+        list[#list + 1] = n
+    end
+    nearCache = setmetatable({}, {__mode = "k"})
+end
+
+function Geo.SetGroundSpeed(yardsPerSecond)
+    if yardsPerSecond and yardsPerSecond > 0 and yardsPerSecond ~= Geo.groundSpeed then
+        Geo.groundSpeed = yardsPerSecond
+        nearCache = setmetatable({}, {__mode = "k"})
+    end
+end
+
+---Cost in ground yards of flying between two flight masters.
+function Geo.FlightCost(from, to)
+    local seconds = straight(from, to) * Geo.FLIGHT_PATH_FACTOR / Geo.FLY_SPEED + Geo.FLIGHT_OVERHEAD
+    return seconds * Geo.groundSpeed
+end
+
+local function nearestNodes(p)
+    local cached = nearCache[p]
+    if cached then return cached end
+    local list = network[p.inst]
+    local best1, d1, best2, d2
+    if list then
+        for i = 1, #list do
+            local n = list[i]
+            local d = straight(p, n)
+            if not d1 or d < d1 then
+                best2, d2, best1, d1 = best1, d1, n, d
+            elseif not d2 or d < d2 then
+                best2, d2 = n, d
+            end
+        end
+    end
+    cached = {best1, best2}
+    nearCache[p] = cached
+    return cached
+end
+
+---The cheapest way from a to b: on foot, or walking to a flight master, flying, and walking on.
+---@return number cost ground yards
+---@return table? fromNode flight master to fly from, when flying is quicker
+---@return table? toNode flight master to land at
+function Geo.Leg(a, b)
     if a.inst ~= b.inst then
         return Geo.CROSS_CONTINENT_COST
     end
-    local dx, dy = a.x - b.x, a.y - b.y
-    return sqrt(dx * dx + dy * dy)
+    local best = straight(a, b)
+    if not network[a.inst] or best < Geo.FLIGHT_OVERHEAD * Geo.groundSpeed then
+        return best
+    end
+    local fromNode, toNode
+    local na, nb = nearestNodes(a), nearestNodes(b)
+    for i = 1, 2 do
+        local x = na[i]
+        if x then
+            local toX = straight(a, x)
+            if toX < best then
+                for j = 1, 2 do
+                    local y = nb[j]
+                    if y and y ~= x then
+                        local cost = toX + Geo.FlightCost(x, y) + straight(y, b)
+                        if cost < best then best, fromNode, toNode = cost, x, y end
+                    end
+                end
+            end
+        end
+    end
+    return best, fromNode, toNode
+end
+
+---@return number ground yards (see Geo.Leg)
+function Geo.Distance(a, b)
+    return (Geo.Leg(a, b))
 end
 
 ---Groups points that lie within `radius` yards of a cluster's centre.

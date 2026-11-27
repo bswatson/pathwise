@@ -171,7 +171,20 @@ for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "Z
 end
 runTimers()
 
-for _, cmd in ipairs({"", "", "refresh", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+-- Talk to a flight master: two nodes known, one not.
+GetTaxiMapID = function() return 1414 end
+local taxi = {{"Camp A", 0.40, 0.60, "CURRENT"}, {"Camp B", 0.90, 0.60, "REACHABLE"}, {"Camp C", 0.10, 0.10, "NONE"}}
+NumTaxiNodes = function() return #taxi end
+TaxiNodeName = function(i) return taxi[i][1] end
+TaxiNodePosition = function(i) return taxi[i][2], taxi[i][3] end
+TaxiNodeGetType = function(i) return taxi[i][4] end
+onEvent(eventFrame, "TAXIMAP_OPENED")
+runTimers()
+local known = ns.Flights.KnownNodes()
+check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
+check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
+
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     runTimers()

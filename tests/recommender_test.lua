@@ -341,6 +341,8 @@ do
 
     advice = Rec.ZoneAdvice({player = world.player, stops = {{loc = P(0, 0)}, {loc = P(50, 0)}}}, settings())
     check(advice.moveOn == false, "still work planned in this zone: stay")
+    advice = Rec.ZoneAdvice({player = world.player, stops = {{loc = P(900, 0, ZONE_B)}}}, settings())
+    check(advice.best[1].onRoute == true and advice.best[2].onRoute == false, "zones your plan already visits are marked")
     advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxZones = 1}))
     check(#advice.best == 1, "best zones capped at maxZones")
 end

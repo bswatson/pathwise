@@ -97,11 +97,28 @@ local function rebuildZoneSummary()
 end
 ns.RebuildZoneSummary = rebuildZoneSummary
 
+-- Flights are weighed against how fast you move on the ground, so learn that as you play: the
+-- fastest speed seen this session, outside flights and water (7 running, more once mounted).
+local function sampleGroundSpeed()
+    if not GetUnitSpeed or (UnitOnTaxi and UnitOnTaxi("player")) or (IsSwimming and IsSwimming()) then return end
+    local speed = GetUnitSpeed("player")
+    if speed and speed > ns.Geo.groundSpeed + 0.5 and speed < 20 then
+        ns.Geo.SetGroundSpeed(speed)
+        ns.ScheduleRefresh(0.5)
+    end
+end
+
+local function loadFlightNetwork()
+    ns.Geo.SetFlightNetwork(ns.Flights.KnownNodes())
+end
+
 -- Re-plan once you have walked a fair distance, since the plan starts from where you stand.
 C_Timer.NewTicker(4, function()
-    if not ns.state.ready or not ns.settings.shown or not lastPlanPos then return end
+    if not ns.state.ready then return end
+    sampleGroundSpeed()
+    if not ns.settings.shown or not lastPlanPos or (UnitOnTaxi and UnitOnTaxi("player")) then return end
     local pos = Source.PlayerPosition()
-    if pos and ns.Geo.Distance(pos, lastPlanPos) > ns.settings.replanDistance then
+    if pos and (pos.inst ~= lastPlanPos.inst or ns.Geo.Straight(pos, lastPlanPos) > ns.settings.replanDistance) then
         ns.ScheduleRefresh(0.1)
     end
 end)
@@ -117,6 +134,7 @@ local function start()
         return
     end
     ns.state.ready = true
+    loadFlightNetwork()
     if ns.UI then ns.UI.Create() end
     ns.Refresh()
     ns.RunJob("zone-index", Rec.BuildZoneIndexAsync, rebuildZoneSummary)
@@ -146,8 +164,15 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGIN" then
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
-            "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD"}) do
+            "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED"}) do
             events:RegisterEvent(e)
+        end
+    elseif event == "TAXIMAP_OPENED" then
+        -- The only moment the game tells us which flight paths you know.
+        if ns.state.ready then
+            ns.Flights.RecordOpenMap()
+            loadFlightNetwork()
+            ns.ScheduleRefresh(0.5)
         end
     elseif ns.state.ready then
         if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then
@@ -202,6 +227,18 @@ SlashCmdList.PATHWISE = function(msg)
             print("  stop 1:   " .. Source.ZoneName(stop.loc.areaId) .. " " .. f(x) .. ", " .. f(y)
                 .. " (compare with Questie's map icon)")
         end
+    elseif cmd == "flights" then
+        if arg == "forget" then
+            ns.Flights.Forget()
+            loadFlightNetwork()
+            print("forgot your flight paths. Talk to a flight master to record them again.")
+            ns.Refresh()
+        else
+            local known, maps = ns.Flights.Count()
+            print(string.format("planning with %d flight path(s) you know on %d continent(s); ground speed %.1f yd/s.",
+                known, maps, ns.Geo.groundSpeed))
+            if known == 0 then print("  talk to any flight master once to record the paths you know.") end
+        end
     elseif cmd == "reset" then
         s.point = nil
         if ns.UI then ns.UI.ResetPosition() end
@@ -214,5 +251,6 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw reset  - move the window back to its default spot")
         print("  /pw check  - compare your map position with Pathwise's zone mapping")
+        print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")
     end
 end

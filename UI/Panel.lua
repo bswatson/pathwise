@@ -10,14 +10,17 @@ local rows, used = {}, 0
 
 local COLOR = {
     header = "ffd100", stop = "ffffff", turnin = "33ff99", objective = "ffd100", pickup = "88bbff",
-    projected = "8c8c8c", note = "a0a0a0", warn = "ff8040", zone = "66ccff",
+    projected = "8c8c8c", note = "a0a0a0", warn = "ff8040", zone = "66ccff", flight = "e0c060",
 }
 local function c(key, text) return "|cff" .. COLOR[key] .. text .. "|r" end
 
-local function yards(d)
+-- Costs are in ground yards (see Core/Geo.lua); show them as travel time at your ground speed.
+local function travelTime(d)
     if d >= ns.Geo.CROSS_CONTINENT_COST then return "another continent" end
     if d < 40 then return "here" end
-    return string.format("%d yd", math.floor(d / 10 + 0.5) * 10)
+    local seconds = d / ns.Geo.groundSpeed
+    if seconds < 60 then return "<1 min" end
+    return string.format("%d min", math.floor(seconds / 60 + 0.5))
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -38,7 +41,15 @@ local function getRow()
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         row:SetScript("OnEnter", function(self)
             if not self.tooltip then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            -- Open the tooltip on whichever side of the window has room, so it never goes off screen.
+            local onRight = frame:GetCenter() > UIParent:GetWidth() / 2
+            GameTooltip:SetOwner(frame, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            if onRight then
+                GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -16, 0)
+            else
+                GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 34, 0)
+            end
             for i, line in ipairs(self.tooltip) do
                 if i == 1 then GameTooltip:SetText(line) else GameTooltip:AddLine(line, 1, 1, 1, true) end
             end
@@ -93,6 +104,33 @@ local function setWaypoint(loc, title)
     ns.Print(title .. " - " .. text)
 end
 
+---Opens the world map on a zone. Questie's own icons show where the quest's people and objectives are.
+local function openMap(areaId)
+    local uiMapId = areaId and ns.Source.UiMapFor(areaId)
+    if not uiMapId or not WorldMapFrame then return end
+    if not WorldMapFrame:IsShown() then
+        if OpenWorldMap then OpenWorldMap(uiMapId) else ToggleWorldMap() end
+    end
+    WorldMapFrame:SetMapID(uiMapId)
+end
+
+---Selects a quest in the quest log, if it is in your log. Returns true when it was.
+local function openQuestLog(questId)
+    local index = GetQuestLogIndexByID and GetQuestLogIndexByID(questId)
+    if not index or index == 0 or not QuestLogFrame then return false end
+    if not QuestLogFrame:IsShown() then ShowUIPanel(QuestLogFrame) end
+    if QuestLog_SetSelection then QuestLog_SetSelection(index) end
+    if QuestLog_Update then QuestLog_Update() end
+    return true
+end
+
+---Click on a quest: its quest log entry (when you have it), then the map where it happens.
+local function showQuest(questId, areaId)
+    openQuestLog(questId)
+    openMap(areaId)
+end
+UI.ShowQuest = showQuest
+
 local function stepText(step)
     local t = step.task
     local quest = t.name
@@ -124,6 +162,7 @@ local function stepTooltip(step)
         tip[#tip + 1] = (t.text or "Objective") .. (t.progress and (" (" .. t.progress .. ")") or "")
         if t.projected then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end
     end
+    tip[#tip + 1] = t.projected and "Click to show it on the map." or "Click to open it in your quest log and on the map."
     return tip
 end
 
@@ -141,18 +180,25 @@ function UI.Render(plan)
             addLine(c("header", "Your plan"))
             addLine(c("note", "Nothing left to do nearby in your quest log."), 1)
         else
-            addLine(c("header", "Your plan") .. c("note", string.format("  (%d stops, about %s)", #stops, yards(plan.travel))))
+            addLine(c("header", "Your plan") .. c("note", string.format("  (%d stops, about %s)", #stops, travelTime(plan.travel))))
         end
         for i = 1, math.min(#stops, ns.settings.maxStops) do
             local stop = stops[i]
             local place = placeText(stop.loc)
-            local tip = {place, "Travel from the previous stop: " .. yards(stop.travel)}
+            local tip = {place, "Travel from the previous stop: " .. travelTime(stop.travel)}
             if TomTom then tip[#tip + 1] = "Click to set a TomTom waypoint." else tip[#tip + 1] = "Click to print the coordinates." end
-            addLine(c("stop", i .. ". " .. place) .. c("note", "  " .. yards(stop.travel)), 0, tip, function()
+            if stop.flight then
+                tip[#tip + 1] = "Quickest by flight path: " .. stop.flight.from.name .. " to " .. stop.flight.to.name .. "."
+            end
+            addLine(c("stop", i .. ". " .. place) .. c("note", "  " .. travelTime(stop.travel)), 0, tip, function()
                 setWaypoint(stop.loc, "Pathwise stop " .. i)
             end)
+            if stop.flight then
+                addLine(c("flight", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name), 1, tip)
+            end
             for _, step in ipairs(stop.steps) do
-                addLine(stepText(step), 1, stepTooltip(step))
+                local questId, areaId = step.task.questId, stop.loc.areaId
+                addLine(stepText(step), 1, stepTooltip(step), function() showQuest(questId, areaId) end)
             end
         end
         if #stops > ns.settings.maxStops then
@@ -192,15 +238,17 @@ function UI.Render(plan)
             if s.startAnchor and s.startAnchor.stop then
                 where = "giver at stop " .. s.startAnchor.stop
             else
-                where = "giver " .. yards(s.startDistance) .. " away"
+                where = "giver " .. travelTime(s.startDistance) .. " away"
             end
             local tip = {
                 string.format("[%d] %s", s.level, s.name),
                 "Given by " .. (s.giver or "?") .. " in " .. ns.Source.ZoneName(s.areaId),
-                "Extra travel if you add it: about " .. yards(s.detour),
+                "Extra travel if you add it: about " .. travelTime(s.detour),
             }
             if s.objAnchor and s.objAnchor.stop then tip[#tip + 1] = "Its objectives are near stop " .. s.objAnchor.stop .. "." end
-            addLine(string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where .. ", +" .. yards(s.detour)), 1, tip)
+            tip[#tip + 1] = "Click to show it on the map."
+            addLine(string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where .. ", +" .. travelTime(s.detour)), 1, tip,
+                function() showQuest(s.questId, s.areaId) end)
         end
 
         -- Zones
@@ -216,8 +264,11 @@ function UI.Render(plan)
             for _, best in ipairs(z.best) do
                 local range = best.minLevel == best.maxLevel and tostring(best.minLevel) or (best.minLevel .. "-" .. best.maxLevel)
                 local line = c("zone", best.name) .. c("note", string.format("  %d quests, level %s", best.count, range))
+                if best.onRoute then line = line .. c("note", ", on your route") end
                 if best.otherContinent then line = line .. c("note", ", other continent") end
-                addLine(line, 1, {best.name, best.count .. " quests you can pick up", "Quest levels " .. range})
+                local areaId = best.areaId
+                addLine(line, 1, {best.name, best.count .. " quests you can pick up", "Quest levels " .. range,
+                    "Click to open its map."}, function() openMap(areaId) end)
             end
         elseif ns.Recommender.zoneIndex then
             gap()

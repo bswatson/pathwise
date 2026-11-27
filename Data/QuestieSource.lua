@@ -75,6 +75,13 @@ function Source.ToWorld(areaId, x, y)
     return {x = wx, y = wy, inst = inst, areaId = areaId}
 end
 
+---Fractions (0-1) on any UiMap (a continent's flight map, for instance) to a world point.
+function Source.MapToWorld(uiMapId, x, y)
+    local wx, wy, inst = HBD:GetWorldCoordinatesFromZone(x, y, uiMapId)
+    if not wx then return nil end
+    return {x = wx, y = wy, inst = inst}
+end
+
 ---Appends world points for a spawn list ({[areaId] = {{x, y}, ...}}) to `out`.
 ---Spawns inside dungeons are stored as (-1, -1); they map to the dungeon entrance.
 function Source.AddSpawns(spawns, out)

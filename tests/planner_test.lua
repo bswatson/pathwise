@@ -118,5 +118,32 @@ end
 check(valid, "every turn-in after its objective")
 check(elapsed < 1.0, "fast enough to run on a quest log update")
 
+print("Scenario 9: flight paths")
+-- Two flight masters 6000 yd apart. Walking that far takes ~14 min; flying ~4 min plus overhead.
+local fmA, fmB = P(100, 0), P(6100, 0)
+fmA.name, fmB.name = "Camp A", "Camp B"
+Geo.SetFlightNetwork({fmA, fmB})
+local cost, from, to = Geo.Leg(P(0, 0), P(6000, 0))
+check(from == fmA and to == fmB, "a long trip uses the flight path")
+check(cost < 6000 * 0.5, string.format("flying is much cheaper than walking (%.0f vs 6000 ground yd)", cost))
+cost, from = Geo.Leg(P(0, 0), P(400, 0))
+check(from == nil and cost == 400, "a short trip is walked")
+cost, from = Geo.Leg(P(0, 0), P(6000, 0, 1))
+check(from == nil and cost == Geo.CROSS_CONTINENT_COST, "no flight path between continents")
+route = Planner.Plan(P(0, 0), {
+    {id = "far", candidates = {P(6050, 50)}},
+    {id = "near", candidates = {P(300, 0)}},
+})
+check(route[1].task.id == "near" and route[2].flight and route[2].flight.to == fmB, "the plan records which flight to take")
+stops = Planner.GroupIntoStops(route)
+check(stops[2].flight and stops[2].flight.from == fmA, "the stop carries the flight")
+local walkingFlight = Geo.FlightCost(fmA, fmB)
+Geo.SetGroundSpeed(14)
+check(math.abs(Geo.FlightCost(fmA, fmB) - 2 * walkingFlight) < 0.01, "when mounted, a flight is worth twice the ground yards")
+Geo.SetGroundSpeed(7)
+Geo.SetFlightNetwork(nil)
+cost, from = Geo.Leg(P(0, 0), P(6000, 0))
+check(from == nil and cost == 6000, "with no known flight paths everything is walked")
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

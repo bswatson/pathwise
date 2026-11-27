@@ -8,7 +8,8 @@
 --   after      = { taskId, ... }  -- tasks that must come first (ids missing from the set are ignored)
 --   ...any other fields are carried through untouched
 -- }
--- The result is an ordered array of steps: { task = task, loc = chosenPoint, travel = yardsFromPrevious }.
+-- The result is an ordered array of steps:
+--   { task = task, loc = chosenPoint, travel = groundYardsFromPrevious, flight = {from, to}? }.
 local _, ns = ...
 
 local Geo = ns.Geo
@@ -147,7 +148,9 @@ function Planner.Plan(start, tasks)
 
     local prev = start
     for i = 1, #route do
-        route[i].travel = dist(prev, route[i].loc)
+        local cost, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+        route[i].travel = cost
+        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
         prev = route[i].loc
     end
     return route
@@ -160,10 +163,10 @@ function Planner.GroupIntoStops(route, radius)
     local stops = {}
     for _, step in ipairs(route) do
         local last = stops[#stops]
-        if last and dist(last.loc, step.loc) <= radius then
+        if last and last.loc.inst == step.loc.inst and Geo.Straight(last.loc, step.loc) <= radius then
             last.steps[#last.steps + 1] = step
         else
-            stops[#stops + 1] = {loc = step.loc, steps = {step}, travel = step.travel}
+            stops[#stops + 1] = {loc = step.loc, steps = {step}, travel = step.travel, flight = step.flight}
         end
     end
     return stops

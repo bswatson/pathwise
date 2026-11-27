@@ -144,6 +144,8 @@ function Rec.Plan(settings)
     local route = Planner.Plan(player, tasks)
     local stops = Planner.GroupIntoStops(route, settings.stopRadius)
 
+    -- Stops on another continent always come last (see Geo.CROSS_CONTINENT_COST); list them apart and
+    -- leave them out of the travel total, which would otherwise read "another continent".
     local here, elsewhere = {}, {}
     for _, stop in ipairs(stops) do
         if stop.loc.inst == player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
@@ -151,7 +153,7 @@ function Rec.Plan(settings)
     return {
         player = player, level = level, log = log, info = info,
         stops = here, elsewhere = elsewhere, taskCount = #route,
-        travel = Planner.RouteCost(player, route),
+        travel = Planner.RouteCost(player, here),
     }
 end
 
@@ -315,6 +317,10 @@ function Rec.ZoneAdvice(plan, settings)
     for _, z in ipairs(sum.zones) do
         if z.areaId == current then currentEntry = z end
     end
+    local onRoute = {}
+    for _, stop in ipairs(plan.stops) do
+        if stop.loc.areaId then onRoute[stop.loc.areaId] = true end
+    end
     for _, z in ipairs(sum.zones) do
         if #best >= settings.maxZones then break end
         if z.areaId ~= current then
@@ -323,6 +329,7 @@ function Rec.ZoneAdvice(plan, settings)
                 areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count,
                 minLevel = z.minLevel, maxLevel = z.maxLevel,
                 otherContinent = centre and centre.inst ~= plan.player.inst or false,
+                onRoute = onRoute[z.areaId] or false,
             }
         end
     end
