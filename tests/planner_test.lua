@@ -1,0 +1,122 @@
+-- Run from the addon folder:  lua tests/planner_test.lua
+local ns = {}
+assert(loadfile("Core/Geo.lua"))("Pathwise", ns)
+assert(loadfile("Core/Planner.lua"))("Pathwise", ns)
+local Planner, Geo = ns.Planner, ns.Geo
+
+local function P(x, y, inst) return {x = x, y = y, inst = inst or 0} end
+local failures = 0
+local function check(cond, msg)
+    if cond then print("  ok   " .. msg) else failures = failures + 1; print("  FAIL " .. msg) end
+end
+local function order(route)
+    local pos, ids = {}, {}
+    for i, s in ipairs(route) do pos[s.task.id] = i; ids[#ids + 1] = s.task.id end
+    return pos, table.concat(ids, " > ")
+end
+
+print("Scenario 1: the follow-up of quest A leads to where quest B already sends you")
+-- You stand in town (0,0). Quest A is complete; its giver X is at (1000,0).
+-- A's follow-up A2 sends you to (1100,60). Quest B's objectives are at (1080,90) and B turns in back in town.
+local tasks = {
+    {id = "A:turnin", candidates = {P(1000, 0)}},
+    {id = "A2:pickup", candidates = {P(1000, 0)}, after = {"A:turnin"}},
+    {id = "A2:obj1", candidates = {P(1100, 60)}, after = {"A2:pickup"}},
+    {id = "A2:turnin", candidates = {P(1000, 0)}, after = {"A2:obj1"}},
+    {id = "B:obj1", candidates = {P(1080, 90)}},
+    {id = "B:turnin", candidates = {P(0, 0)}, after = {"B:obj1"}},
+}
+local route = Planner.Plan(P(0, 0), tasks)
+local pos, text = order(route)
+print("  plan: " .. text)
+check(#route == 6, "all six steps planned")
+check(pos["A:turnin"] < pos["A2:pickup"] and pos["A2:pickup"] < pos["A2:obj1"], "chain order respected")
+check(pos["A2:obj1"] < pos["B:turnin"] and pos["B:obj1"] < pos["B:turnin"], "both quests' objectives done before walking back to town")
+check(pos["B:turnin"] == 6, "town turn-in is the final step")
+check(Planner.RouteCost(P(0, 0), route) < 2300, "total travel is close to a single round trip")
+
+print("Scenario 2: greedy would zig-zag; the optimiser should fix it")
+-- Points along a line, but the nearest-first pick bounces left and right.
+tasks = {
+    {id = "a", candidates = {P(-100, 0)}},
+    {id = "b", candidates = {P(150, 0)}},
+    {id = "c", candidates = {P(-300, 0)}},
+    {id = "d", candidates = {P(400, 0)}},
+    {id = "e", candidates = {P(-600, 0)}},
+}
+route = Planner.Plan(P(0, 0), tasks)
+local _, t2 = order(route)
+local cost = Planner.RouteCost(P(0, 0), route)
+print("  plan: " .. t2 .. string.format("  (%.0f yd)", cost))
+-- best possible: right first to 400 then left to -600 = 400 + 1000 = 1400
+check(cost <= 1400 + 1, "optimal 1400 yd (greedy alone would be 1900)")
+
+print("Scenario 3: an objective with several camps picks the camp that fits the route")
+tasks = {
+    {id = "kill", candidates = {P(-800, 0), P(900, 0)}},
+    {id = "turnin", candidates = {P(1000, 0)}, after = {"kill"}},
+}
+route = Planner.Plan(P(0, 0), tasks)
+check(route[1].loc.x == 900, "chose the camp on the way to the turn-in")
+
+print("Scenario 4: another continent is always last")
+tasks = {
+    {id = "far", candidates = {P(10, 10, 1)}},
+    {id = "near1", candidates = {P(300, 0)}},
+    {id = "near2", candidates = {P(-300, 0)}},
+}
+route = Planner.Plan(P(0, 0), tasks)
+check(route[3].task.id == "far", "cross-continent task placed last")
+
+print("Scenario 5: dependency on a task that is not in the set is ignored; no candidates means skipped")
+tasks = {
+    {id = "x", candidates = {P(5, 5)}, after = {"missing"}},
+    {id = "y", candidates = {}},
+}
+route = Planner.Plan(P(0, 0), tasks)
+check(#route == 1 and route[1].task.id == "x", "planned only x")
+
+print("Scenario 6: grouping into stops")
+local stops = Planner.GroupIntoStops(Planner.Plan(P(0, 0), {
+    {id = "t1", candidates = {P(500, 0)}},
+    {id = "t2", candidates = {P(520, 10)}, after = {"t1"}},
+    {id = "t3", candidates = {P(900, 0)}, after = {"t2"}},
+}))
+check(#stops == 2 and #stops[1].steps == 2, "two nearby steps merged into one stop")
+
+print("Scenario 7: clustering")
+local pts = {}
+for i = 1, 10 do pts[#pts + 1] = P(100 + i, 100) end
+pts[#pts + 1] = P(2000, 2000)
+local clusters = Geo.Cluster(pts, 120)
+check(#clusters == 2 and clusters[1].count == 10, "dense camp found first")
+local cand = Geo.CandidateLocations(pts, P(1990, 1990), 120, 3)
+local hasLone = false
+for _, c in ipairs(cand) do if c.x == 2000 then hasLone = true end end
+check(hasLone, "lone spawn next to the player is still a candidate")
+
+print("Scenario 8: performance with 40 tasks")
+math.randomseed(7)
+tasks = {}
+for i = 1, 20 do
+    tasks[#tasks + 1] = {id = string.format("q%02d:obj", i), candidates = {P(math.random(-2000, 2000), math.random(-2000, 2000))}}
+    tasks[#tasks + 1] = {id = string.format("q%02d:turnin", i), candidates = {P(math.random(-2000, 2000), math.random(-2000, 2000))}, after = {string.format("q%02d:obj", i)}}
+end
+local t0 = os.clock()
+route = Planner.Plan(P(0, 0), tasks)
+local elapsed = os.clock() - t0
+print(string.format("  %d steps in %.0f ms", #route, elapsed * 1000))
+check(#route == 40, "all planned")
+local present = {}
+for _, t in ipairs(tasks) do present[t.id] = true end
+pos = order(route)
+local valid = true
+for i = 1, 20 do
+    local k = string.format("q%02d", i)
+    if pos[k .. ":obj"] > pos[k .. ":turnin"] then valid = false end
+end
+check(valid, "every turn-in after its objective")
+check(elapsed < 1.0, "fast enough to run on a quest log update")
+
+print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
+os.exit(failures == 0 and 0 or 1)

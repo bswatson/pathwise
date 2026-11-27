@@ -1,0 +1,187 @@
+-- Run from the addon folder:  luajit tests/load_test.lua
+-- Loads every file in Pathwise.toc, in order, against stubbed WoW and Questie globals, then logs in,
+-- plans, renders the window and runs each slash command. Catches load-order mistakes and nil errors
+-- in the UI before you start the game. It does not prove the real Questie data is read correctly.
+local failures = 0
+local function check(cond, msg)
+    if cond then print("  ok   " .. msg) else failures = failures + 1; print("  FAIL " .. msg) end
+end
+
+---------------------------------------------------------------------------------------------------
+-- WoW stubs
+---------------------------------------------------------------------------------------------------
+
+local chat = {}
+DEFAULT_CHAT_FRAME = {AddMessage = function(_, msg) chat[#chat + 1] = msg end}
+
+-- Any frame method is a no-op unless defined here.
+local function newFrame()
+    local f = {scripts = {}, events = {}, shown = true}
+    function f:SetScript(name, fn) self.scripts[name] = fn end
+    function f:GetScript(name) return self.scripts[name] end
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:CreateFontString() return newFrame() end
+    function f:IsShown() return self.shown end
+    function f:SetShown(v) self.shown = v and true or false end
+    function f:Show() self.shown = true end
+    function f:Hide() self.shown = false end
+    function f:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+    function f:SetText(t) self.text_ = t end
+    return setmetatable(f, {__index = function() return function() end end})
+end
+local frames = {}
+CreateFrame = function() local f = newFrame(); frames[#frames + 1] = f; return f end
+UIParent = newFrame()
+GameTooltip = newFrame()
+
+local timers = {}
+C_Timer = {
+    After = function(_, fn) timers[#timers + 1] = fn end,
+    NewTicker = function(_, fn) return {fn = fn} end,
+}
+local function runTimers()
+    for _ = 1, 10 do
+        local pending = timers
+        timers = {}
+        if #pending == 0 then return end
+        for _, fn in ipairs(pending) do fn() end
+    end
+end
+
+local clock = 0
+debugprofilestop = function() clock = clock + 0.0001; return clock end
+UnitLevel = function() return 10 end
+SlashCmdList = {}
+C_Map = {
+    GetMapInfo = function(id) return {name = "Map " .. id} end,
+    GetAreaInfo = function(id) return "Area " .. id end,
+    GetBestMapForUnit = function() return 1429 end,
+    GetPlayerMapPosition = function() return {GetXY = function() return 0.40, 0.60 end} end,
+}
+
+---------------------------------------------------------------------------------------------------
+-- Questie stubs: one quest in the log, one quest to pick up nearby.
+-- Zone percentages map to world yards as 1% = 10 yd, all on continent 0.
+---------------------------------------------------------------------------------------------------
+
+local quests = {
+    [1] = {name = "In the log", startedBy = {{100}}, finishedBy = {{100}}, objectives = {}},
+    [2] = {name = "Nearby", startedBy = {{101}}, finishedBy = {{101}}, objectives = {{{200, "Wolf"}}}},
+}
+local npcs = {
+    [100] = {name = "Marshal", spawns = {[12] = {{42, 60}}}, zoneID = 12, questStarts = {}},
+    [101] = {name = "Farmer", spawns = {[12] = {{45, 60}}}, zoneID = 12, questStarts = {2}},
+    [200] = {name = "Wolf", spawns = {[12] = {{50, 62}, {51, 62}, {50, 63}}}, zoneID = 12},
+}
+local function getter(t) return function(id, key) return t[id] and t[id][key] end end
+LibQuestieDB = {
+    Quest = {Get = getter(quests), GetAllIds = function() return {1, 2} end},
+    Npc = {Get = getter(npcs)},
+    Object = {Get = function() end},
+    Item = {Get = function() end},
+}
+Questie = {API = {isReady = true}, db = {char = {complete = {}}}}
+local log = {[1] = {questId = 1, quest = {name = "In the log", level = 10, Objectives = {}}}}
+local modules = {
+    QuestieDB = {
+        IsDoable = function() return true end,
+        IsComplete = function(id) return id == 1 and 1 or 0 end,
+        IsTrivial = function() return false end,
+        IsFriendlyToPlayer = function() return true end,
+        IsRepeatable = function() return false end,
+        IsDungeonQuest = function() return false end,
+        IsRaidQuest = function() return false end,
+    },
+    ZoneDB = {GetUiMapIdByAreaId = function(_, areaId) return areaId == 12 and 1429 or nil end},
+    HBD = {
+        GetWorldCoordinatesFromZone = function(_, x, y) return x * 1000, y * 1000, 0 end,
+        GetZoneCoordinatesFromWorld = function(_, wx, wy) return wx / 1000, wy / 1000 end,
+        GetPlayerWorldPosition = function() return 400, 600, 0 end,
+    },
+    ActiveQuests = {
+        Iterate = function() return pairs(log) end,
+        Get = function(id) return log[id] end,
+    },
+    QuestieLib = {GetEffectiveQuestLevel = function() return 10, 8 end},
+    QuestiePlayer = {
+        HasRequiredRace = function() return true end,
+        HasRequiredClass = function() return true end,
+        GetCurrentZoneId = function() return 12 end,
+    },
+}
+QuestieLoader = {ImportModule = function(_, name) return assert(modules[name], "no stub for " .. name) end}
+
+---------------------------------------------------------------------------------------------------
+print("Load every file listed in the TOC")
+---------------------------------------------------------------------------------------------------
+
+local ns = {}
+local files = {}
+for line in io.lines("Pathwise.toc") do
+    if not line:match("^%s*#") and line:match("%S") then files[#files + 1] = line:gsub("\\", "/"):gsub("%s+$", "") end
+end
+for _, file in ipairs(files) do
+    local chunk, err = loadfile(file)
+    check(chunk ~= nil, "parses " .. file .. (err and (": " .. err) or ""))
+    if chunk then
+        local ok, runErr = pcall(chunk, "Pathwise", ns)
+        check(ok, "runs " .. file .. (ok and "" or (": " .. tostring(runErr))))
+    end
+end
+
+local eventFrame
+for _, f in ipairs(frames) do if f.events.ADDON_LOADED then eventFrame = f end end
+check(eventFrame ~= nil, "registered for ADDON_LOADED")
+
+---------------------------------------------------------------------------------------------------
+print("Log in")
+---------------------------------------------------------------------------------------------------
+
+local onEvent = eventFrame:GetScript("OnEvent")
+onEvent(eventFrame, "ADDON_LOADED", "Pathwise")
+check(type(PathwiseDB) == "table" and PathwiseDB.maxDetour == 900, "saved settings created with defaults")
+onEvent(eventFrame, "PLAYER_LOGIN")
+check(ns.state.ready, "started once Questie is ready")
+check(ns.state.plan and not ns.state.plan.error, "first plan built")
+
+-- Run the background jobs (zone index, then zone summary) to completion.
+for _ = 1, 1000 do
+    local jobFrame
+    for _, f in ipairs(frames) do if f.scripts.OnUpdate then jobFrame = f end end
+    if not jobFrame then break end
+    jobFrame.scripts.OnUpdate(jobFrame)
+end
+runTimers()
+check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index built in the background")
+local plan = ns.state.plan
+check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
+check(plan.suggestions and plan.suggestions[1] and plan.suggestions[1].questId == 2, "the nearby quest is suggested")
+check(plan.zones ~= nil, "zone advice computed")
+for _, msg in ipairs(chat) do
+    check(not msg:find("failed") and not msg:find("cannot"), "no error in chat: " .. msg)
+end
+
+---------------------------------------------------------------------------------------------------
+print("Events and slash commands")
+---------------------------------------------------------------------------------------------------
+
+for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA"}) do
+    local ok, err = pcall(onEvent, eventFrame, e)
+    check(ok, e .. (ok and "" or (": " .. tostring(err))))
+end
+runTimers()
+
+for _, cmd in ipairs({"", "", "refresh", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+    local before = #chat
+    local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
+    runTimers()
+    check(ok, "/pw " .. cmd .. (ok and "" or (": " .. tostring(err))))
+    if cmd == "check" then
+        local out = table.concat(chat, "\n", before + 1)
+        check(out:find("game:     40.00, 60.00", 1, true) and out:find("pathwise: 40.00, 60.00", 1, true),
+            "/pw check shows matching game and Pathwise positions")
+    end
+end
+
+print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
+os.exit(failures == 0 and 0 or 1)

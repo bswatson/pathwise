@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: Pathwise
+## Notes: Plans the order of the quests you already have so you walk less, and points out quests and zones that fit. No arrows, no automation.
+## Author: Brian
+## Version: 0.1.0
+## Category: Quests
+## Dependencies: Questie
+## OptionalDeps: QuestieDB
+## SavedVariablesPerCharacter: PathwiseDB
+
+Core\Geo.lua
+Core\Planner.lua
+Data\QuestieSource.lua
+Core\Recommender.lua
+UI\Panel.lua
+Pathwise.lua

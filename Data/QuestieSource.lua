@@ -1,0 +1,417 @@
+-- Pathwise: every read of Questie / QuestieDB goes through this file, so if either addon changes its
+-- internals, this is the only place that needs fixing.
+--
+-- Static data (quests, NPCs, objects, items, spawns) comes from QuestieDB's public API (LibQuestieDB).
+-- Player state (quest log progress, completed quests, eligibility checks, zone and map helpers) comes
+-- from Questie's own modules, because Questie already tracks it and keeps it correct.
+local _, ns = ...
+
+local Source = {}
+ns.Source = Source
+
+local DB          -- LibQuestieDB
+local QDB         -- Questie's QuestieDB module (IsDoable, IsComplete, IsTrivial, IsFriendlyToPlayer)
+local ZoneDB, HBD, ActiveQuests, QuestieLib, QuestiePlayer
+
+local MAX_NPC_SOURCES = 12   -- an item can drop from dozens of mobs; the first dozen is enough to find camps
+local MAX_POINTS = 400        -- cap per objective so clustering stays cheap
+
+function Source.IsReady()
+    return type(Questie) == "table" and type(Questie.API) == "table" and Questie.API.isReady == true
+        and type(LibQuestieDB) == "table" and type(QuestieLoader) == "table"
+end
+
+---@return boolean ok, string? problem
+function Source.Init()
+    if not Source.IsReady() then return false, "Questie is not loaded yet" end
+    DB = LibQuestieDB
+    local ok, err = pcall(function()
+        QDB = QuestieLoader:ImportModule("QuestieDB")
+        ZoneDB = QuestieLoader:ImportModule("ZoneDB")
+        HBD = QuestieLoader:ImportModule("HBD")
+        ActiveQuests = QuestieLoader:ImportModule("ActiveQuests")
+        QuestieLib = QuestieLoader:ImportModule("QuestieLib")
+        QuestiePlayer = QuestieLoader:ImportModule("QuestiePlayer")
+    end)
+    if not ok then return false, tostring(err) end
+    for name, fn in pairs({
+        ["QuestieDB.IsDoable"] = QDB.IsDoable,
+        ["QuestieDB.IsComplete"] = QDB.IsComplete,
+        ["ZoneDB:GetUiMapIdByAreaId"] = ZoneDB.GetUiMapIdByAreaId,
+        ["HBD:GetWorldCoordinatesFromZone"] = HBD.GetWorldCoordinatesFromZone,
+        ["HBD:GetPlayerWorldPosition"] = HBD.GetPlayerWorldPosition,
+        ["ActiveQuests.Iterate"] = ActiveQuests.Iterate,
+        ["QuestieLib.GetEffectiveQuestLevel"] = QuestieLib.GetEffectiveQuestLevel,
+    }) do
+        if type(fn) ~= "function" then
+            return false, "this Questie version has no " .. name .. " (Pathwise needs updating)"
+        end
+    end
+    return true
+end
+
+---------------------------------------------------------------------------------------------------
+-- Positions
+---------------------------------------------------------------------------------------------------
+
+local uiMapByArea = {}
+
+local function uiMapFor(areaId)
+    local m = uiMapByArea[areaId]
+    if m == nil then
+        m = ZoneDB:GetUiMapIdByAreaId(areaId) or false
+        uiMapByArea[areaId] = m
+    end
+    return m or nil
+end
+Source.UiMapFor = uiMapFor
+
+---Zone percentages (0-100) to a world point, or nil when the zone has no map data.
+function Source.ToWorld(areaId, x, y)
+    local uiMapId = uiMapFor(areaId)
+    if not uiMapId then return nil end
+    local wx, wy, inst = HBD:GetWorldCoordinatesFromZone(x / 100, y / 100, uiMapId)
+    if not wx then return nil end
+    return {x = wx, y = wy, inst = inst, areaId = areaId}
+end
+
+---Appends world points for a spawn list ({[areaId] = {{x, y}, ...}}) to `out`.
+---Spawns inside dungeons are stored as (-1, -1); they map to the dungeon entrance.
+function Source.AddSpawns(spawns, out)
+    if type(spawns) ~= "table" then return out end
+    for areaId, coords in pairs(spawns) do
+        for _, c in ipairs(coords) do
+            if #out >= MAX_POINTS then return out end
+            if c[1] == -1 or c[2] == -1 then
+                local entrances = ZoneDB.GetDungeonLocation and ZoneDB:GetDungeonLocation(areaId)
+                for _, e in ipairs(entrances or {}) do
+                    local p = Source.ToWorld(e[1], e[2], e[3])
+                    if p then p.dungeon = areaId; out[#out + 1] = p end
+                end
+            else
+                local p = Source.ToWorld(areaId, c[1], c[2])
+                if p then out[#out + 1] = p end
+            end
+        end
+    end
+    return out
+end
+
+---World point back to zone percentages, for display. Returns x, y (0-100) or nil.
+function Source.ToZone(point)
+    local uiMapId = point.areaId and uiMapFor(point.areaId)
+    if not uiMapId or not HBD.GetZoneCoordinatesFromWorld then return nil end
+    local x, y = HBD:GetZoneCoordinatesFromWorld(point.x, point.y, uiMapId, true)
+    if not x then return nil end
+    return x * 100, y * 100
+end
+
+function Source.PlayerPosition()
+    local x, y, inst = HBD:GetPlayerWorldPosition()
+    if not x then return nil end
+    return {x = x, y = y, inst = inst}
+end
+
+---For `/pw check`: the game's own map position next to Pathwise's world -> zone round trip.
+---The two should match to within a fraction of a percent if the zone mapping is right.
+---@return table? {areaId, uiMapId, gameX, gameY, pathwiseX, pathwiseY, worldX, worldY, inst}
+function Source.PositionCheck()
+    local areaId = Source.CurrentAreaId()
+    local world = Source.PlayerPosition()
+    if not areaId or not world then return nil end
+    local out = {areaId = areaId, uiMapId = uiMapFor(areaId), worldX = world.x, worldY = world.y, inst = world.inst}
+    local bestMap = C_Map.GetBestMapForUnit("player")
+    local pos = bestMap and C_Map.GetPlayerMapPosition(bestMap, "player")
+    if pos then
+        out.gameMap = bestMap
+        out.gameX, out.gameY = pos:GetXY()
+        out.gameX, out.gameY = out.gameX * 100, out.gameY * 100
+    end
+    world.areaId = areaId
+    out.pathwiseX, out.pathwiseY = Source.ToZone(world)
+    return out
+end
+
+function Source.CurrentAreaId()
+    return QuestiePlayer.GetCurrentZoneId and QuestiePlayer:GetCurrentZoneId()
+end
+
+function Source.ZoneName(areaId)
+    if not areaId then return "?" end
+    local uiMapId = uiMapFor(areaId)
+    if uiMapId and C_Map and C_Map.GetMapInfo then
+        local info = C_Map.GetMapInfo(uiMapId)
+        if info and info.name then return info.name end
+    end
+    if C_Map and C_Map.GetAreaInfo then
+        local name = C_Map.GetAreaInfo(areaId)
+        if name then return name end
+    end
+    return "Zone " .. tostring(areaId)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Static quest data
+---------------------------------------------------------------------------------------------------
+
+function Source.QuestName(questId)
+    return DB.Quest.Get(questId, "name") or ("Quest " .. questId)
+end
+
+---@return number level, number requiredLevel
+function Source.QuestLevels(questId)
+    -- pcall: Questie compares requiredLevel without a nil check for scaling (-1) quests.
+    local ok, level, req = pcall(QuestieLib.GetEffectiveQuestLevel, questId)
+    if not ok then return 0, 0 end
+    return level or 0, req or 0
+end
+
+function Source.AllQuestIds()
+    return DB.Quest.GetAllIds()
+end
+
+local function npcPoints(npcId, out)
+    return Source.AddSpawns(DB.Npc.Get(npcId, "spawns"), out)
+end
+
+local function objectPoints(objectId, out)
+    return Source.AddSpawns(DB.Object.Get(objectId, "spawns"), out)
+end
+
+---Where you can pick a quest up. Item-started quests have no fixed place.
+function Source.StarterPoints(questId)
+    local out = {}
+    local startedBy = DB.Quest.Get(questId, "startedBy") or {}
+    for _, npcId in ipairs(startedBy[1] or {}) do
+        if QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction")) then npcPoints(npcId, out) end
+    end
+    for _, objectId in ipairs(startedBy[2] or {}) do objectPoints(objectId, out) end
+    return out
+end
+
+function Source.FinisherPoints(questId)
+    local out = {}
+    local finishedBy = DB.Quest.Get(questId, "finishedBy") or {}
+    for _, npcId in ipairs(finishedBy[1] or {}) do npcPoints(npcId, out) end
+    for _, objectId in ipairs(finishedBy[2] or {}) do objectPoints(objectId, out) end
+    return out
+end
+
+---The NPC/object names that finish a quest, for display.
+function Source.FinisherName(questId)
+    local finishedBy = DB.Quest.Get(questId, "finishedBy") or {}
+    local npc = finishedBy[1] and finishedBy[1][1]
+    if npc then return DB.Npc.Get(npc, "name") end
+    local obj = finishedBy[2] and finishedBy[2][1]
+    if obj then return DB.Object.Get(obj, "name") end
+end
+
+function Source.StarterName(questId)
+    local startedBy = DB.Quest.Get(questId, "startedBy") or {}
+    local npc = startedBy[1] and startedBy[1][1]
+    if npc then return DB.Npc.Get(npc, "name") end
+    local obj = startedBy[2] and startedBy[2][1]
+    if obj then return DB.Object.Get(obj, "name") end
+end
+
+local function itemPoints(itemId, out)
+    local n = 0
+    for _, npcId in ipairs(DB.Item.Get(itemId, "npcDrops") or {}) do
+        n = n + 1
+        if n > MAX_NPC_SOURCES then break end
+        npcPoints(npcId, out)
+    end
+    for _, objectId in ipairs(DB.Item.Get(itemId, "objectDrops") or {}) do objectPoints(objectId, out) end
+    if #out == 0 then
+        for _, npcId in ipairs(DB.Item.Get(itemId, "vendors") or {}) do
+            if QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction")) then npcPoints(npcId, out) end
+        end
+    end
+    return out
+end
+
+---World points for one objective, given its Questie type and id.
+function Source.ObjectivePointsByType(objType, id)
+    local out = {}
+    if not id then return out end
+    if objType == "monster" then
+        if type(id) == "table" then for _, n in ipairs(id) do npcPoints(n, out) end else npcPoints(id, out) end
+    elseif objType == "object" then
+        objectPoints(id, out)
+    elseif objType == "item" then
+        itemPoints(id, out)
+    end
+    return out
+end
+
+---Objectives of any quest straight from the database (used for quests not in your log yet).
+---@return table[] list of {text, points}
+function Source.ObjectivesFromDB(questId)
+    local list = {}
+    local objectives = DB.Quest.Get(questId, "objectives") or {}
+    for _, o in ipairs(objectives[1] or {}) do
+        list[#list + 1] = {text = o[2] or DB.Npc.Get(o[1], "name"), points = npcPoints(o[1], {})}
+    end
+    for _, o in ipairs(objectives[2] or {}) do
+        list[#list + 1] = {text = o[2] or DB.Object.Get(o[1], "name"), points = objectPoints(o[1], {})}
+    end
+    for _, o in ipairs(objectives[3] or {}) do
+        list[#list + 1] = {text = o[2] or DB.Item.Get(o[1], "name"), points = itemPoints(o[1], {})}
+    end
+    for _, o in ipairs(objectives[5] or {}) do
+        local pts = {}
+        for _, n in ipairs(o[1] or {}) do npcPoints(n, pts) end
+        list[#list + 1] = {text = o[3] or DB.Npc.Get(o[2], "name"), points = pts}
+    end
+    local trigger = DB.Quest.Get(questId, "triggerEnd")
+    if trigger then
+        list[#list + 1] = {text = trigger[1], points = Source.AddSpawns(trigger[2], {})}
+    end
+    return list
+end
+
+---------------------------------------------------------------------------------------------------
+-- Player state
+---------------------------------------------------------------------------------------------------
+
+function Source.IsCompleted(questId)
+    return Questie.db and Questie.db.char and Questie.db.char.complete and Questie.db.char.complete[questId] and true or false
+end
+
+function Source.InLog(questId)
+    return ActiveQuests.Get(questId) ~= nil
+end
+
+function Source.IsDoable(questId)
+    local ok, res = pcall(QDB.IsDoable, questId)
+    return ok and res and true or false
+end
+
+function Source.IsTrivial(level)
+    return QDB.IsTrivial and QDB.IsTrivial(level) or false
+end
+
+---Would the player be offered this quest once `afterQuestId` is turned in?
+---Checks race, class and the other prerequisites, but not the one that is about to be met.
+local function eligibleAfter(questId, afterQuestId, playerLevel)
+    if Source.IsCompleted(questId) or Source.InLog(questId) then return false end
+    if not QuestiePlayer.HasRequiredRace(DB.Quest.Get(questId, "requiredRaces")) then return false end
+    if not QuestiePlayer.HasRequiredClass(DB.Quest.Get(questId, "requiredClasses")) then return false end
+    local _, req = Source.QuestLevels(questId)
+    if req > playerLevel + 1 then return false end
+    for _, pre in ipairs(DB.Quest.Get(questId, "preQuestGroup") or {}) do
+        if pre ~= afterQuestId and not Source.IsCompleted(pre) then return false end
+    end
+    return true
+end
+
+local function contains(list, value)
+    for _, v in ipairs(list or {}) do if v == value then return true end end
+    return false
+end
+
+---Quests that open up when `questId` is turned in.
+function Source.FollowUps(questId, playerLevel)
+    local found, out = {}, {}
+    local function consider(id)
+        if not id or found[id] then return end
+        found[id] = true
+        local linked = DB.Quest.Get(questId, "nextQuestInChain") == id
+            or contains(DB.Quest.Get(id, "preQuestSingle"), questId)
+            or contains(DB.Quest.Get(id, "preQuestGroup"), questId)
+        if linked and eligibleAfter(id, questId, playerLevel) then out[#out + 1] = id end
+    end
+    consider(DB.Quest.Get(questId, "nextQuestInChain"))
+    for _, id in ipairs(DB.Quest.Get(questId, "childQuests") or {}) do consider(id) end
+    -- Follow-ups are usually offered by whoever you hand the quest in to.
+    local finishedBy = DB.Quest.Get(questId, "finishedBy") or {}
+    for _, npcId in ipairs(finishedBy[1] or {}) do
+        for _, id in ipairs(DB.Npc.Get(npcId, "questStarts") or {}) do consider(id) end
+    end
+    for _, objectId in ipairs(finishedBy[2] or {}) do
+        for _, id in ipairs(DB.Object.Get(objectId, "questStarts") or {}) do consider(id) end
+    end
+    return out
+end
+
+---The quests in your log, with live progress from Questie.
+---@return table[] {questId, name, level, complete (1 done, 0 in progress, -1 failed), objectives = {{text, done, points}}}
+function Source.QuestLog()
+    local out = {}
+    for questId, acceptance in ActiveQuests.Iterate() do
+        local quest = acceptance and acceptance.quest
+        local entry = {
+            questId = questId,
+            name = quest and quest.name or Source.QuestName(questId),
+            level = quest and quest.level or 0,
+            complete = QDB.IsComplete(questId),
+            objectives = {},
+            known = quest ~= nil,
+        }
+        if quest then
+            for i, objective in pairs(quest.Objectives or {}) do
+                local points = {}
+                for _, spawnData in pairs(objective.spawnList or {}) do
+                    Source.AddSpawns(spawnData.Spawns, points)
+                end
+                if #points == 0 then
+                    local data = quest.ObjectiveData and quest.ObjectiveData[i]
+                    if data then
+                        points = Source.ObjectivePointsByType(data.Type, data.Id)
+                        if #points == 0 and data.Coordinates then Source.AddSpawns(data.Coordinates, points) end
+                    end
+                end
+                entry.objectives[#entry.objectives + 1] = {
+                    index = i,
+                    text = objective.Description or "Objective " .. i,
+                    done = objective.Completed == true,
+                    progress = objective.Needed and objective.Needed > 0 and (objective.Collected or 0) .. "/" .. objective.Needed or nil,
+                    points = points,
+                }
+            end
+            table.sort(entry.objectives, function(a, b) return a.index < b.index end)
+        end
+        out[#out + 1] = entry
+    end
+    return out
+end
+
+---Where a quest is offered, as an area id (for the zone index).
+function Source.StarterArea(questId)
+    local startedBy = DB.Quest.Get(questId, "startedBy")
+    if startedBy then
+        local npc = startedBy[1] and startedBy[1][1]
+        if npc then
+            local z = DB.Npc.Get(npc, "zoneID")
+            if z and z > 0 then return z end
+        end
+        local obj = startedBy[2] and startedBy[2][1]
+        if obj then
+            local z = DB.Object.Get(obj, "zoneID")
+            if z and z > 0 then return z end
+        end
+    end
+    local zos = DB.Quest.Get(questId, "zoneOrSort")
+    if zos and zos > 0 then return zos end
+end
+
+---Has a fixed NPC/object to pick the quest up from (item-started quests don't).
+function Source.HasWorldStarter(questId)
+    local s = DB.Quest.Get(questId, "startedBy")
+    return s and ((s[1] and s[1][1]) or (s[2] and s[2][1])) and true or false
+end
+
+function Source.IsStarterFriendly(questId)
+    local s = DB.Quest.Get(questId, "startedBy")
+    local npc = s and s[1] and s[1][1]
+    if not npc then return true end
+    return QDB.IsFriendlyToPlayer(DB.Npc.Get(npc, "friendlyToFaction"))
+end
+
+function Source.IsRepeatable(questId)
+    return QDB.IsRepeatable and QDB.IsRepeatable(questId) or false
+end
+
+function Source.IsDungeonOrRaid(questId)
+    return (QDB.IsDungeonQuest and QDB.IsDungeonQuest(questId)) or (QDB.IsRaidQuest and QDB.IsRaidQuest(questId)) or false
+end
