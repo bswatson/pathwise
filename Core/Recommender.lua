@@ -16,6 +16,105 @@ local function candidatesFor(points, near)
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Can you complete it?
+---------------------------------------------------------------------------------------------------
+-- Every open objective is checked against what it asks for (see Source.Requirement):
+--   kill            the mob's level and rank: too far above you is too hard, an elite needs a group
+--   loot from mobs  the easiest mob that drops it decides, by the same rule
+--   ground objects  fine (you go and pick it up)
+--   vendor items    fine if a vendor friendly to you sells it (the plan routes you to the vendor)
+--   anything else   craftable if you know the recipe, buyable if the Auction House has it lately,
+--                   otherwise not something you can do now
+-- A quest is "ok" when all its open objectives are; "hard", "group" or "unknown" otherwise. Results
+-- with "craft" or "auction" are doable, but off the route.
+
+Rec.MOB_LEVELS_ABOVE = 2      -- normal mobs up to this many levels above you are fine solo
+Rec.ELITE_LEVELS_BELOW = 3    -- an elite is soloable once it is at least this many levels below you
+
+local SEVERITY = {ok = 0, craft = 1, auction = 1, hard = 2, group = 3, unknown = 4}
+
+local function M() return ns.Market end
+
+local function judgeMob(mob, level)
+    if mob.elite and mob.maxLevel > level - Rec.ELITE_LEVELS_BELOW then
+        return {status = "group", reason = string.format("%s is a level %d elite", mob.name, mob.maxLevel)}
+    end
+    if mob.maxLevel > level + Rec.MOB_LEVELS_ABOVE then
+        return {status = "hard", reason = string.format("%s is level %d", mob.name, mob.maxLevel)}
+    end
+    return {status = "ok"}
+end
+
+---The easiest of several mobs that would do (any one of them counts).
+local function easiestMob(mobs, level)
+    local best
+    for _, mob in ipairs(mobs) do
+        local v = judgeMob(mob, level)
+        if v.status == "ok" then return v end
+        if not best or (SEVERITY[v.status] < SEVERITY[best.status]) then best = v end
+    end
+    return best
+end
+
+---@param need table? what the objective asks for (Source.Requirement)
+---@return table {status, reason?}
+function Rec.JudgeObjective(need, level, settings)
+    if not need then return {status = "ok"} end
+    if need.kind == "kill" then
+        if #need.mobs == 0 then return {status = "ok"} end
+        local v = easiestMob(need.mobs, level)
+        if v.status == "group" and settings.allowGroup then return {status = "ok"} end
+        return v
+    elseif need.kind == "item" then
+        local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
+        if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
+        if fromMobs and fromMobs.status == "ok" then return fromMobs end
+        if need.objects > 0 or #need.vendors > 0 or need.containers > 0 then return {status = "ok"} end
+        local name = need.name or ("item " .. tostring(need.itemId))
+        local market = M()
+        local profession = market and market.CraftedBy(need.itemId)
+        if profession then return {status = "craft", reason = "craft " .. name .. " (" .. profession .. ")"} end
+        local price = market and market.AuctionPrice(need.itemId)
+        if price then
+            return {status = "auction", reason = string.format("buy %s on the Auction House (about %dg %ds)",
+                name, math.floor(price / 10000), math.floor(price / 100) % 100)}
+        end
+        if fromMobs then return fromMobs end
+        return {status = "unknown", reason = "no known way to get " .. name}
+    elseif need.kind == "reputation" then
+        return {status = "unknown", reason = "needs reputation"}
+    end
+    return {status = "ok"}
+end
+
+---Judges a quest from its open objectives (`needs`, a list of Source.Requirement) and its level.
+---@return table {status, reasons = {...}, offRoute = {...}} status is the worst objective's
+function Rec.JudgeQuest(questLevel, needs, level, settings)
+    local verdict = {status = "ok", reasons = {}, offRoute = {}}
+    if questLevel and questLevel > level + settings.maxLevelAbove then
+        verdict.status = "hard"
+        verdict.reasons[#verdict.reasons + 1] = "the quest is level " .. questLevel
+    end
+    for _, need in ipairs(needs) do
+        local v = Rec.JudgeObjective(need, level, settings)
+        if v.status == "craft" or v.status == "auction" then
+            verdict.offRoute[#verdict.offRoute + 1] = v.reason
+            if verdict.status == "ok" then verdict.status = v.status end
+        elseif v.status ~= "ok" then
+            verdict.reasons[#verdict.reasons + 1] = v.reason
+            if SEVERITY[v.status] > SEVERITY[verdict.status] then verdict.status = v.status end
+        end
+    end
+    return verdict
+end
+
+---Can you do this quest (one you do not have yet) at your level? Uses its database objectives.
+function Rec.CanComplete(questId, level, settings)
+    local v = Rec.JudgeQuest((S().QuestLevels(questId)), S().NeedsFromDB(questId), level, settings)
+    return SEVERITY[v.status] <= 1, v
+end
+
+---------------------------------------------------------------------------------------------------
 -- Building tasks
 ---------------------------------------------------------------------------------------------------
 
@@ -23,6 +122,8 @@ end
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
+    -- Only plan follow-ups you could actually finish now.
+    if not Rec.CanComplete(questId, ctx.level, ctx.settings) then return end
     local src = S()
     local name = src.QuestName(questId)
     local starters = src.StarterPoints(questId)
@@ -84,14 +185,26 @@ function Rec.BuildTasks(log, player, level, settings)
     local src = S()
     local tasks = {}
     local ctx = {player = player, level = level, settings = settings, projected = {}}
-    local info = {failed = {}, unlocated = {}, noFinisher = {}}
+    local info = {failed = {}, unlocated = {}, noFinisher = {}, notNow = {}}
     for _, q in ipairs(log) do ctx.projected[q.questId] = true end
 
     for _, q in ipairs(log) do
         ns.Yield()
         local id = q.questId
+        -- Can you finish what is left of it? A quest that is too hard, needs a group, or needs
+        -- something you have no way to get stays off the route (its hand-in too) until you can.
+        local verdict = {status = "ok", reasons = {}, offRoute = {}}
+        if q.complete ~= 1 and q.complete ~= -1 then
+            local needs = {}
+            for _, o in ipairs(q.objectives) do
+                if not o.done and o.need then needs[#needs + 1] = o.need end
+            end
+            verdict = Rec.JudgeQuest(q.level, needs, level, settings)
+        end
         if q.complete == -1 then
             info.failed[#info.failed + 1] = q
+        elseif verdict.status == "hard" or verdict.status == "group" or verdict.status == "unknown" then
+            info.notNow[#info.notNow + 1] = {quest = q, status = verdict.status, reasons = verdict.reasons}
         else
             local deps = {}
             if q.complete ~= 1 then
@@ -117,6 +230,7 @@ function Rec.BuildTasks(log, player, level, settings)
                 tasks[#tasks + 1] = {
                     id = turninId, kind = "turnin", questId = id, name = q.name, ready = q.complete == 1,
                     candidates = finishers, after = deps, who = src.FinisherName(id),
+                    offRoute = #verdict.offRoute > 0 and verdict.offRoute or nil,
                 }
                 if settings.followUpDepth > 0 then
                     for _, nextId in ipairs(src.FollowUps(id, level)) do
@@ -235,8 +349,11 @@ end
 -- quests are asked about on every re-plan.
 local candidateCache, xpCache, chainCache = {}, {}, {}
 
+Rec.cacheGeneration = 0
+
 function Rec.ClearCaches()
     candidateCache, xpCache, chainCache = {}, {}, {}
+    Rec.cacheGeneration = Rec.cacheGeneration + 1 -- what you can do may have changed: plan again
 end
 
 local function checkCandidate(questId, level, settings)
@@ -250,13 +367,14 @@ local function checkCandidate(questId, level, settings)
     if not settings.includeDungeons and src.IsDungeonOrRaid(questId) then return false end
     if not settings.includePvP and src.IsPvP(questId) then return false end
     if not src.HasWorldStarter(questId) or not src.IsStarterFriendly(questId) then return false end
+    if not Rec.CanComplete(questId, level, settings) then return false end
     return src.IsDoable(questId)
 end
 
 ---Is this a quest the player could and would sensibly pick up now?
 function Rec.IsCandidate(questId, level, settings)
     local sig = level .. ":" .. tostring(settings.includeDungeons) .. ":" .. tostring(settings.includePvP)
-        .. ":" .. settings.maxLevelAbove
+        .. ":" .. settings.maxLevelAbove .. ":" .. tostring(settings.allowGroup)
     local cache = candidateCache[sig]
     if not cache then cache = {}; candidateCache[sig] = cache end
     local v = cache[questId]
@@ -624,7 +742,9 @@ function Rec.DungeonAdvice(level, settings)
     if not Rec.dungeonIndex then return nil end
     local src = S()
     -- Dungeon quests are often a few levels above you when you pick them up.
-    local pickSettings = setmetatable({includeDungeons = true, maxLevelAbove = math.max(settings.maxLevelAbove, 5)},
+    -- Elites are the point of a dungeon, so group-only objectives are fine here.
+    local pickSettings = setmetatable({includeDungeons = true, allowGroup = true,
+        maxLevelAbove = math.max(settings.maxLevelAbove, 5)},
         {__index = settings})
     local out = {}
     for areaId, ids in pairs(Rec.dungeonIndex) do

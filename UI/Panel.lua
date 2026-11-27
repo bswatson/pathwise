@@ -142,6 +142,7 @@ local function stepText(step)
     if t.kind == "turnin" then
         local verb = t.ready and c("turnin", "Hand in") or c("turnin", "Then hand in")
         local line = verb .. " " .. quest
+        if t.offRoute then line = line .. c("warn", " (" .. t.offRoute[1] .. " first)") end
         if t.projected then line = c("projected", "next: ") .. line end
         return line
     elseif t.kind == "pickup" then
@@ -160,6 +161,7 @@ local function stepTooltip(step)
     local tip = {t.name}
     if t.kind == "turnin" then
         tip[#tip + 1] = (t.ready and "Ready to hand in" or "Hand in after the objectives") .. (t.who and (" to " .. t.who) or "")
+        for _, need in ipairs(t.offRoute or {}) do tip[#tip + 1] = c("warn", "Before that: " .. need) end
     elseif t.kind == "pickup" then
         tip[#tip + 1] = "Follow-up of " .. (t.from or "a quest in your log") .. (t.who and (", from " .. t.who) or "")
         tip[#tip + 1] = "Not in your log yet: planned so you don't have to come back later."
@@ -229,6 +231,22 @@ function UI.Render(plan)
             local tip = {"Failed quests"}
             for _, q in ipairs(info.failed) do tip[#tip + 1] = q.name end
             addLine(c("warn", #info.failed .. " failed quest(s) - abandon and pick up again"), 1, tip)
+        end
+
+        -- Quests in your log you can't finish yet: kept off the route, with the reason.
+        if info.notNow and #info.notNow > 0 then
+            gap()
+            addLine(c("header", "Not now") .. c("note", "  (in your log, not planned)"))
+            local label = {hard = "too hard", group = "needs a group", unknown = "can't get what it needs"}
+            for _, n in ipairs(info.notNow) do
+                local q = n.quest
+                local tip = {string.format("[%d] %s", q.level or 0, q.name), "Left out of the plan: " .. label[n.status] .. "."}
+                for _, r in ipairs(n.reasons) do tip[#tip + 1] = c("warn", r) end
+                tip[#tip + 1] = "It comes back once you can do it. Click to open it in your quest log."
+                local questId = q.questId
+                addLine(string.format("[%d] %s", q.level or 0, q.name) .. c("warn", "  " .. (n.reasons[1] or label[n.status])), 1, tip,
+                    function() showQuest(questId) end)
+            end
         end
 
         -- Suggestions

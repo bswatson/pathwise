@@ -119,7 +119,7 @@ local function inputSignature(log)
     return table.concat({
         Rec.LogSignature(log), UnitLevel("player"), table.concat(settingsSig, ","),
         ns.Flights.Count(), string.format("%.1f", ns.Geo.groundSpeed),
-        tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary),
+        tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary), Rec.cacheGeneration,
     }, "|")
 end
 
@@ -280,8 +280,24 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGIN" then
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
-            "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED"}) do
+            "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
+            "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED"}) do
             events:RegisterEvent(e)
+        end
+    elseif event == "TRADE_SKILL_SHOW" then
+        -- The only moment the game lists your recipes. Read them once the list has filled in.
+        if ns.state.ready then
+            C_Timer.After(0.5, function()
+                ns.Market.RecordOpenProfession()
+                Rec.ClearCaches()
+                ns.ScheduleRefresh(0)
+            end)
+        end
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        -- Auctionator may have new prices: items you could not get before might be buyable now.
+        if ns.state.ready then
+            Rec.ClearCaches()
+            ns.ScheduleRefresh(1)
         end
     elseif event == "TAXIMAP_OPENED" then
         -- The only moment the game tells us which flight paths you know.
@@ -390,6 +406,11 @@ SlashCmdList.PATHWISE = function(msg)
                 known, maps, ns.Geo.groundSpeed))
             if known == 0 then print("  talk to any flight master once to record the paths you know.") end
         end
+    elseif cmd == "recipes" then
+        local n, professions = ns.Market.RecipeCount()
+        print(string.format("%d recipe(s) known from: %s.", n, #professions > 0 and table.concat(professions, ", ") or "none yet"))
+        if n == 0 then print("  open each profession window once so Pathwise can see what you can craft.") end
+        print("  Auction House prices: " .. ((Auctionator and Auctionator.API) and "from Auctionator" or "not available (Auctionator not loaded)"))
     elseif cmd == "reset" then
         s.point = nil
         if ns.UI then ns.UI.ResetPosition() end
@@ -402,6 +423,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
+        print("  /pw recipes  - recipes Pathwise knows you can craft")
         print("  /pw reset  - move the window back to its default spot")
         print("  /pw check  - compare your map position with Pathwise's zone mapping")
         print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")

@@ -64,6 +64,7 @@ for k, v in pairs({
     ToWorld = function() return P(0, 0) end, QuestXP = function(id) return quests[id].xp end,
     IsNewContent = function() return false end, IsReducedXP = function() return false end,
     QuestExists = function() return false end, ObjectiveUnits = function() return 2 end,
+    NeedsFromDB = function() return {} end,
 }) do S[k] = v end
 ns.Source = S
 UnitLevel = function() return 30 end

@@ -90,11 +90,13 @@ local quests = {
     [2] = {name = "Nearby", startedBy = {{101}}, finishedBy = {{101}}, objectives = {{{200, "Wolf"}}}},
     [3] = {name = "Deviate Hides", startedBy = {{101}}, finishedBy = {{101}}, objectives = {}, zoneOrSort = 718},
     [7848] = {name = "Attunement to the Core", startedBy = {{101}}, finishedBy = {{101}}, objectives = {}},
+    [4] = {name = "Deadmire", startedBy = {{100}}, finishedBy = {{100}}, objectives = {{{300}}}},
 }
 local npcs = {
     [100] = {name = "Marshal", spawns = {[12] = {{42, 60}}}, zoneID = 12, questStarts = {}},
     [101] = {name = "Farmer", spawns = {[12] = {{45, 60}}}, zoneID = 12, questStarts = {2}},
     [200] = {name = "Wolf", spawns = {[12] = {{50, 62}, {51, 62}, {50, 63}}}, zoneID = 12},
+    [300] = {name = "Deadmire", spawns = {[12] = {{60, 70}}}, zoneID = 12, minLevel = 45, maxLevel = 45, rank = 1},
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
 LibQuestieDB = {
@@ -104,7 +106,13 @@ LibQuestieDB = {
     Item = {Get = function() end},
 }
 Questie = {API = {isReady = true}, db = {char = {complete = {}}}}
-local log = {[1] = {questId = 1, quest = {name = "In the log", level = 10, Objectives = {}}}}
+local log = {
+    [1] = {questId = 1, quest = {name = "In the log", level = 10, Objectives = {}}},
+    -- A quest you can't do: kill a level 45 elite.
+    [4] = {questId = 4, quest = {name = "Deadmire", level = 45,
+        Objectives = {{Description = "Deadmire slain", Completed = false, Needed = 1, Collected = 0}},
+        ObjectiveData = {{Type = "monster", Id = 300}}}},
+}
 local modules = {
     QuestieDB = {
         IsDoable = function() return true end,
@@ -185,6 +193,11 @@ check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index bui
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
+check(#plan.info.notNow == 1 and plan.info.notNow[1].quest.questId == 4 and plan.info.notNow[1].status == "group",
+    "a quest with a level 45 elite target is kept off the route, under Not now")
+for _, stop in ipairs(plan.stops) do
+    for _, step in ipairs(stop.steps) do check(step.task.questId ~= 4, "Deadmire is not in the plan") end
+end
 check(ns.Source.ObjectiveUnits(2) == 1 and ns.Source.ObjectiveUnits(1) == 0, "objective units: one unnumbered objective, none")
 quests[2].objectivesText = {"Kill 8 Wolves and bring 2 Wolf Pelts to the Farmer."}
 check(ns.Source.ObjectiveUnits(2) == 10, "objective units read from the objective text")
@@ -241,7 +254,7 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()

@@ -63,6 +63,7 @@ local function fakeSource(world)
     S.QuestExists = function(id) return q[id] ~= nil end
     S.QuestXP = function(id) return q[id] and q[id].xp or 0 end
     S.ObjectiveUnits = function(id) return q[id].units or #(q[id].objectives or {}) end
+    S.NeedsFromDB = function(id) return q[id] and q[id].needs or {} end
     S.IsNewContent = function(id) return type(id) == "number" and id >= 10000 end
     S.IsReducedXP = function(qLevel, level) return qLevel > 0 and 2 * (qLevel - level) + 20 < 10 end
     S.Prerequisites = function(id) return q[id].group or {}, q[id].single or {} end
@@ -581,6 +582,89 @@ do
     check(plan.stops[1].steps[1].task.attunement == "Onyxia's Lair", "your plan marks attunement steps")
     check(plan.attunements and #plan.attunements == 2, "the plan carries attunement progress")
     ns.Attunements = nil
+end
+
+---------------------------------------------------------------------------------------------------
+print("Can you complete it?")
+---------------------------------------------------------------------------------------------------
+do
+    local function mob(name, lvl, elite) return {name = name, minLevel = lvl, maxLevel = lvl, elite = elite or false} end
+    local function kill(...) return {kind = "kill", mobs = {...}} end
+    local function item(t)
+        return {kind = "item", itemId = t.id or 1, name = t.name or "Thing", drops = t.drops or {},
+            objects = t.objects or 0, vendors = t.vendors or {}, containers = 0}
+    end
+    local market = {recipes = {}, prices = {}}
+    ns.Market = {
+        CraftedBy = function(id) return market.recipes[id] end,
+        AuctionPrice = function(id) return market.prices[id] end,
+    }
+    local s = settings()
+    local J = function(need, lvl) return Rec.JudgeObjective(need, lvl or 36, s).status end
+
+    check(J(kill(mob("Raptor", 38))) == "ok", "a mob 2 levels above you is fine")
+    check(J(kill(mob("Raptor", 39))) == "hard", "a mob 3 levels above you is too hard")
+    check(J(kill(mob("Deadmire", 45, true))) == "group", "a level 45 elite needs a group")
+    check(J(kill(mob("Old elite", 33, true))) == "ok", "an elite 3 levels below you is soloable")
+    check(J(kill(mob("Hard one", 41), mob("Easy one", 34))) == "ok", "any one of several mobs will do: the easiest decides")
+    check(Rec.JudgeObjective(kill(mob("Deadmire", 45, true)), 36, settings({allowGroup = true})).status == "ok",
+        "in a dungeon, elites are expected")
+    check(J(item({drops = {mob("Ogre", 44)}})) == "hard", "an item only hard mobs drop is too hard")
+    check(J(item({drops = {mob("Ogre", 44), mob("Kobold", 35)}})) == "ok", "an item an easy mob drops is fine")
+    check(J(item({objects = 2})) == "ok", "an item from the ground is fine")
+    check(J(item({vendors = {mob("Trader", 30)}})) == "ok", "an item a friendly vendor sells is fine")
+    check(J(item({id = 77})) == "unknown", "an item with no known source can't be done")
+    market.prices[77] = 25000
+    local v = Rec.JudgeObjective(item({id = 77, name = "Silk Cloth"}), 36, s)
+    check(v.status == "auction" and v.reason:find("2g 50s"), "seen on the Auction House: buy it (" .. tostring(v.reason) .. ")")
+    market.recipes[77] = "Tailoring"
+    v = Rec.JudgeObjective(item({id = 77, name = "Silk Cloth"}), 36, s)
+    check(v.status == "craft" and v.reason:find("Tailoring"), "a recipe you know: craft it")
+    check(J({kind = "reputation", factionId = 1}) == "unknown", "a reputation goal is not something to route to")
+    check(J({kind = "object"}) == "ok" and J({kind = "event"}) == "ok" and J(nil) == "ok", "objects, events, unknown types are fine")
+
+    local q = Rec.JudgeQuest(45, {kill(mob("Deadmire", 45, true))}, 36, s)
+    check(q.status == "group" and #q.reasons == 2, "a quest 9 levels up with an elite target: both reasons given")
+
+    -- The quest log: Deadmire stays off the route, a craftable quest is planned with a note.
+    local world = {
+        player = P(0, 0),
+        quests = {
+            [501] = {name = "Deadmire", finisher = {P(100, 0)}},
+            [502] = {name = "Silk for the tailor", finisher = {P(200, 0)}},
+            [503] = {name = "Wolves", finisher = {P(300, 0)}},
+        },
+    }
+    world.log = {
+        {questId = 501, name = "Deadmire", level = 45, complete = 0, objectives = {
+            {index = 1, text = "Deadmire's Tooth", done = false, points = {P(500, 500)}, need = item({drops = {mob("Deadmire", 45, true)}})}}},
+        {questId = 502, name = "Silk for the tailor", level = 34, complete = 0, objectives = {
+            {index = 1, text = "Silk Cloth", done = false, points = {}, need = item({id = 77, name = "Silk Cloth"})}}},
+        {questId = 503, name = "Wolves", level = 35, complete = 0, objectives = {
+            {index = 1, text = "Wolf", done = false, points = {P(300, 300)}, need = kill(mob("Wolf", 35))}}},
+    }
+    ns.Source = fakeSource(world)
+    local tasks, info = Rec.BuildTasks(world.log, world.player, 36, s)
+    local t = byId(tasks)
+    check(t["501:turnin"] == nil and t["501:obj1"] == nil, "Deadmire's Tooth is not routed, nor handed in")
+    check(#info.notNow == 1 and info.notNow[1].quest.questId == 501 and info.notNow[1].status == "group",
+        "it is listed under Not now, as needing a group")
+    check(t["502:turnin"] and t["502:turnin"].offRoute and t["502:turnin"].offRoute[1]:find("craft"),
+        "a quest you can craft for is handed in, with a note to craft first")
+    check(t["503:obj1"] and t["503:turnin"], "an ordinary quest is planned as before")
+
+    -- Quests you don't have yet: the same check decides suggestions and follow-ups.
+    world.quests[601] = {name = "Elite camp", level = 36, req = 34, area = ZONE_A, starter = {P(10, 0)},
+        finisher = {P(10, 0)}, objectives = {}, needs = {kill(mob("Ogre Lord", 38, true))}}
+    world.quests[602] = {name = "Boars", level = 36, req = 34, area = ZONE_A, starter = {P(10, 0)},
+        finisher = {P(10, 0)}, objectives = {}, needs = {kill(mob("Boar", 35))}}
+    world.quests[503].followUps = {601, 602}
+    world.log[3].complete = 1
+    Rec.ClearCaches()
+    check(not Rec.IsCandidate(601, 36, s) and Rec.IsCandidate(602, 36, s), "suggestions skip quests that need a group")
+    t = byId((Rec.BuildTasks(world.log, world.player, 36, s)))
+    check(t["601:pickup"] == nil and t["602:pickup"] ~= nil, "follow-ups you couldn't finish are not planned")
+    ns.Market = nil
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

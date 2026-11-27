@@ -333,25 +333,124 @@ function Source.ObjectivesFromDB(questId)
     local list = {}
     local objectives = DB.Quest.Get(questId, "objectives") or {}
     for _, o in ipairs(objectives[1] or {}) do
-        list[#list + 1] = {text = o[2] or DB.Npc.Get(o[1], "name"), points = npcPoints(o[1], {})}
+        list[#list + 1] = {text = o[2] or DB.Npc.Get(o[1], "name"), points = npcPoints(o[1], {}),
+            need = Source.Requirement("monster", o[1])}
     end
     for _, o in ipairs(objectives[2] or {}) do
-        list[#list + 1] = {text = o[2] or DB.Object.Get(o[1], "name"), points = objectPoints(o[1], {})}
+        list[#list + 1] = {text = o[2] or DB.Object.Get(o[1], "name"), points = objectPoints(o[1], {}),
+            need = Source.Requirement("object", o[1])}
     end
     for _, o in ipairs(objectives[3] or {}) do
-        list[#list + 1] = {text = o[2] or DB.Item.Get(o[1], "name"), points = itemPoints(o[1], {})}
+        list[#list + 1] = {text = o[2] or DB.Item.Get(o[1], "name"), points = itemPoints(o[1], {}),
+            need = Source.Requirement("item", o[1])}
+    end
+    if type(objectives[4]) == "table" and objectives[4][1] then
+        list[#list + 1] = {text = "Reputation", points = {}, need = Source.Requirement("reputation", objectives[4][1])}
     end
     for _, o in ipairs(objectives[5] or {}) do
         local pts = {}
         for _, n in ipairs(o[1] or {}) do npcPoints(n, pts) end
-        list[#list + 1] = {text = o[3] or DB.Npc.Get(o[2], "name"), points = pts}
+        list[#list + 1] = {text = o[3] or DB.Npc.Get(o[2], "name"), points = pts,
+            need = Source.Requirement("killcredit", o[1])}
     end
     local trigger = DB.Quest.Get(questId, "triggerEnd")
     if trigger then
-        list[#list + 1] = {text = trigger[1], points = Source.AddSpawns(trigger[2], {})}
+        list[#list + 1] = {text = trigger[1], points = Source.AddSpawns(trigger[2], {}), need = {kind = "event"}}
     end
     return list
 end
+
+---------------------------------------------------------------------------------------------------
+-- What an objective asks of you, for judging whether you can complete it (Core/Recommender.lua).
+---------------------------------------------------------------------------------------------------
+
+local ELITE_RANKS = {[1] = true, [2] = true, [3] = true} -- elite, rare elite, boss (4 is a plain rare)
+local MAX_SOURCES = 12
+
+local npcInfoCache = {}
+---@return table? {id, name, minLevel, maxLevel, elite, friendly}
+function Source.NpcInfo(npcId)
+    local v = npcInfoCache[npcId]
+    if v == nil then
+        local name = DB.Npc.Get(npcId, "name")
+        if name then
+            local minL, maxL = DB.Npc.Get(npcId, "minLevel") or 0, DB.Npc.Get(npcId, "maxLevel") or 0
+            v = {id = npcId, name = name, minLevel = minL, maxLevel = math.max(minL, maxL),
+                elite = ELITE_RANKS[DB.Npc.Get(npcId, "rank") or 0] or false,
+                friendly = QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction"))}
+        else
+            v = false
+        end
+        npcInfoCache[npcId] = v
+    end
+    return v or nil
+end
+
+local function npcList(ids)
+    local out = {}
+    for _, id in ipairs(ids or {}) do
+        if #out >= MAX_SOURCES then break end
+        local info = Source.NpcInfo(id)
+        if info then out[#out + 1] = info end
+    end
+    return out
+end
+
+local requirementCache = {}
+---What one objective needs, from the quest database:
+---  {kind = "kill", mobs = {npcInfo...}}            monster / kill credit
+---  {kind = "item", itemId, name, drops = {npcInfo...}, objects = n, vendors = {npcInfo...}, containers = n}
+---  {kind = "object"} / {kind = "event"}             interact with something / go somewhere
+---  {kind = "reputation", factionId}
+function Source.Requirement(objType, id)
+    if not objType or not id then return nil end
+    local key = objType .. ":" .. (type(id) == "table" and table.concat(id, ",") or tostring(id))
+    local v = requirementCache[key]
+    if v then return v end
+    if objType == "monster" then
+        v = {kind = "kill", mobs = npcList(type(id) == "table" and id or {id})}
+    elseif objType == "killcredit" then
+        v = {kind = "kill", mobs = npcList(type(id) == "table" and id or {id})}
+    elseif objType == "item" then
+        local vendors = {}
+        for _, npc in ipairs(npcList(DB.Item.Get(id, "vendors"))) do
+            if npc.friendly then vendors[#vendors + 1] = npc end
+        end
+        v = {kind = "item", itemId = id, name = DB.Item.Get(id, "name"), drops = npcList(DB.Item.Get(id, "npcDrops")),
+            objects = #(DB.Item.Get(id, "objectDrops") or {}), vendors = vendors,
+            containers = #(DB.Item.Get(id, "itemDrops") or {})}
+    elseif objType == "reputation" then
+        v = {kind = "reputation", factionId = id}
+    elseif objType == "object" then
+        v = {kind = "object"}
+    else
+        v = {kind = "event"}
+    end
+    requirementCache[key] = v
+    return v
+end
+
+---Is this quest tagged elite (a group quest)? Asks the game, so only call it for a handful of quests.
+function Source.IsGroupQuest(questId)
+    if not QDB.GetQuestTagInfo then return false end
+    local ok, tag = pcall(QDB.GetQuestTagInfo, questId)
+    return ok and tag == 1 or false
+end
+
+---What each of a quest's objectives asks for, without looking up where (cheap; for judging quests).
+function Source.NeedsFromDB(questId)
+    local needs = {}
+    local objectives = DB.Quest.Get(questId, "objectives") or {}
+    for _, o in ipairs(objectives[1] or {}) do needs[#needs + 1] = Source.Requirement("monster", o[1]) end
+    for _, o in ipairs(objectives[2] or {}) do needs[#needs + 1] = Source.Requirement("object", o[1]) end
+    for _, o in ipairs(objectives[3] or {}) do needs[#needs + 1] = Source.Requirement("item", o[1]) end
+    if type(objectives[4]) == "table" and objectives[4][1] then
+        needs[#needs + 1] = Source.Requirement("reputation", objectives[4][1])
+    end
+    for _, o in ipairs(objectives[5] or {}) do needs[#needs + 1] = Source.Requirement("killcredit", o[1]) end
+    return needs
+end
+Source.NeedsFromDB = memo({}, Source.NeedsFromDB)
 
 Source.StarterPoints = memo(starterCache, Source.StarterPoints)
 Source.FinisherPoints = memo(finisherCache, Source.FinisherPoints)
@@ -463,8 +562,10 @@ function Source.QuestLog()
                     -- Questie fills spawn lists in lazily, so only remember a result that found something.
                     if #points > 0 then logPointCache[key] = points end
                 end
+                local data = quest.ObjectiveData and quest.ObjectiveData[i]
                 entry.objectives[#entry.objectives + 1] = {
                     index = i,
+                    need = data and Source.Requirement(data.Type, data.Type == "killcredit" and data.IdList or data.Id),
                     text = objective.Description or "Objective " .. i,
                     done = objective.Completed == true,
                     progress = objective.Needed and objective.Needed > 0 and (objective.Collected or 0) .. "/" .. objective.Needed or nil,
