@@ -67,6 +67,7 @@ C_Map = {
 local quests = {
     [1] = {name = "In the log", startedBy = {{100}}, finishedBy = {{100}}, objectives = {}},
     [2] = {name = "Nearby", startedBy = {{101}}, finishedBy = {{101}}, objectives = {{{200, "Wolf"}}}},
+    [3] = {name = "Deviate Hides", startedBy = {{101}}, finishedBy = {{101}}, objectives = {}, zoneOrSort = 718},
 }
 local npcs = {
     [100] = {name = "Marshal", spawns = {[12] = {{42, 60}}}, zoneID = 12, questStarts = {}},
@@ -75,7 +76,7 @@ local npcs = {
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
 LibQuestieDB = {
-    Quest = {Get = getter(quests), GetAllIds = function() return {1, 2} end},
+    Quest = {Get = getter(quests), GetAllIds = function() return {1, 2, 3} end},
     Npc = {Get = getter(npcs)},
     Object = {Get = function() end},
     Item = {Get = function() end},
@@ -89,10 +90,14 @@ local modules = {
         IsTrivial = function() return false end,
         IsFriendlyToPlayer = function() return true end,
         IsRepeatable = function() return false end,
-        IsDungeonQuest = function() return false end,
+        IsDungeonQuest = function(id) return id == 3 end,
         IsRaidQuest = function() return false end,
+        IsPvPQuest = function() return false end,
     },
-    ZoneDB = {GetUiMapIdByAreaId = function(_, areaId) return areaId == 12 and 1429 or nil end},
+    ZoneDB = {
+        GetUiMapIdByAreaId = function(_, areaId) return areaId == 12 and 1429 or nil end,
+        GetDungeons = function() return {[718] = {"Wailing Caverns", nil, 17, {{17, 46, 36.5}}}} end,
+    },
     HBD = {
         GetWorldCoordinatesFromZone = function(_, x, y) return x * 1000, y * 1000, 0 end,
         GetZoneCoordinatesFromWorld = function(_, wx, wy) return wx / 1000, wy / 1000 end,
@@ -157,6 +162,8 @@ local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.suggestions and plan.suggestions[1] and plan.suggestions[1].questId == 2, "the nearby quest is suggested")
 check(plan.zones ~= nil, "zone advice computed")
+check(plan.dungeons and plan.dungeons[1] and plan.dungeons[1].name == "Wailing Caverns"
+    and plan.dungeons[1].available[1].questId == 3, "dungeon at your level listed with its quest")
 for _, msg in ipairs(chat) do
     check(not msg:find("failed") and not msg:find("cannot"), "no error in chat: " .. msg)
 end

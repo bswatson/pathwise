@@ -76,6 +76,9 @@ function ns.Refresh()
         plan.suggestions = okS and suggestions or {}
         local okZ, zones = pcall(Rec.ZoneAdvice, plan, ns.settings)
         plan.zones = okZ and zones or nil
+        local okD, dungeons = pcall(Rec.DungeonAdvice, plan.level, ns.settings)
+        plan.dungeons = okD and dungeons or nil
+        if not okD then print("dungeon list failed: " .. tostring(dungeons)) end
         lastPlanPos = plan.player
     end
     ns.state.plan = plan

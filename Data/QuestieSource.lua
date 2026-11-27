@@ -419,6 +419,31 @@ function Source.IsRepeatable(questId)
     return QDB.IsRepeatable and QDB.IsRepeatable(questId) or false
 end
 
+function Source.IsDungeonQuest(questId)
+    return QDB.IsDungeonQuest and QDB.IsDungeonQuest(questId) or false
+end
+
+---Raid and battleground quests: not something to tank in a 5-man.
+function Source.IsRaidOrPvP(questId)
+    return (QDB.IsRaidQuest and QDB.IsRaidQuest(questId)) or (QDB.IsPvPQuest and QDB.IsPvPQuest(questId)) or false
+end
+
+---The zone (or dungeon) a quest is filed under in the database; negative values are quest categories.
+function Source.QuestSortArea(questId)
+    return DB.Quest.Get(questId, "zoneOrSort")
+end
+
+---Every dungeon and raid Questie knows, keyed by area id: {name, entranceAreaId, alternatives = {areaId...}}.
+function Source.Dungeons()
+    local out = {}
+    local all = ZoneDB.GetDungeons and ZoneDB:GetDungeons() or {}
+    for areaId, d in pairs(all) do
+        local entrance = d[4] and d[4][1]
+        out[areaId] = {name = d[1], alternatives = d[2] or {}, entranceAreaId = entrance and entrance[1] or d[3]}
+    end
+    return out
+end
+
 function Source.IsDungeonOrRaid(questId)
     return (QDB.IsDungeonQuest and QDB.IsDungeonQuest(questId)) or (QDB.IsRaidQuest and QDB.IsRaidQuest(questId)) or false
 end

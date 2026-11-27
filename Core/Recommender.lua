@@ -164,20 +164,41 @@ end
 Rec.zoneIndex = nil   -- [areaId] = {questId, ...}
 
 ---Coroutine body: indexes every quest by the zone it is picked up in.
+Rec.dungeonIndex = nil  -- [dungeon areaId] = {questId, ...}: quests filed under that dungeon
+
+local function push(index, key, value)
+    local bucket = index[key]
+    if not bucket then bucket = {}; index[key] = bucket end
+    bucket[#bucket + 1] = value
+end
+
+---Coroutine body: indexes every quest by the zone it is picked up in, and dungeon quests by dungeon.
 function Rec.BuildZoneIndexAsync()
     local src = S()
-    local index = {}
+    local index, dungeonIndex, dungeonTagged = {}, {}, {}
+    Rec.dungeons = src.Dungeons()
+    local dungeonOf = {}
+    for areaId, d in pairs(Rec.dungeons) do
+        dungeonOf[areaId] = areaId
+        for _, alt in ipairs(d.alternatives) do dungeonOf[alt] = areaId end
+    end
     local ids = src.AllQuestIds()
     for i, questId in ipairs(ids) do
         local area = src.StarterArea(questId)
-        if area then
-            local bucket = index[area]
-            if not bucket then bucket = {}; index[area] = bucket end
-            bucket[#bucket + 1] = questId
+        if area then push(index, area, questId) end
+        local dungeon = dungeonOf[src.QuestSortArea(questId) or 0]
+        if dungeon and not src.IsRaidOrPvP(questId) then
+            push(dungeonIndex, dungeon, questId)
+            if src.IsDungeonQuest(questId) then dungeonTagged[dungeon] = true end
         end
         if i % 250 == 0 then coroutine.yield() end
     end
+    -- Places like the Deeprun Tram are in Questie's dungeon list but hold no dungeon-tagged quests.
+    for areaId in pairs(dungeonIndex) do
+        if not dungeonTagged[areaId] then dungeonIndex[areaId] = nil end
+    end
     Rec.zoneIndex = index
+    Rec.dungeonIndex = dungeonIndex
 end
 
 ---Is this a quest the player could and would sensibly pick up now?
@@ -343,4 +364,66 @@ function Rec.ZoneAdvice(plan, settings)
         best = best,
         moveOn = available < settings.moveOnBelow and localWork <= 1,
     }
+end
+
+---------------------------------------------------------------------------------------------------
+-- Dungeons at your level
+---------------------------------------------------------------------------------------------------
+
+Rec.DUNGEON_LEVELS_BELOW = 3   -- list a dungeon from this many levels below its lowest quest
+Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest quest
+
+---Dungeons whose quests fit your level, with what you have, can pick up, and have done there.
+---A dungeon's level range is the range of its quests' levels.
+---@return table[] {areaId, name, entranceAreaId, minLevel, maxLevel, inLog, available, done, total, lastChance}
+function Rec.DungeonAdvice(level, settings)
+    if not Rec.dungeonIndex then return nil end
+    local src = S()
+    -- Dungeon quests are often a few levels above you when you pick them up.
+    local pickSettings = setmetatable({includeDungeons = true, maxLevelAbove = math.max(settings.maxLevelAbove, 5)},
+        {__index = settings})
+    local out = {}
+    for areaId, ids in pairs(Rec.dungeonIndex) do
+        local minL, maxL
+        for _, questId in ipairs(ids) do
+            local qLevel = src.QuestLevels(questId)
+            if qLevel > 0 then
+                minL = math.min(minL or qLevel, qLevel)
+                maxL = math.max(maxL or qLevel, qLevel)
+            end
+        end
+        if minL and level >= minL - Rec.DUNGEON_LEVELS_BELOW and level <= maxL + Rec.DUNGEON_LEVELS_ABOVE then
+            local d = Rec.dungeons and Rec.dungeons[areaId] or {}
+            local entry = {
+                areaId = areaId, name = d.name or src.ZoneName(areaId), entranceAreaId = d.entranceAreaId,
+                minLevel = minL, maxLevel = maxL, inLog = {}, available = {}, done = 0, total = 0,
+                lastChance = level >= maxL,
+            }
+            for _, questId in ipairs(ids) do
+                local quest = {questId = questId, name = src.QuestName(questId), level = (src.QuestLevels(questId))}
+                if src.IsCompleted(questId) then
+                    entry.done = entry.done + 1
+                    entry.total = entry.total + 1
+                elseif src.InLog(questId) then
+                    entry.inLog[#entry.inLog + 1] = quest
+                    entry.total = entry.total + 1
+                elseif Rec.IsCandidate(questId, level, pickSettings) then
+                    quest.giver = src.StarterName(questId)
+                    quest.giverArea = src.StarterArea(questId)
+                    entry.available[#entry.available + 1] = quest
+                    entry.total = entry.total + 1
+                end
+            end
+            -- Listed even when you have no quests for it: it is still worth a run for tanking practice.
+            local byLevel = function(a, b) return a.level < b.level end
+            table.sort(entry.inLog, byLevel)
+            table.sort(entry.available, byLevel)
+            out[#out + 1] = entry
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
+        return a.areaId < b.areaId
+    end)
+    return out
 end

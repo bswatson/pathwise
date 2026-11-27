@@ -10,7 +10,7 @@ local rows, used = {}, 0
 
 local COLOR = {
     header = "ffd100", stop = "ffffff", turnin = "33ff99", objective = "ffd100", pickup = "88bbff",
-    projected = "8c8c8c", note = "a0a0a0", warn = "ff8040", zone = "66ccff", flight = "e0c060",
+    projected = "8c8c8c", note = "a0a0a0", warn = "ff8040", zone = "66ccff", flight = "e0c060", dungeon = "ff9966",
 }
 local function c(key, text) return "|cff" .. COLOR[key] .. text .. "|r" end
 
@@ -249,6 +249,37 @@ function UI.Render(plan)
             tip[#tip + 1] = "Click to show it on the map."
             addLine(string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where .. ", +" .. travelTime(s.detour)), 1, tip,
                 function() showQuest(s.questId, s.areaId) end)
+        end
+
+        -- Dungeons
+        local dungeons = plan.dungeons
+        if dungeons then
+            gap()
+            addLine(c("header", "Dungeons for your level"))
+            if #dungeons == 0 then addLine(c("note", "None right now."), 1) end
+            for _, d in ipairs(dungeons) do
+                local range = d.minLevel == d.maxLevel and tostring(d.minLevel) or (d.minLevel .. "-" .. d.maxLevel)
+                local parts = {}
+                if #d.inLog > 0 then parts[#parts + 1] = #d.inLog .. " in log" end
+                if #d.available > 0 then parts[#parts + 1] = #d.available .. " to pick up" end
+                if #parts == 0 then parts[1] = d.done > 0 and "quests done" or "no quests for you" end
+                local line = c("dungeon", d.name) .. c("note", "  " .. range .. ", " .. table.concat(parts, ", "))
+                if d.lastChance then line = line .. c("warn", "  last chance") end
+                local tip = {d.name .. " (quests level " .. range .. ")"}
+                if d.entranceAreaId then tip[#tip + 1] = "Entrance in " .. ns.Source.ZoneName(d.entranceAreaId) end
+                if d.lastChance then tip[#tip + 1] = "You are at the top of its level range: run it soon." end
+                for _, q in ipairs(d.inLog) do
+                    tip[#tip + 1] = c("turnin", "In your log: ") .. string.format("[%d] %s", q.level, q.name)
+                end
+                for _, q in ipairs(d.available) do
+                    tip[#tip + 1] = c("pickup", "Pick up: ") .. string.format("[%d] %s", q.level, q.name)
+                        .. c("note", " from " .. (q.giver or "?") .. (q.giverArea and (" in " .. ns.Source.ZoneName(q.giverArea)) or ""))
+                end
+                if d.done > 0 then tip[#tip + 1] = c("note", d.done .. " of its quests done already") end
+                tip[#tip + 1] = "Click to open the map at its entrance."
+                local entrance = d.entranceAreaId
+                addLine(line, 1, tip, function() openMap(entrance) end)
+            end
         end
 
         -- Zones

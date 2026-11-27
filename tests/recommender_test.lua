@@ -54,6 +54,10 @@ local function fakeSource(world)
     S.IsStarterFriendly = function(id) return not q[id].unfriendly end
     S.IsDoable = function(id) return not q[id].notDoable end
     S.ZoneName = function(areaId) return "Zone " .. tostring(areaId) end
+    S.Dungeons = function() return world.dungeons or {} end
+    S.QuestSortArea = function(id) return q[id].sort or q[id].area end
+    S.IsRaidOrPvP = function(id) return q[id].raid or false end
+    S.IsDungeonQuest = function(id) return q[id].dungeon or false end
     S.ToWorld = function(areaId)
         if areaId == ZONE_FAR then return {x = 0, y = 0, inst = 1, areaId = areaId} end
         return {x = 0, y = 0, inst = 0, areaId = areaId}
@@ -345,6 +349,74 @@ do
     check(advice.best[1].onRoute == true and advice.best[2].onRoute == false, "zones your plan already visits are marked")
     advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxZones = 1}))
     check(#advice.best == 1, "best zones capped at maxZones")
+end
+
+---------------------------------------------------------------------------------------------------
+print("Dungeons for your level")
+---------------------------------------------------------------------------------------------------
+do
+    local RFK, RFD, SM, TRAM, MC = 491, 722, 796, 2257, 2717
+    local world = {
+        dungeons = {
+            [RFK] = {name = "Razorfen Kraul", alternatives = {1717}, entranceAreaId = 17},
+            [RFD] = {name = "Razorfen Downs", alternatives = {}, entranceAreaId = 17},
+            [SM] = {name = "Scarlet Monastery", alternatives = {}, entranceAreaId = 85},
+            [TRAM] = {name = "Deeprun Tram", alternatives = {}, entranceAreaId = 1519},
+            [MC] = {name = "Molten Core", alternatives = {}, entranceAreaId = 46},
+        },
+        quests = {
+            -- Razorfen Kraul, filed under its alternative area id: levels 25-30
+            [1] = {name = "Blueleaf Tubers", level = 26, req = 20, sort = 1717, dungeon = true, completed = true},
+            [2] = {name = "Willix the Importer", level = 30, req = 23, sort = 1717, dungeon = true, inLog = true},
+            [3] = {name = "Going, Going, Guano!", level = 33, req = 25, sort = RFK, dungeon = true},
+            -- Razorfen Downs: 35-40, two you can pick up (one a bit above you), one for the other faction
+            [4] = {name = "Bring the End", level = 37, req = 32, sort = RFD, dungeon = true},
+            [5] = {name = "Extinguishing the Idol", level = 37, req = 32, sort = RFD, dungeon = true},
+            [6] = {name = "A Host of Evil", level = 35, req = 28, sort = RFD, dungeon = true, unfriendly = true},
+            [7] = {name = "Bring the Light", level = 39, req = 30, sort = RFD, dungeon = true},
+            -- Scarlet Monastery: 40-45, too high for now
+            [8] = {name = "In the Name of the Light", level = 45, req = 40, sort = SM, dungeon = true},
+            -- Deeprun Tram: in Questie's list but no dungeon quests
+            [9] = {name = "Deeprun Rat Roundup", level = 12, req = 10, sort = TRAM},
+            -- Molten Core: raid quests are left out
+            [10] = {name = "Attunement to the Core", level = 32, req = 30, sort = MC, dungeon = true, raid = true},
+            -- An ordinary quest
+            [11] = {name = "Field work", level = 32, req = 30, area = 17},
+        },
+    }
+    for _, quest in pairs(world.quests) do quest.area = quest.area or 17; quest.starter = {P(0, 0, 17)} end
+    ns.Source = fakeSource(world)
+    Rec.dungeonIndex = nil
+    check(Rec.DungeonAdvice(32, settings()) == nil, "no dungeon list before the index exists")
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    check(Rec.dungeonIndex[RFK] and #Rec.dungeonIndex[RFK] == 3, "quests under a dungeon's alternative id count for the dungeon")
+    check(Rec.dungeonIndex[TRAM] == nil, "a place with no dungeon quests is not a dungeon")
+    check(Rec.dungeonIndex[MC] == nil, "raid quests are left out")
+
+    local list = Rec.DungeonAdvice(32, settings())
+    local byId = {}
+    for _, d in ipairs(list) do byId[d.areaId] = d end
+    check(#list == 2 and list[1].areaId == RFK and list[2].areaId == RFD, "dungeons in your range, lowest first")
+    check(byId[SM] == nil, "a dungeon still too high is not listed")
+    local rfk = byId[RFK]
+    check(rfk.minLevel == 26 and rfk.maxLevel == 33, "level range comes from the dungeon's quests")
+    check(rfk.done == 1 and #rfk.inLog == 1 and rfk.inLog[1].questId == 2, "done and in-log quests counted")
+    check(#rfk.available == 1 and rfk.available[1].questId == 3 and rfk.available[1].giverArea == 17,
+        "a quest you can pick up is listed with where to get it")
+    local rfd = byId[RFD]
+    check(#rfd.available == 2, "dungeon quests up to 5 levels above you can be picked up, not 7")
+    check(rfd.minLevel == 35 and rfd.maxLevel == 39, "the range still counts quests you cannot take yet")
+    local hostile = false
+    for _, q in ipairs(rfd.available) do if q.questId == 6 then hostile = true end end
+    check(not hostile, "the other faction's quest is not offered")
+    check(not rfk.lastChance, "not last chance while below the top of the range")
+    list = Rec.DungeonAdvice(34, settings())
+    for _, d in ipairs(list) do if d.areaId == RFK then rfk = d end end
+    check(rfk.lastChance, "last chance once you reach its highest quest level")
+    list = Rec.DungeonAdvice(36, settings())
+    local stillRfk = false
+    for _, d in ipairs(list) do if d.areaId == RFK then stillRfk = true end end
+    check(not stillRfk, "a dungeon you have outlevelled drops off")
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
