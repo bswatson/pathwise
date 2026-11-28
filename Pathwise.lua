@@ -217,6 +217,7 @@ local function computePlan(force)
         if plan.nextDungeon then
             plan.nextDungeon.inSeconds = Rec.TimeToLevel(plan.nextDungeon.minLevel, plan.rate, me)
         end
+        plan.dungeonOverview = Rec.DungeonOverview(plan.level, settings, plan.rate, me)
     end
     plan.phases = phases
     return plan
@@ -237,6 +238,7 @@ local function finishRefresh(job, plan)
     if not plan.error then lastPlanPos = plan.player end
     ns.state.plan = plan
     if ns.UI then ns.UI.Render(plan) end
+    if ns.DungeonsUI then ns.DungeonsUI.Render(plan) end
     if refreshAgain then
         refreshAgain = false
         ns.ScheduleRefresh(0)
@@ -546,6 +548,8 @@ SlashCmdList.PATHWISE = function(msg)
                 known, maps, ns.Geo.groundSpeed))
             if known == 0 then print("  talk to any flight master once to record the paths you know.") end
         end
+    elseif cmd == "dg" or cmd == "dungeon" then
+        if ns.DungeonsUI then ns.DungeonsUI.Toggle() end
     elseif cmd == "pace" then
         if arg == "reset" then
             ns.Pace.Reset()
@@ -588,6 +592,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw refresh  - plan again now")
         print("  /pw depth 0-3  - follow-up quests to plan ahead (now " .. s.followUpDepth .. ")")
         print("  /pw detour <yards>  - most extra travel for a suggestion (now " .. s.maxDetour .. ")")
+        print("  /pw dg  - the Dungeons window: every dungeon at or near your level, and its quests")
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")

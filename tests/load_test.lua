@@ -260,6 +260,10 @@ for _, stop in ipairs(plan.stops) do
     end
 end
 check(runStop and pickedUp, "the plan picks up its quest and goes to its entrance")
+local overview = plan.dungeonOverview
+check(overview and overview[1] and overview[1].name == "Wailing Caverns" and overview[1].quests[1].state == "available",
+    "the dungeon overview lists Wailing Caverns with its quest to pick up")
+check(pcall(SlashCmdList.PATHWISE, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
 -- Local place names are learned where you stand, and name stops close by.
 ns.Places.Record({x = 400, y = 600, inst = 0})
 check(ns.Places.NameAt({x = 450, y = 640, inst = 0}) == "Mirage Raceway", "a stop 60 yd away takes the local name you saw")

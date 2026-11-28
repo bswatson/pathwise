@@ -924,5 +924,48 @@ do
     check(Rec.ChooseDungeon({}) == nil, "no dungeon at your level, nothing to run")
 end
 
+---------------------------------------------------------------------------------------------------
+print("Dungeon overview")
+---------------------------------------------------------------------------------------------------
+do
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [1301] = {name = "In my log", level = 37, req = 30, area = ZONE_A, inLog = true},
+            [1302] = {name = "Pick me up", level = 38, req = 33, area = ZONE_A, starter = {P(10, 0)}},
+            [1303] = {name = "Too high yet", level = 42, req = 40, area = ZONE_A},
+            [1304] = {name = "Needs the first", level = 38, req = 33, area = ZONE_A, group = {1302}, notDoable = true},
+            [1305] = {name = "Done already", level = 36, req = 30, area = ZONE_A, completed = true},
+            [1306] = {name = "Next dungeon quest", level = 41, req = 39, area = ZONE_A},
+        },
+    }
+    ns.Source = fakeSource(world)
+    ns.Providers = {Attunes = function()
+        return {
+            {name = "Razorfen Downs", kind = "dungeon", minLevel = 37, maxLevel = 46, quests = {1301, 1302, 1303, 1304, 1305}},
+            {name = "Krol'dok Stronghold", kind = "dungeon", minLevel = 40, maxLevel = 47, quests = {1306}},
+            {name = "Razorfen Kraul", kind = "dungeon", minLevel = 29, maxLevel = 36, quests = {}},
+            {name = "Far off", kind = "dungeon", minLevel = 50, maxLevel = 60, quests = {}},
+        }
+    end}
+    Rec.dungeonIndex = {}
+    local me = {level = 37, xp = 0, xpMax = 62400}
+    local list = Rec.DungeonOverview(37, settings(), {xpPerHour = 31200}, me)
+    check(#list == 2 and list[1].name == "Razorfen Downs" and list[2].name == "Krol'dok Stronghold",
+        "now first, then coming up; outlevelled and far-off dungeons left out")
+    local rfd = list[1]
+    check(rfd.status == "now" and math.abs(rfd.outlevelIn - Rec.XPToReach(47, me) / 31200 * 3600) < 1,
+        "how long until you outlevel it")
+    check(list[2].status == "soon" and list[2].opensIn > 0, "how long until the next one opens")
+    local byId = {}
+    for _, q in ipairs(rfd.quests) do byId[q.questId] = q end
+    check(byId[1301].state == "log" and byId[1302].state == "available" and byId[1305].state == "done",
+        "quests in your log, to pick up, and done")
+    check(byId[1303].state == "locked" and byId[1303].why == "level 40", "a quest you're too low for says the level")
+    check(byId[1304].state == "locked" and byId[1304].why == "after Pick me up", "a chain quest says what comes first")
+    check(rfd.quests[1].state == "log" and rfd.quests[#rfd.quests].state == "done", "sorted: log, pick up, later, done")
+    ns.Providers, Rec.dungeonIndex = nil, nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

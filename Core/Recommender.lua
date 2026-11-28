@@ -1052,6 +1052,89 @@ function Rec.ChooseDungeon(dungeons)
     return best
 end
 
+Rec.DUNGEON_LOOKAHEAD = 8   -- dungeons opening within this many levels are listed as coming up
+
+---Why a dungeon quest can't be picked up yet, or nil if it can. Checks level, then earlier quests.
+local function lockReason(questId, level)
+    local src = S()
+    local _, req = src.QuestLevels(questId)
+    if req > level then return "level " .. req, req end
+    local group, single = src.Prerequisites(questId)
+    for _, pre in ipairs(group) do
+        if src.QuestExists(pre) and src.IsForPlayer(pre) and not src.IsCompleted(pre) then
+            return "after " .. src.QuestName(pre), nil, pre
+        end
+    end
+    if #single > 0 then
+        local done, first = false, nil
+        for _, pre in ipairs(single) do
+            if src.IsCompleted(pre) then done = true end
+            if not first and src.QuestExists(pre) and src.IsForPlayer(pre) then first = pre end
+        end
+        if not done and first then return "after " .. src.QuestName(first), nil, first end
+    end
+    return nil
+end
+
+---Every dungeon you can run now or soon, with each of its quests and what to do about it.
+---@param rate table? {xpPerHour}, for "in about ..." times; player {level, xp, xpMax}
+---@return table[] {name, areaId, entranceAreaId, minLevel, maxLevel, status = "now"|"soon", lastChance,
+---  opensIn?, outlevelIn?, quests = {{questId, name, level, state, giver?, giverArea?, why?, progress?}}}
+---  state: "log", "available", "locked", "done"
+function Rec.DungeonOverview(level, settings, rate, player)
+    local src = S()
+    local pickSettings = setmetatable({includeDungeons = true, allowGroup = true,
+        maxLevelAbove = math.max(settings.maxLevelAbove, 5)}, {__index = settings})
+    local out = {}
+    for _, dg in ipairs(dungeonSources()) do
+        ns.Yield()
+        local top = dg.maxLevel + (dg.slack or 0)
+        if level <= top and dg.minLevel <= level + Rec.DUNGEON_LOOKAHEAD then
+            local entry = {
+                name = dg.name, areaId = dg.areaId, entranceAreaId = dg.entranceAreaId,
+                minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,
+                status = level >= dg.minLevel and "now" or "soon", lastChance = level >= dg.maxLevel, quests = {},
+            }
+            if player and rate then
+                if entry.status == "soon" then entry.opensIn = Rec.TimeToLevel(dg.minLevel, rate, player) end
+                entry.outlevelIn = Rec.TimeToLevel(top + 1, rate, player)
+            end
+            for _, questId in ipairs(dg.ids) do
+                local qLevel = src.QuestLevels(questId)
+                local q = {questId = questId, name = src.QuestName(questId), level = qLevel}
+                if src.IsCompleted(questId) then
+                    q.state = "done"
+                elseif src.InLog(questId) then
+                    q.state = "log"
+                elseif Rec.IsCandidate(questId, level, pickSettings) then
+                    q.state = "available"
+                else
+                    local why, needLevel, needQuest = lockReason(questId, level)
+                    q.state = "locked"
+                    q.why, q.needLevel, q.needQuest = why or "not offered to you yet", needLevel, needQuest
+                end
+                if q.state ~= "done" then
+                    q.giver = src.StarterName(questId)
+                    q.giverArea = src.StarterArea(questId)
+                end
+                entry.quests[#entry.quests + 1] = q
+            end
+            local order = {log = 1, available = 2, locked = 3, done = 4}
+            table.sort(entry.quests, function(a, b)
+                if order[a.state] ~= order[b.state] then return order[a.state] < order[b.state] end
+                return (a.level or 0) < (b.level or 0)
+            end)
+            out[#out + 1] = entry
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.status ~= b.status then return a.status == "now" end
+        if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
+        return a.name < b.name
+    end)
+    return out
+end
+
 ---The next dungeon you are not yet high enough for: {name, minLevel}, lowest first.
 function Rec.NextDungeon(level)
     local best

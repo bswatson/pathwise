@@ -171,6 +171,7 @@ local function showQuest(questId, areaId)
     openMap(areaId)
 end
 UI.ShowQuest = showQuest
+UI.OpenMap = openMap
 
 -- Marks for quests that get priority: attunement steps, new (Forever) content, gear upgrades.
 local function marks(attunement, isNew, gear)
@@ -260,6 +261,7 @@ local function stepText(step)
     elseif t.kind == "pickup" then
         local line = c("pickup", "Pick up") .. " " .. (s and string.format("[%d] ", s.level or 0) or "") .. quest
             .. (t.who and c("note", " from ") .. c("stop", t.who) or "")
+        if s and s.dungeon then line = line .. c("dungeon", "  for " .. s.dungeon) end
         if t.leadsAway then line = line .. c("note", " - continues in " .. ns.Source.ZoneName(t.leadsTo)) end
         return prefix .. line
     else
@@ -273,6 +275,7 @@ local function suggestionLines(tip, s)
     tip[#tip + 1] = c("pickup", "Added to your plan: worth picking up on the way.")
     if s.giver then tip[#tip + 1] = "Given by " .. s.giver .. (s.areaId and (" in " .. ns.Source.ZoneName(s.areaId)) or "") end
     if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ".") end
+    if s.dungeon then tip[#tip + 1] = c("dungeon", "A " .. s.dungeon .. " quest: pick it up now, do it in the run.") end
     if s.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever: ranked higher.") end
     if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %d XP", s.xp) end
     if s.gear then tip[#tip + 1] = c("turnin", "Ranked higher for its gear reward.") end
@@ -565,6 +568,12 @@ function UI.Create()
     refresh:SetPoint("RIGHT", close, "LEFT", -2, 0)
     refresh:SetText("Refresh")
     refresh:SetScript("OnClick", function() ns.Refresh() end)
+
+    local dungeons = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    dungeons:SetSize(74, 18)
+    dungeons:SetPoint("RIGHT", refresh, "LEFT", -2, 0)
+    dungeons:SetText("Dungeons")
+    dungeons:SetScript("OnClick", function() if ns.DungeonsUI then ns.DungeonsUI.Toggle() end end)
 
     scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 10, -30)
