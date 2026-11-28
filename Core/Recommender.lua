@@ -271,6 +271,7 @@ function Rec.Plan(settings, mark, log)
     for _, t in ipairs(tasks) do
         t.attunement = Rec.attunementQuests and Rec.attunementQuests[t.questId]
         t.isNew = src.IsNewContent(t.questId)
+        if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
     mark("quest steps")
     local route = Planner.Plan(player, tasks)
@@ -358,6 +359,7 @@ Rec.cacheGeneration = 0
 
 function Rec.ClearCaches()
     candidateCache, xpCache, chainCache = {}, {}, {}
+    if Rec.ClearGear then Rec.ClearGear() end
     Rec.cacheGeneration = Rec.cacheGeneration + 1 -- what you can do may have changed: plan again
 end
 
@@ -479,6 +481,44 @@ function Rec.IsQuickDetour(questId, est, settings)
     return seconds <= settings.lowLevelMaxSeconds, seconds
 end
 
+---------------------------------------------------------------------------------------------------
+-- Gear rewards
+---------------------------------------------------------------------------------------------------
+
+Rec.GEAR_UPGRADE_WEIGHT = 5   -- a reward 10% better than what you wear (your Pawn build) makes a quest worth 50% more
+Rec.GEAR_PICK_BONUS = 0.5     -- a GearQuest pick for your spec makes it worth 50% more
+
+local rewardCache = {}
+
+---The best gear reward a quest offers you: an upgrade for your Pawn build, or a GearQuest pick.
+---@return table? {itemId, name, percent?, scale?, pick? = {slot}}
+function Rec.RewardValue(questId, level)
+    local cached = rewardCache[questId]
+    if cached ~= nil then return cached or nil end
+    local providers = ns.Providers
+    if not providers then return nil end
+    local best, pending = nil, false
+    for _, itemId in ipairs(S().RewardItems(questId)) do
+        local up = providers.Upgrade and providers.Upgrade(itemId)
+        local pick = providers.GearPick and providers.GearPick(itemId, level)
+        if up == nil and providers.IsLoading and providers.IsLoading(itemId) then pending = true end
+        if up or pick then
+            local value = (up and up.percent or 0) * Rec.GEAR_UPGRADE_WEIGHT + (pick and Rec.GEAR_PICK_BONUS or 0)
+            if not best or value > best.value then
+                best = {itemId = itemId, name = S().ItemName(itemId), percent = up and up.percent, scale = up and up.scale,
+                    pick = pick, value = value}
+            end
+        end
+    end
+    -- Keep the answer unless an item was still loading: then ask again on the next re-plan.
+    if not pending then rewardCache[questId] = best or false end
+    return best
+end
+
+function Rec.ClearGear()
+    rewardCache = {}
+end
+
 ---XP per minute, with the new-content bonus. With no XP data (or at max level) every quest is worth
 ---the same, so the ranking falls back to the cheapest detour.
 local function score(xp, detour, isNew)
@@ -521,6 +561,8 @@ function Rec.Suggest(plan, settings)
             entry.areaId = src.StarterArea(questId)
         end
         entry.score = score(xp, entry.detour, isNew)
+        entry.gear = Rec.RewardValue(questId, plan.level)
+        if entry.gear then entry.score = entry.score * (1 + entry.gear.value) end
         out[#out + 1] = entry
         seen[questId] = true
     end

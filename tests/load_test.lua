@@ -103,7 +103,13 @@ LibQuestieDB = {
     Quest = {Get = getter(quests), GetAllIds = function() return {1, 2, 3, 7848} end},
     Npc = {Get = getter(npcs)},
     Object = {Get = function() end},
-    Item = {Get = function() end},
+    Item = {
+        Get = function(id, key)
+            local items = {[9001] = {name = "Sturdy Shield", questRewards = {2}}}
+            return items[id] and items[id][key]
+        end,
+        GetAllIds = function() return {9001} end,
+    },
 }
 Questie = {API = {isReady = true}, db = {char = {complete = {}}}}
 local log = {
@@ -172,6 +178,14 @@ ShortestPathForever = {API = {
     Estimate = function(fromMap, _, _, toMap) return fromMap == "player" and 42 or 95 end,
     NavigateRoute = function(owner, stops) guided = {owner = owner, stops = stops}; return true end,
 }}
+UnitClass = function() return "Warrior", "WARRIOR" end
+C_Item = {GetItemInfo = function(id) return "Item " .. id, "|Hitem:" .. id .. "|h" end}
+PawnIsInitialized = true
+PawnGetItemData = function(link) return {link = link} end
+PawnIsItemAnUpgrade = function(item)
+    if item.link:find("9001") then return {{ScaleName = "prot", LocalizedScaleName = "Warrior: Protection", PercentUpgrade = 0.2}} end
+end
+GearQuest = {Data = {GetEntriesByItemId = function() return {} end}, Spec = {GetDisplaySpec = function() return "protection" end}}
 Syndicator = {API = {GetInventoryInfoByItemID = function()
     return {characters = {{character = "Brian", bank = 2, mail = 1}}}
 end}}
@@ -224,6 +238,10 @@ local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
+local nearby
+for _, s in ipairs(plan.suggestions) do if s.questId == 2 then nearby = s end end
+check(nearby and nearby.gear and nearby.gear.name == "Sturdy Shield" and nearby.gear.percent == 0.2,
+    "a quest rewarding an upgrade for your Pawn build is marked")
 check(ns.Providers.StoredCount(123) == 3, "Syndicator: items in this character's bank and mailbox")
 local wc
 for _, d in ipairs(plan.dungeons or {}) do if d.name == "Wailing Caverns" then wc = d end end
@@ -289,7 +307,7 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()

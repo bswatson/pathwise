@@ -144,14 +144,28 @@ local function showQuest(questId, areaId)
 end
 UI.ShowQuest = showQuest
 
--- Marks for quests that get priority: attunement steps and new (Forever) content.
-local function marks(attunement, isNew)
+-- Marks for quests that get priority: attunement steps, new (Forever) content, gear upgrades.
+local function marks(attunement, isNew, gear)
     return (attunement and c("dungeon", "* ") or "") .. (isNew and c("flight", "new ") or "")
+        .. (gear and c("turnin", "+gear ") or "")
+end
+
+---Tooltip lines for a gear reward (see Rec.RewardValue).
+local function gearLines(tip, gear)
+    if not gear then return end
+    if gear.percent then
+        tip[#tip + 1] = c("turnin", string.format("Reward %s: %.0f%% upgrade for %s (Pawn)", gear.name, gear.percent * 100,
+            gear.scale or "your build"))
+    end
+    if gear.pick then
+        tip[#tip + 1] = c("turnin", string.format("Reward %s: a GearQuest pick for your %s", gear.name,
+            tostring(gear.pick.slot or "gear"):lower()))
+    end
 end
 
 local function stepText(step)
     local t = step.task
-    local quest = marks(t.attunement, t.isNew) .. t.name
+    local quest = marks(t.attunement, t.isNew, t.gear) .. t.name
     if t.kind == "turnin" then
         local verb = t.ready and c("turnin", "Hand in") or c("turnin", "Then hand in")
         local line = verb .. " " .. quest
@@ -184,6 +198,7 @@ local function stepTooltip(step)
     end
     if t.attunement then tip[#tip + 1] = c("dungeon", "Step toward " .. t.attunement .. ".") end
     if t.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever.") end
+    gearLines(tip, t.gear)
     tip[#tip + 1] = t.projected and "Click to show it on the map." or "Click to open it in your quest log and on the map."
     return tip
 end
@@ -297,10 +312,12 @@ function UI.Render(plan)
             if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ": always listed, wherever it is.") end
             if s.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever: ranked higher.") end
             if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %d XP", s.xp) end
+            gearLines(tip, s.gear)
+            if s.gear then tip[#tip + 1] = c("turnin", "Ranked higher for its gear reward.") end
             if s.startDistance then tip[#tip + 1] = "Extra travel if you add it: about " .. travelTime(s.detour) end
             if s.objAnchor and s.objAnchor.stop then tip[#tip + 1] = "Its objectives are near stop " .. s.objAnchor.stop .. "." end
             tip[#tip + 1] = "Click to show it on the map."
-            addLine(marks(s.attunement, s.isNew) .. string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where), 1, tip,
+            addLine(marks(s.attunement, s.isNew, s.gear) .. string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where), 1, tip,
                 function() showQuest(s.questId, s.areaId) end)
         end
 

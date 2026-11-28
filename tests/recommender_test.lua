@@ -64,6 +64,8 @@ local function fakeSource(world)
     S.QuestXP = function(id) return q[id] and q[id].xp or 0 end
     S.ObjectiveUnits = function(id) return q[id].units or #(q[id].objectives or {}) end
     S.NeedsFromDB = function(id) return q[id] and q[id].needs or {} end
+    S.RewardItems = function(id) return q[id] and q[id].rewards or {} end
+    S.ItemName = function(itemId) return "Item " .. itemId end
     S.IsNewContent = function(id) return type(id) == "number" and id >= 10000 end
     S.IsReducedXP = function(qLevel, level) return qLevel > 0 and 2 * (qLevel - level) + 20 < 10 end
     S.Prerequisites = function(id) return q[id].group or {}, q[id].single or {} end
@@ -715,6 +717,56 @@ do
     check(v.status == "bank" and v.reason:find("3 Kraul Guano"), "items in your bank or mailbox (Syndicator) count")
     ns.Providers = nil
     Rec.dungeonIndex = nil
+end
+
+---------------------------------------------------------------------------------------------------
+print("Gear rewards (Pawn, GearQuest)")
+---------------------------------------------------------------------------------------------------
+do
+    local function camp(x, y) return {P(x, y), P(x + 5, y), P(x, y + 5)} end
+    local function quest(name, rewards)
+        return {name = name, level = 36, req = 34, area = ZONE_A, xp = 2000, rewards = rewards,
+            starter = {P(10, 0)}, finisher = {P(10, 0)}, objectives = {{text = "x", points = camp(200, 0)}}}
+    end
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [1001] = quest("Plain reward", {5001}),
+            [1002] = quest("Shield upgrade", {5002, 5003}),
+            [1003] = quest("GearQuest pick", {5004}),
+            [1004] = quest("Still loading", {5005}),
+        },
+    }
+    ns.Source = fakeSource(world)
+    local loading = {[5005] = true}
+    ns.Providers = {
+        Upgrade = function(itemId)
+            if itemId == 5003 then return {percent = 0.12, scale = "Warrior: Protection"} end
+        end,
+        GearPick = function(itemId) if itemId == 5004 then return {slot = "Chest", rank = 1} end end,
+        IsLoading = function(itemId) return loading[itemId] == true end,
+        StoredCount = function() return 0 end,
+    }
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local out = Rec.Suggest({player = world.player, level = 36, stops = {}}, settings({maxSuggestions = 10}))
+    local rank, byQuest = {}, {}
+    for i, s in ipairs(out) do rank[s.questId] = i; byQuest[s.questId] = s end
+    check(rank[1002] == 1, "the quest whose reward is a 12% upgrade for your Pawn build ranks first")
+    check(byQuest[1002].gear.itemId == 5003 and byQuest[1002].gear.scale == "Warrior: Protection",
+        "the best of its reward choices is the one shown")
+    check(rank[1003] < rank[1001], "a GearQuest pick for your spec ranks above a plain reward")
+    check(byQuest[1001].gear == nil and byQuest[1004].gear == nil, "no gear note without an upgrade")
+    -- The loading item is asked about again on the next re-plan, and counts once it arrives.
+    loading[5005] = nil
+    local oldUpgrade = ns.Providers.Upgrade
+    ns.Providers.Upgrade = function(itemId)
+        if itemId == 5005 then return {percent = 0.30, scale = "Warrior: Protection"} end
+        return oldUpgrade(itemId)
+    end
+    out = Rec.Suggest({player = world.player, level = 36, stops = {}}, settings({maxSuggestions = 10}))
+    check(out[1].questId == 1004, "an item that was still loading is judged once it has loaded")
+    ns.Providers = nil
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

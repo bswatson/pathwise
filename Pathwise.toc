@@ -4,7 +4,7 @@
 ## Author: Brian
 ## Version: 0.1.0
 ## Category: Quests
-## Dependencies: Questie, Attune, ShortestPathForever, Auctionator, Syndicator
+## Dependencies: Questie, Attune, ShortestPathForever, Auctionator, Syndicator, Pawn, GearQuestForever
 ## OptionalDeps: QuestieDB, TomTom
 ## SavedVariablesPerCharacter: PathwiseDB
 

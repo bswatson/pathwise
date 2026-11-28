@@ -108,6 +108,8 @@ local function now() return GetTime and GetTime() or 0 end
 -- quest log moved on), a requested re-plan is skipped: the result would be the same.
 local lastInputs
 
+local gearGeneration = 0 -- bumped when quest reward values may have changed (see gearChanged)
+
 local function inputSignature(log)
     local s = ns.settings
     local settingsSig = {}
@@ -119,7 +121,7 @@ local function inputSignature(log)
     return table.concat({
         Rec.LogSignature(log), UnitLevel("player"), table.concat(settingsSig, ","),
         ns.Flights.Count(), string.format("%.1f", ns.Geo.groundSpeed),
-        tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary), Rec.cacheGeneration,
+        tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary), Rec.cacheGeneration, gearGeneration,
     }, "|")
 end
 
@@ -227,6 +229,13 @@ local function questStateChanged()
     Rec.ClearCaches()
 end
 
+-- Which quest rewards are upgrades changes with your gear, your Pawn build, or as item data loads.
+local function gearChanged()
+    gearGeneration = gearGeneration + 1
+    Rec.ClearGear()
+    ns.ScheduleRefresh(1)
+end
+
 
 -- Flights are weighed against how fast you move on the ground, so learn that as you play: the
 -- fastest speed seen this session, outside flights and water (7 running, more once mounted).
@@ -269,6 +278,7 @@ local function start()
     if ns.UI then ns.UI.Create() end
     ns.Refresh()
     ns.RunJob("zone-index", Rec.BuildZoneIndexAsync, rebuildZoneSummary)
+    ns.RunJob("reward-index", Source.BuildRewardIndexAsync, function() gearChanged() end)
 end
 
 local function waitForQuestie(attempt)
@@ -296,7 +306,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
-            "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED"}) do
+            "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" then
@@ -308,6 +318,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
                 ns.ScheduleRefresh(0)
             end)
         end
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        if ns.state.ready then
+            ns.Providers.ClearGear()
+            gearChanged()
+        end
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        -- A quest reward Pawn was waiting on has loaded: judge it on the next re-plan.
+        if ns.state.ready and ns.Providers.ItemLoaded(arg1) then gearChanged() end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         -- Auctionator may have new prices: items you could not get before might be buyable now.
         if ns.state.ready then

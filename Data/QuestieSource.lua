@@ -452,6 +452,37 @@ function Source.NeedsFromDB(questId)
 end
 Source.NeedsFromDB = memo({}, Source.NeedsFromDB)
 
+-- Quest -> reward items. The database stores it the other way round (item -> quests that reward it),
+-- so it is turned around once, in the background.
+local rewardIndex
+
+---Coroutine body (calls ns.Yield): indexes every quest reward item by quest.
+function Source.BuildRewardIndexAsync()
+    local index = {}
+    local ids = DB.Item.GetAllIds and DB.Item.GetAllIds() or {}
+    for _, itemId in ipairs(ids) do
+        local quests = DB.Item.Get(itemId, "questRewards")
+        if quests then
+            for _, questId in ipairs(quests) do
+                local list = index[questId]
+                if not list then list = {}; index[questId] = list end
+                list[#list + 1] = itemId
+            end
+        end
+        ns.Yield()
+    end
+    rewardIndex = index
+end
+
+---Items a quest can reward (any of its choices), or an empty list. Empty until the index is built.
+function Source.RewardItems(questId)
+    return rewardIndex and rewardIndex[questId] or {}
+end
+
+function Source.ItemName(itemId)
+    return DB.Item.Get(itemId, "name") or ("item " .. itemId)
+end
+
 Source.StarterPoints = memo(starterCache, Source.StarterPoints)
 Source.FinisherPoints = memo(finisherCache, Source.FinisherPoints)
 Source.ObjectivesFromDB = memo(objectiveCache, Source.ObjectivesFromDB)

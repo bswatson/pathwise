@@ -4,6 +4,8 @@
 --   Shortest Path Forever (its API)   real travel times (paths, flight paths, boats, zeppelins, portals)
 --                                     and turn-by-turn guidance when you click a stop
 --   Syndicator (its API)              quest items already sitting in your bank or mailbox
+--   Pawn (its public functions)       whether a quest reward is an upgrade for the build you chose in Pawn
+--   GearQuest Forever (its data)      whether a quest reward is one of its leveling gear picks for your spec
 --   Auctionator                       Auction House prices (read in Data/Market.lua)
 -- Each one is read only here, and only through its public data or API, so a change in one of them
 -- means fixing this file. Each degrades gracefully: when an addon is missing or has changed, Pathwise
@@ -139,6 +141,76 @@ function Providers.StoredCount(itemId)
     return 0
 end
 
+---------------------------------------------------------------------------------------------------
+-- Gear: Pawn and GearQuest Forever
+---------------------------------------------------------------------------------------------------
+
+local upgradeCache = {}
+local loading = {}   -- items asked of the game, not answered yet
+
+---Forget gear answers (your equipped gear or Pawn build changed).
+function Providers.ClearGear()
+    upgradeCache = {}
+end
+
+function Providers.IsLoading(itemId)
+    return loading[itemId] == true
+end
+
+---Call on GET_ITEM_INFO_RECEIVED. True when it was an item Pawn was waiting for.
+function Providers.ItemLoaded(itemId)
+    if loading[itemId] then
+        loading[itemId] = nil
+        return true
+    end
+    return false
+end
+
+---How much better the item is than what you wear, for your Pawn build: {percent, scale} or nil.
+---nil also while the game is still loading the item; it is asked for, so a later re-plan has it.
+function Providers.Upgrade(itemId)
+    local cached = upgradeCache[itemId]
+    if cached ~= nil then return cached or nil end
+    if not PawnGetItemData or not PawnIsItemAnUpgrade or not PawnIsInitialized then return nil end
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local _, link = getInfo(itemId)
+    if not link then
+        loading[itemId] = true
+        if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemId) end
+        return nil
+    end
+    local result = false
+    local ok, item = pcall(PawnGetItemData, link)
+    if ok and item then
+        local okU, upgrades = pcall(PawnIsItemAnUpgrade, item, true)
+        if okU and type(upgrades) == "table" and upgrades[1] and upgrades[1].PercentUpgrade then
+            result = {percent = upgrades[1].PercentUpgrade, scale = upgrades[1].LocalizedScaleName or upgrades[1].ScaleName}
+        end
+    end
+    upgradeCache[itemId] = result
+    return result or nil
+end
+
+---Is the item one of GearQuest Forever's leveling picks for your class and spec around your level?
+---@return table? {slot, rank}
+function Providers.GearPick(itemId, level)
+    local GQ = GearQuest
+    if type(GQ) ~= "table" or type(GQ.Data) ~= "table" or type(GQ.Data.GetEntriesByItemId) ~= "function" then return nil end
+    local ok, pick = pcall(function()
+        local _, classFile = UnitClass("player")
+        local spec = GQ.Spec and GQ.Spec.GetDisplaySpec and GQ.Spec:GetDisplaySpec(classFile)
+        local faction = UnitFactionGroup("player")
+        for _, e in ipairs(GQ.Data:GetEntriesByItemId(itemId)) do
+            if (not e.classes or e.classes[classFile]) and (not e.specs or not spec or e.specs[spec])
+                and (not e.factions or e.factions[faction])
+                and (e.minLevel or 0) <= level + 3 and (e.maxLevel or 60) >= level then
+                return {slot = e.slot, rank = e.curatedRank}
+            end
+        end
+    end)
+    return ok and pick or nil
+end
+
 ---Which of the providers are loaded, for /pw sources.
 function Providers.Status()
     return {
@@ -146,5 +218,7 @@ function Providers.Status()
         {"Shortest Path Forever", Providers.HasTravel(), "travel times and guidance"},
         {"Syndicator", (Syndicator and Syndicator.API) ~= nil, "quest items in your bank and mailbox"},
         {"Auctionator", (Auctionator and Auctionator.API) ~= nil, "Auction House prices"},
+        {"Pawn", PawnIsItemAnUpgrade ~= nil, "quest rewards that upgrade your build"},
+        {"GearQuest Forever", type(GearQuest) == "table", "quest rewards that are leveling gear picks"},
     }
 end
