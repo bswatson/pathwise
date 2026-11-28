@@ -248,6 +248,7 @@ check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in 
 check(plan.zones ~= nil, "zone advice computed")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
 check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
+check(plan.nextLevelIn and plan.nextLevelIn > 0, "time to the next level is worked out")
 -- Local place names are learned where you stand, and name stops close by.
 ns.Places.Record({x = 400, y = 600, inst = 0})
 check(ns.Places.NameAt({x = 450, y = 640, inst = 0}) == "Mirage Raceway", "a stop 60 yd away takes the local name you saw")

@@ -730,6 +730,34 @@ function Rec.EstimateXP(plan, player)
     return est
 end
 
+-- XP needed to go from each level to the next in the original game. Forever's own number for your
+-- current level comes from the game (UnitXPMax); later levels are scaled from this table by the
+-- same ratio.
+Rec.XP_TO_LEVEL = {
+    400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600, 8700, 9800, 11000, 12300, 13600, 15000, 16400,
+    17800, 19300, 20800, 22400, 24000, 25500, 27200, 28900, 30500, 32200, 33900, 36300, 38800, 41600, 44600,
+    48000, 51400, 55000, 58700, 62400, 66200, 70200, 74300, 78500, 82800, 87100, 91600, 96300, 101000, 105800,
+    110700, 115700, 120900, 126100, 131500, 137000, 142500, 148200, 154000, 159900, 165800, 172000,
+}
+
+---XP still needed to reach `target` level, from where you are now.
+function Rec.XPToReach(target, player)
+    if target <= player.level then return 0 end
+    local need = math.max(0, (player.xpMax or 0) - (player.xp or 0))
+    local base = Rec.XP_TO_LEVEL[player.level]
+    local scale = (base and player.xpMax and player.xpMax > 0) and player.xpMax / base or 1
+    for l = player.level + 1, target - 1 do
+        need = need + (Rec.XP_TO_LEVEL[l] or 0) * scale
+    end
+    return need
+end
+
+---Time (seconds) to reach `target` level at the plan's XP rate, or nil with no rate.
+function Rec.TimeToLevel(target, est, player)
+    if not est or not est.xpPerHour or est.xpPerHour <= 0 then return nil end
+    return Rec.XPToReach(target, player) / est.xpPerHour * 3600
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Dungeon keys and raid attunements
 ---------------------------------------------------------------------------------------------------
@@ -980,6 +1008,18 @@ local function dungeonSources()
         end
     end
     return out
+end
+
+---The next dungeon you are not yet high enough for: {name, minLevel}, lowest first.
+function Rec.NextDungeon(level)
+    local best
+    for _, dg in ipairs(dungeonSources()) do
+        -- dg.minLevel is the level it joins your dungeon list (see Rec.DungeonAdvice).
+        if dg.minLevel > level and (not best or dg.minLevel < best.minLevel) then
+            best = {name = dg.name, minLevel = dg.minLevel}
+        end
+    end
+    return best
 end
 
 function Rec.DungeonAdvice(level, settings)

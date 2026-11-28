@@ -190,18 +190,22 @@ local function gearLines(tip, gear)
     end
 end
 
----"About 12,400 XP (15,200 XP/h), level 37 in about 1 h 10 min", with the breakdown in its tooltip.
-local function xpLine(xp)
+---The headline: "Level 37 in about 1 h 10 min" and "Razorfen Downs (level 37) in about 1 h 10 min", at the
+---XP rate of the current plan. The breakdown is in the tooltip.
+local function xpLine(plan)
+    local xp = plan.xp
     if not xp or xp.totalXP <= 0 then return end
-    local nextLevel = (UnitLevel("player") or 0) + 1
-    local line = string.format("About %s XP (%s XP/h)", thousands(xp.totalXP), thousands(xp.xpPerHour))
-    if xp.reachesLevel then
-        line = line .. string.format(", enough for level %d", nextLevel)
-    elseif xp.secondsToLevel then
-        line = line .. string.format(", level %d in about %s", nextLevel, duration(xp.secondsToLevel))
+    local nextLevel = (plan.level or 0) + 1
+    local line = plan.nextLevelIn and string.format("Level %d in about %s", nextLevel, duration(plan.nextLevelIn))
+        or string.format("Level %d: no XP rate yet", nextLevel)
+    local d = plan.nextDungeon
+    local dungeonText
+    if d and d.inSeconds then
+        dungeonText = string.format("%s (level %d) in about %s", d.name, d.minLevel, duration(d.inSeconds))
     end
     local tip = {
-        "What this plan is worth",
+        "At this plan's pace: " .. thousands(xp.xpPerHour) .. " XP an hour",
+        string.format("This plan: about %s XP in about %s", thousands(xp.totalXP), duration(xp.seconds)),
         string.format("Quest hand-ins: %s XP", thousands(xp.questXP)),
         string.format("Mobs for objectives: %s XP (about %d kills)", thousands(xp.mobXP), xp.kills),
     }
@@ -221,7 +225,9 @@ local function xpLine(xp)
     end
     tip[#tip + 1] = string.format("%s XP to level %d", thousands(xp.toLevel), nextLevel)
     tip[#tip + 1] = c("note", "An estimate: drop rates and pull times vary, and extra mobs on the way add more.")
+    tip[#tip + 1] = c("note", "Later levels use the original game's XP per level, scaled to yours.")
     addLine(c("turnin", line), 1, tip)
+    if dungeonText then addLine(c("dungeon", "Next dungeon: ") .. c("turnin", dungeonText), 1, tip) end
 end
 
 local function stepText(step)
@@ -305,9 +311,8 @@ function UI.Render(plan)
             addLine(c("header", "Your plan"))
             addLine(c("note", "Nothing left to do nearby in your quest log."), 1)
         else
-            local total = plan.xp and duration(plan.xp.seconds) or travelTime(plan.travel)
-            addLine(c("header", "Your plan") .. c("note", string.format("  (%d stops, about %s)", #stops, total)))
-            xpLine(plan.xp)
+            addLine(c("header", "Your plan") .. c("note", string.format("  (%d stops)", #stops)))
+            xpLine(plan)
         end
         for i = 1, math.min(#stops, ns.settings.maxStops) do
             local stop = stops[i]

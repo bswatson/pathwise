@@ -879,5 +879,34 @@ do
     check(math.abs(paced.seconds - (120 + 60 + 18 * 40 + 2 * 15)) < 0.01, "your measured kill time replaces the default")
 end
 
+---------------------------------------------------------------------------------------------------
+print("Time to the next level and the next dungeon")
+---------------------------------------------------------------------------------------------------
+do
+    local me = {level = 36, xp = 30000, xpMax = 58700}
+    check(Rec.XPToReach(37, me) == 28700, "to the next level: what's left of this one")
+    check(Rec.XPToReach(38, me) == 28700 + 62400, "two levels: plus the whole next level")
+    local forever = {level = 36, xp = 0, xpMax = 58700 * 1.1}
+    check(math.abs(Rec.XPToReach(38, forever) - (58700 * 1.1 + 62400 * 1.1)) < 0.01,
+        "if Forever's levels are 10% longer, later levels are scaled the same")
+    check(Rec.XPToReach(36, me) == 0, "a level you already have needs nothing")
+    local est = {xpPerHour = 28700}
+    check(math.abs(Rec.TimeToLevel(37, est, me) - 3600) < 0.01, "at 28,700 XP an hour the next level is an hour away")
+    check(Rec.TimeToLevel(37, {xpPerHour = 0}, me) == nil, "no rate, no time")
+
+    ns.Source = fakeSource({quests = {}})
+    ns.Providers = {Attunes = function()
+        return {
+            {name = "Razorfen Kraul", kind = "dungeon", minLevel = 29, maxLevel = 38, quests = {}},
+            {name = "Razorfen Downs", kind = "dungeon", minLevel = 37, maxLevel = 46, quests = {}},
+            {name = "Uldaman", kind = "dungeon", minLevel = 41, maxLevel = 51, quests = {}},
+        }
+    end}
+    local nextD = Rec.NextDungeon(36)
+    check(nextD and nextD.name == "Razorfen Downs" and nextD.minLevel == 37, "the next dungeon you can't run yet")
+    check(Rec.NextDungeon(40).name == "Uldaman", "after that, the next one up")
+    ns.Providers = nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

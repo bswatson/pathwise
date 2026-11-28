@@ -191,11 +191,18 @@ local function computePlan(force)
             mark("travel times")
         end
         -- What the plan is worth, and how soon it gets you to the next level.
-        plan.xp = Rec.EstimateXP(plan, {
+        local me = {
             level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player"),
             rested = GetXPExhaustion and GetXPExhaustion() or 0,
             pace = ns.Pace.Calibration(),
-        })
+        }
+        plan.xp = Rec.EstimateXP(plan, me)
+        -- The headline: how long to the next level, and to the next dungeon you can't run yet.
+        plan.nextLevelIn = Rec.TimeToLevel(plan.level + 1, plan.xp, me)
+        plan.nextDungeon = Rec.NextDungeon(plan.level)
+        if plan.nextDungeon then
+            plan.nextDungeon.inSeconds = Rec.TimeToLevel(plan.nextDungeon.minLevel, plan.xp, me)
+        end
     end
     plan.phases = phases
     return plan
