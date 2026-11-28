@@ -667,5 +667,55 @@ do
     ns.Market = nil
 end
 
+---------------------------------------------------------------------------------------------------
+print("Data from other addons (Attune, Syndicator)")
+---------------------------------------------------------------------------------------------------
+do
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [701] = {name = "Warlord's Command", level = 55, req = 50, area = ZONE_A, completed = true},
+            [702] = {name = "Eitrigg's Wisdom", level = 55, req = 50, area = ZONE_A},
+            [703] = {name = "For the Horde!", level = 60, req = 55, area = ZONE_A},
+            [704] = {name = "Alliance only", level = 55, req = 50, area = ZONE_A, otherFaction = true},
+            [801] = {name = "Willix the Importer", level = 30, req = 25, area = ZONE_A, inLog = true},
+            [802] = {name = "Going, Going, Guano!", level = 33, req = 25, area = ZONE_A},
+            [901] = {name = "Hall of Thanes errand", level = 18, req = 13, area = ZONE_A},
+        },
+    }
+    ns.Source = fakeSource(world)
+    local stored = {}
+    ns.Providers = {
+        Attunes = function()
+            return {
+                {name = "Onyxia's Lair", kind = "raid", quests = {701, 704, 702, 703}},
+                {name = "Razorfen Kraul", kind = "dungeon", minLevel = 29, maxLevel = 38, quests = {801, 802}},
+                {name = "The Hall of Thanes", kind = "dungeon", minLevel = 13, maxLevel = 20, quests = {901}},
+            }
+        end,
+        StoredCount = function(itemId) return stored[itemId] or 0 end,
+    }
+    local list = Rec.Attunements(55)
+    check(#list == 1 and list[1].name == "Onyxia's Lair", "attunement chains come from Attune")
+    check(list[1].total == 3 and list[1].done == 1, "the other faction's step is dropped from Attune's chain")
+    check(list[1].next[1].questId == 702 and list[1].next[1].state == "available", "next step from Attune's order")
+    check(#Rec.Attunements(45) == 0, "a chain you are too low for is hidden, with Attune too")
+
+    Rec.dungeonIndex = {}
+    local dungeons = Rec.DungeonAdvice(34, settings())
+    check(#dungeons == 1 and dungeons[1].name == "Razorfen Kraul", "dungeon list and level ranges come from Attune")
+    check(#dungeons[1].inLog == 1 and #dungeons[1].available == 1, "with Attune's quest list for it")
+    dungeons = Rec.DungeonAdvice(15, settings())
+    check(#dungeons == 1 and dungeons[1].name == "The Hall of Thanes", "a dungeon new in Forever is listed at its level")
+
+    local item = {kind = "item", itemId = 5801, name = "Kraul Guano", drops = {}, objects = 0, vendors = {}, containers = 0}
+    check(Rec.JudgeObjective(item, 34, settings()).status == "unknown", "without it stored, nothing to go on")
+    stored[5801] = 3
+    local v = Rec.JudgeObjective(item, 34, settings())
+    check(v.status == "bank" and v.reason:find("3 Kraul Guano"), "items in your bank or mailbox (Syndicator) count")
+    ns.Providers = nil
+    Rec.dungeonIndex = nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

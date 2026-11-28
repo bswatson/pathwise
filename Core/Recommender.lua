@@ -31,7 +31,7 @@ end
 Rec.MOB_LEVELS_ABOVE = 2      -- normal mobs up to this many levels above you are fine solo
 Rec.ELITE_LEVELS_BELOW = 3    -- an elite is soloable once it is at least this many levels below you
 
-local SEVERITY = {ok = 0, craft = 1, auction = 1, hard = 2, group = 3, unknown = 4}
+local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, group = 3, unknown = 4}
 
 local function M() return ns.Market end
 
@@ -66,11 +66,16 @@ function Rec.JudgeObjective(need, level, settings)
         if v.status == "group" and settings.allowGroup then return {status = "ok"} end
         return v
     elseif need.kind == "item" then
+        local name = need.name or ("item " .. tostring(need.itemId))
+        -- Already have some put away? Fetch those before farming more.
+        local stored = ns.Providers and ns.Providers.StoredCount and ns.Providers.StoredCount(need.itemId) or 0
+        if stored > 0 then
+            return {status = "bank", reason = string.format("take %d %s from your bank or mailbox", stored, name)}
+        end
         local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
         if fromMobs and fromMobs.status == "ok" then return fromMobs end
         if need.objects > 0 or #need.vendors > 0 or need.containers > 0 then return {status = "ok"} end
-        local name = need.name or ("item " .. tostring(need.itemId))
         local market = M()
         local profession = market and market.CraftedBy(need.itemId)
         if profession then return {status = "craft", reason = "craft " .. name .. " (" .. profession .. ")"} end
@@ -97,7 +102,7 @@ function Rec.JudgeQuest(questLevel, needs, level, settings)
     end
     for _, need in ipairs(needs) do
         local v = Rec.JudgeObjective(need, level, settings)
-        if v.status == "craft" or v.status == "auction" then
+        if v.status == "craft" or v.status == "auction" or v.status == "bank" then
             verdict.offRoute[#verdict.offRoute + 1] = v.reason
             if verdict.status == "ok" then verdict.status = v.status end
         elseif v.status ~= "ok" then
@@ -599,14 +604,30 @@ local function chainOf(goal)
 end
 Rec.ChainOf = chainOf
 
----Where you stand on every dungeon key and raid attunement in ns.Attunements.
----@return table[] {name, kind, unlocks, done, total, complete, next = {{questId, name, level, req, state, giver, giverArea}}}
----state: "log" (in your quest log) or "available" (pick it up now). Steps you cannot take yet are not
----listed, and a chain with nothing you can do right now is left out until you can.
-function Rec.Attunements(level)
+---The attunement chains to follow: from the Attune addon when it is loaded (its keys and raids,
+---already for your faction, quests in order), else from Pathwise's own list (ns.Attunements), whose
+---chains are found by walking each goal quest's prerequisites.
+---@return table[] {name, kind, unlocks, chain = {questId...}, complete}
+local function attunementChains()
     local src = S()
-    local out = {}
-    Rec.attunementQuests = {}
+    local list = {}
+    local provided = ns.Providers and ns.Providers.Attunes and ns.Providers.Attunes()
+    if provided then
+        for _, a in ipairs(provided) do
+            if a.kind ~= "dungeon" then
+                local chain = {}
+                for _, id in ipairs(a.quests) do
+                    if src.QuestExists(id) and src.IsForPlayer(id) then chain[#chain + 1] = id end
+                end
+                if #chain > 0 then
+                    local complete = src.IsCompleted(chain[#chain])
+                    list[#list + 1] = {name = a.name, kind = a.kind == "key" and "dungeon" or a.kind,
+                        unlocks = a.kind == "key" and "key" or "attunement", chain = chain, complete = complete}
+                end
+            end
+        end
+        return list
+    end
     for _, a in ipairs(ns.Attunements or {}) do
         local goals, complete = {}, false
         for _, id in ipairs(a.goals) do
@@ -616,10 +637,28 @@ function Rec.Attunements(level)
             end
         end
         if #goals > 0 then
+            list[#list + 1] = {name = a.name, kind = a.kind, unlocks = a.unlocks, complete = complete,
+                chain = not complete and chainOf(goals[1]) or {}}
+        end
+    end
+    return list
+end
+
+---Where you stand on every dungeon key and raid attunement.
+---@return table[] {name, kind, unlocks, done, total, complete, next = {{questId, name, level, req, state, giver, giverArea}}}
+---state: "log" (in your quest log) or "available" (pick it up now). Steps you cannot take yet are not
+---listed, and a chain with nothing you can do right now is left out until you can.
+function Rec.Attunements(level)
+    local src = S()
+    local out = {}
+    Rec.attunementQuests = {}
+    for _, a in ipairs(attunementChains()) do
+        do
+            local complete = a.complete
             local entry = {name = a.name, kind = a.kind, unlocks = a.unlocks, complete = complete, next = {}, done = 0, total = 0}
             if not complete then
                 ns.Yield()
-                local chain = chainOf(goals[1])
+                local chain = a.chain
                 entry.total = #chain
                 for _, questId in ipairs(chain) do
                     if src.IsCompleted(questId) then
@@ -738,6 +777,48 @@ Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest q
 ---Dungeons whose quests fit your level, with what you have, can pick up, and have done there.
 ---A dungeon's level range is the range of its quests' levels.
 ---@return table[] {areaId, name, entranceAreaId, minLevel, maxLevel, inLog, available, done, total, lastChance}
+---The dungeons to consider, each with its level range and quests: Attune's list when it is loaded
+---(hand-kept ranges and quest lists, and the dungeons new in Forever), else Pathwise's own index,
+---with a range taken from its quests' levels.
+local function dungeonSources()
+    local src = S()
+    local out = {}
+    local provided = ns.Providers and ns.Providers.Attunes and ns.Providers.Attunes()
+    if provided then
+        local areaByName = {}
+        for areaId, d in pairs(Rec.dungeons or {}) do areaByName[d.name] = areaId end
+        for _, a in ipairs(provided) do
+            if a.kind == "dungeon" and a.minLevel and a.maxLevel then
+                local ids = {}
+                for _, id in ipairs(a.quests) do
+                    if src.QuestExists(id) and src.IsForPlayer(id) then ids[#ids + 1] = id end
+                end
+                local areaId = areaByName[a.name]
+                local d = areaId and Rec.dungeons[areaId] or {}
+                out[#out + 1] = {name = a.name, areaId = areaId, entranceAreaId = d.entranceAreaId,
+                    minLevel = a.minLevel, maxLevel = a.maxLevel, ids = ids}
+            end
+        end
+        return out
+    end
+    for areaId, ids in pairs(Rec.dungeonIndex or {}) do
+        local minL, maxL
+        for _, questId in ipairs(ids) do
+            local qLevel = src.QuestLevels(questId)
+            if qLevel > 0 then
+                minL = math.min(minL or qLevel, qLevel)
+                maxL = math.max(maxL or qLevel, qLevel)
+            end
+        end
+        if minL then
+            local d = Rec.dungeons and Rec.dungeons[areaId] or {}
+            out[#out + 1] = {name = d.name or src.ZoneName(areaId), areaId = areaId, entranceAreaId = d.entranceAreaId,
+                minLevel = minL - Rec.DUNGEON_LEVELS_BELOW, maxLevel = maxL, ids = ids, slack = Rec.DUNGEON_LEVELS_ABOVE}
+        end
+    end
+    return out
+end
+
 function Rec.DungeonAdvice(level, settings)
     if not Rec.dungeonIndex then return nil end
     local src = S()
@@ -747,22 +828,15 @@ function Rec.DungeonAdvice(level, settings)
         maxLevelAbove = math.max(settings.maxLevelAbove, 5)},
         {__index = settings})
     local out = {}
-    for areaId, ids in pairs(Rec.dungeonIndex) do
+    for _, dg in ipairs(dungeonSources()) do
         ns.Yield()
-        local minL, maxL
-        for _, questId in ipairs(ids) do
-            local qLevel = src.QuestLevels(questId)
-            if qLevel > 0 then
-                minL = math.min(minL or qLevel, qLevel)
-                maxL = math.max(maxL or qLevel, qLevel)
-            end
-        end
-        if minL and level >= minL - Rec.DUNGEON_LEVELS_BELOW and level <= maxL + Rec.DUNGEON_LEVELS_ABOVE then
-            local d = Rec.dungeons and Rec.dungeons[areaId] or {}
+        local ids = dg.ids
+        if level >= dg.minLevel and level <= dg.maxLevel + (dg.slack or 0) then
             local entry = {
-                areaId = areaId, name = d.name or src.ZoneName(areaId), entranceAreaId = d.entranceAreaId,
-                minLevel = minL, maxLevel = maxL, inLog = {}, available = {}, done = 0, total = 0,
-                lastChance = level >= maxL,
+                areaId = dg.areaId, name = dg.name, entranceAreaId = dg.entranceAreaId,
+                minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,
+                inLog = {}, available = {}, done = 0, total = 0,
+                lastChance = level >= dg.maxLevel,
             }
             for _, questId in ipairs(ids) do
                 local quest = {questId = questId, name = src.QuestName(questId), level = (src.QuestLevels(questId))}
@@ -788,7 +862,7 @@ function Rec.DungeonAdvice(level, settings)
     end
     table.sort(out, function(a, b)
         if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
-        return a.areaId < b.areaId
+        return a.name < b.name
     end)
     return out
 end

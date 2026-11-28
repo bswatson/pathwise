@@ -1,11 +1,11 @@
 ## Interface: 16001
 ## Title: Pathwise
-## Notes: Plans the order of the quests you already have so you walk less, and points out quests and zones that fit. No arrows, no automation.
+## Notes: Plans the quests you can actually do in the order that saves the most travel, suggests quests, dungeons and attunements that fit. Guides you only when you click a stop.
 ## Author: Brian
 ## Version: 0.1.0
 ## Category: Quests
-## Dependencies: Questie
-## OptionalDeps: QuestieDB
+## Dependencies: Questie, Attune, ShortestPathForever, Auctionator, Syndicator
+## OptionalDeps: QuestieDB, TomTom
 ## SavedVariablesPerCharacter: PathwiseDB
 
 Core\Geo.lua
@@ -14,6 +14,7 @@ Data\QuestieSource.lua
 Data\Flights.lua
 Data\Attunements.lua
 Data\Market.lua
+Data\Providers.lua
 Core\Recommender.lua
 UI\Panel.lua
 Pathwise.lua

@@ -147,6 +147,36 @@ local modules = {
 QuestieLoader = {ImportModule = function(_, name) return assert(modules[name], "no stub for " .. name) end}
 
 ---------------------------------------------------------------------------------------------------
+-- The data addons Pathwise depends on: Attune, Shortest Path Forever, Syndicator.
+---------------------------------------------------------------------------------------------------
+
+UnitFactionGroup = function() return "Horde" end
+UnitName = function() return "Brian" end
+AttuneLang = {RAIDS = "RAIDS", KEYS = "KEYS", DUNGEONS = "DUNGEONS"}
+Attune_Data = {
+    attunes = {
+        {ID = "20", NAME = "Molten Core", GROUP = "RAIDS", FACTION = "Both"},
+        {ID = "180", NAME = "Wailing Caverns", GROUP = "DUNGEONS", FACTION = "Horde", LEVELS = "8-24"},
+        {ID = "177", NAME = "Wailing Caverns", GROUP = "DUNGEONS", FACTION = "Alliance", LEVELS = "8-24"},
+    },
+    steps = {
+        {ID_ATTUNE = "20", ID = "20", TYPE = "Level", ID_WOWHEAD = "8", STAGE = "1"},
+        {ID_ATTUNE = "20", ID = "30", TYPE = "Pick Up", ID_WOWHEAD = "7848", STAGE = "2"},
+        {ID_ATTUNE = "20", ID = "45", TYPE = "Turn In", ID_WOWHEAD = "7848", STAGE = "4"},
+        {ID_ATTUNE = "180", ID = "10", TYPE = "Pick Up", ID_WOWHEAD = "3", STAGE = "20"},
+    },
+}
+local guided
+ShortestPathForever = {API = {
+    version = 2,
+    Estimate = function(fromMap, _, _, toMap) return fromMap == "player" and 42 or 95 end,
+    NavigateRoute = function(owner, stops) guided = {owner = owner, stops = stops}; return true end,
+}}
+Syndicator = {API = {GetInventoryInfoByItemID = function()
+    return {characters = {{character = "Brian", bank = 2, mail = 1}}}
+end}}
+
+---------------------------------------------------------------------------------------------------
 print("Load every file listed in the TOC")
 ---------------------------------------------------------------------------------------------------
 
@@ -193,6 +223,11 @@ check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index bui
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
+check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
+check(ns.Providers.StoredCount(123) == 3, "Syndicator: items in this character's bank and mailbox")
+local wc
+for _, d in ipairs(plan.dungeons or {}) do if d.name == "Wailing Caverns" then wc = d end end
+check(wc and wc.minLevel == 8 and wc.maxLevel == 24, "dungeon level range from Attune")
 check(#plan.info.notNow == 1 and plan.info.notNow[1].quest.questId == 4 and plan.info.notNow[1].status == "group",
     "a quest with a level 45 elite target is kept off the route, under Not now")
 for _, stop in ipairs(plan.stops) do
@@ -254,7 +289,7 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()

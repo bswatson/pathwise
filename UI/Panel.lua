@@ -90,8 +90,21 @@ local function placeText(loc)
     return zone, zone
 end
 
+---Guides you from stop `first` onward, on request (a click). Pathwise itself never draws arrows:
+---Shortest Path Forever does the guiding when it is loaded, else TomTom gets a waypoint.
+local function guideFrom(stops, first)
+    local route = {}
+    for i = first, math.min(#stops, ns.settings.maxStops) do
+        local s = stops[i]
+        if not s.map then break end
+        local questIDs = {}
+        for _, step in ipairs(s.steps) do questIDs[#questIDs + 1] = step.task.questId end
+        route[#route + 1] = {map = s.map, x = s.x, y = s.y, title = "Pathwise stop " .. i, questIDs = questIDs}
+    end
+    return ns.Providers.Guide(route)
+end
+
 local function setWaypoint(loc, title)
-    -- Only on request (a click). Pathwise itself never draws arrows.
     if TomTom and TomTom.AddWaypoint then
         local uiMapId = ns.Source.UiMapFor and ns.Source.UiMapFor(loc.areaId)
         local x, y = ns.Source.ToZone(loc)
@@ -194,15 +207,25 @@ function UI.Render(plan)
         for i = 1, math.min(#stops, ns.settings.maxStops) do
             local stop = stops[i]
             local place = placeText(stop.loc)
-            local tip = {place, "Travel from the previous stop: " .. travelTime(stop.travel)}
-            if TomTom then tip[#tip + 1] = "Click to set a TomTom waypoint." else tip[#tip + 1] = "Click to print the coordinates." end
-            if stop.flight then
+            -- Shortest Path Forever's time (every way of travelling) when there is one, else Pathwise's own.
+            local legTime = stop.eta and (stop.eta < 60 and "<1 min" or string.format("%d min", math.floor(stop.eta / 60 + 0.5)))
+                or travelTime(stop.travel)
+            local tip = {place, "Travel from the previous stop: " .. legTime}
+            if ns.Providers.HasTravel() then
+                tip[#tip + 1] = "Click to be guided from here through the rest of the plan (Shortest Path Forever)."
+            elseif TomTom then
+                tip[#tip + 1] = "Click to set a TomTom waypoint."
+            else
+                tip[#tip + 1] = "Click to print the coordinates."
+            end
+            if stop.flight and not stop.eta then
                 tip[#tip + 1] = "Quickest by flight path: " .. stop.flight.from.name .. " to " .. stop.flight.to.name .. "."
             end
-            addLine(c("stop", i .. ". " .. place) .. c("note", "  " .. travelTime(stop.travel)), 0, tip, function()
+            addLine(c("stop", i .. ". " .. place) .. c("note", "  " .. legTime), 0, tip, function()
+                if guideFrom(stops, i) then return end
                 setWaypoint(stop.loc, "Pathwise stop " .. i)
             end)
-            if stop.flight then
+            if stop.flight and not stop.eta then
                 addLine(c("flight", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name), 1, tip)
             end
             for _, step in ipairs(stop.steps) do

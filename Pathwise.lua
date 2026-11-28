@@ -146,6 +146,21 @@ local function computePlan(force)
         plan.zones = Rec.ZoneAdvice(plan, settings)
         plan.dungeons = Rec.DungeonAdvice(plan.level, settings)
         mark("dungeons and zones")
+        -- Real travel times for the stops on show, from Shortest Path Forever (roads, flight paths, boats).
+        if ns.Providers.HasTravel() then
+            local fromMap, fx, fy
+            for i, stop in ipairs(plan.stops) do
+                if i > settings.maxStops then break end
+                local map = Source.UiMapFor(stop.loc.areaId)
+                local x, y = Source.ToZone(stop.loc)
+                if not map or not x then break end
+                stop.map, stop.x, stop.y = map, x / 100, y / 100
+                stop.eta = ns.Providers.TravelSeconds(map, x / 100, y / 100, fromMap, fx, fy)
+                fromMap, fx, fy = map, x / 100, y / 100
+                ns.Yield()
+            end
+            mark("travel times")
+        end
     end
     plan.phases = phases
     return plan
@@ -406,6 +421,11 @@ SlashCmdList.PATHWISE = function(msg)
                 known, maps, ns.Geo.groundSpeed))
             if known == 0 then print("  talk to any flight master once to record the paths you know.") end
         end
+    elseif cmd == "sources" then
+        print("data from other addons:")
+        for _, p in ipairs(ns.Providers.Status()) do
+            print(string.format("  %s: %s - %s", p[1], p[2] and "in use" or "not loaded", p[3]))
+        end
     elseif cmd == "recipes" then
         local n, professions = ns.Market.RecipeCount()
         print(string.format("%d recipe(s) known from: %s.", n, #professions > 0 and table.concat(professions, ", ") or "none yet"))
@@ -424,6 +444,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")
+        print("  /pw sources  - which data addons Pathwise is using")
         print("  /pw reset  - move the window back to its default spot")
         print("  /pw check  - compare your map position with Pathwise's zone mapping")
         print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")
