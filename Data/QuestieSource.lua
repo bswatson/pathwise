@@ -416,8 +416,13 @@ function Source.Requirement(objType, id)
         for _, npc in ipairs(npcList(DB.Item.Get(id, "vendors"))) do
             if npc.friendly then vendors[#vendors + 1] = npc end
         end
+        local objectNames = {}
+        for _, objectId in ipairs(DB.Item.Get(id, "objectDrops") or {}) do
+            local name = DB.Object.Get(objectId, "name")
+            if name then objectNames[#objectNames + 1] = name end
+        end
         v = {kind = "item", itemId = id, name = DB.Item.Get(id, "name"), drops = npcList(DB.Item.Get(id, "npcDrops")),
-            objects = #(DB.Item.Get(id, "objectDrops") or {}), vendors = vendors,
+            objects = #(DB.Item.Get(id, "objectDrops") or {}), objectNames = objectNames, vendors = vendors,
             containers = #(DB.Item.Get(id, "itemDrops") or {})}
     elseif objType == "reputation" then
         v = {kind = "reputation", factionId = id}

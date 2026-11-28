@@ -306,7 +306,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
-            "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED"}) do
+            "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
+            "SKILL_LINES_CHANGED"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" then
@@ -326,6 +327,17 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         -- A quest reward Pawn was waiting on has loaded: judge it on the next re-plan.
         if ns.state.ready and ns.Providers.ItemLoaded(arg1) then gearChanged() end
+    elseif event == "SKILL_LINES_CHANGED" then
+        -- A profession learned or skilled up: herb and ore nodes you could not gather may now be open.
+        -- Fires often while gathering, so only clear when a gathering skill actually changed.
+        if ns.state.ready then
+            local now = (ns.Gathering.PlayerSkill("Mining") or -1) .. ":" .. (ns.Gathering.PlayerSkill("Herbalism") or -1)
+            if now ~= ns.state.gatherSkills then
+                ns.state.gatherSkills = now
+                Rec.ClearCaches()
+                ns.ScheduleRefresh(1)
+            end
+        end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         -- Auctionator may have new prices: items you could not get before might be buyable now.
         if ns.state.ready then
@@ -445,6 +457,8 @@ SlashCmdList.PATHWISE = function(msg)
             print(string.format("  %s: %s - %s", p[1], p[2] and "in use" or "not loaded", p[3]))
         end
     elseif cmd == "recipes" then
+        local mining, herbalism = ns.Gathering.PlayerSkill("Mining"), ns.Gathering.PlayerSkill("Herbalism")
+        print(string.format("gathering: Mining %s, Herbalism %s.", mining or "not learned", herbalism or "not learned"))
         local n, professions = ns.Market.RecipeCount()
         print(string.format("%d recipe(s) known from: %s.", n, #professions > 0 and table.concat(professions, ", ") or "none yet"))
         if n == 0 then print("  open each profession window once so Pathwise can see what you can craft.") end

@@ -31,7 +31,7 @@ end
 Rec.MOB_LEVELS_ABOVE = 2      -- normal mobs up to this many levels above you are fine solo
 Rec.ELITE_LEVELS_BELOW = 3    -- an elite is soloable once it is at least this many levels below you
 
-local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, group = 3, unknown = 4}
+local SEVERITY = {ok = 0, bank = 1, craft = 1, auction = 1, hard = 2, skill = 2, group = 3, unknown = 4}
 
 local function M() return ns.Market end
 
@@ -75,7 +75,23 @@ function Rec.JudgeObjective(need, level, settings)
         local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
         if fromMobs and fromMobs.status == "ok" then return fromMobs end
-        if need.objects > 0 or #need.vendors > 0 or need.containers > 0 then return {status = "ok"} end
+        if #need.vendors > 0 or need.containers > 0 then return {status = "ok"} end
+        if need.objects > 0 then
+            -- Herb and ore nodes need Herbalism or Mining, high enough; anything else on the ground is free.
+            local gathering = ns.Gathering
+            local blocked
+            for _, objectName in ipairs(gathering and need.objectNames or {}) do
+                local profession, skill = gathering.NodeNeed(objectName)
+                if not profession then return {status = "ok"} end
+                local mine = gathering.PlayerSkill(profession)
+                if mine and mine >= skill then return {status = "ok"} end
+                blocked = blocked or {status = "skill", reason = mine
+                    and string.format("%s needs %s %d (you have %d)", objectName, profession, skill, mine)
+                    or string.format("%s needs %s %d", objectName, profession, skill)}
+            end
+            if not blocked then return {status = "ok"} end
+            fromMobs = fromMobs or blocked
+        end
         local market = M()
         local profession = market and market.CraftedBy(need.itemId)
         if profession then return {status = "craft", reason = "craft " .. name .. " (" .. profession .. ")"} end
@@ -208,7 +224,8 @@ function Rec.BuildTasks(log, player, level, settings)
         end
         if q.complete == -1 then
             info.failed[#info.failed + 1] = q
-        elseif verdict.status == "hard" or verdict.status == "group" or verdict.status == "unknown" then
+        elseif verdict.status == "hard" or verdict.status == "skill" or verdict.status == "group"
+            or verdict.status == "unknown" then
             info.notNow[#info.notNow + 1] = {quest = q, status = verdict.status, reasons = verdict.reasons}
         else
             local deps = {}

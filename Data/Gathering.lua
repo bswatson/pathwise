@@ -1,0 +1,48 @@
+-- Pathwise: herb and ore nodes need Herbalism or Mining at a certain skill. Quest items gathered from
+-- such nodes are only doable when you have that profession, high enough. The skill each node needs
+-- is the game's own (it is fixed, and the same in Classic and Forever); your skills come from the
+-- skill list the game keeps for you.
+local _, ns = ...
+
+local Gathering = {}
+ns.Gathering = Gathering
+
+local MINING, HERBALISM = "Mining", "Herbalism"
+
+-- Node name -> {profession, skill needed}
+local NODES = {
+    -- Mining
+    ["Copper Vein"] = {MINING, 1}, ["Tin Vein"] = {MINING, 65}, ["Incendicite Mineral Vein"] = {MINING, 65},
+    ["Silver Vein"] = {MINING, 75}, ["Lesser Bloodstone Deposit"] = {MINING, 75},
+    ["Iron Deposit"] = {MINING, 125}, ["Indurium Mineral Vein"] = {MINING, 150}, ["Gold Vein"] = {MINING, 155},
+    ["Mithril Deposit"] = {MINING, 175}, ["Truesilver Deposit"] = {MINING, 230}, ["Dark Iron Deposit"] = {MINING, 230},
+    ["Small Thorium Vein"] = {MINING, 245}, ["Rich Thorium Vein"] = {MINING, 275},
+    -- Herbalism
+    ["Peacebloom"] = {HERBALISM, 1}, ["Silverleaf"] = {HERBALISM, 1}, ["Earthroot"] = {HERBALISM, 15},
+    ["Mageroyal"] = {HERBALISM, 50}, ["Briarthorn"] = {HERBALISM, 70}, ["Stranglekelp"] = {HERBALISM, 85},
+    ["Bruiseweed"] = {HERBALISM, 100}, ["Wild Steelbloom"] = {HERBALISM, 115}, ["Grave Moss"] = {HERBALISM, 120},
+    ["Kingsblood"] = {HERBALISM, 125}, ["Liferoot"] = {HERBALISM, 150}, ["Fadeleaf"] = {HERBALISM, 160},
+    ["Goldthorn"] = {HERBALISM, 170}, ["Khadgar's Whisker"] = {HERBALISM, 185}, ["Wintersbite"] = {HERBALISM, 195},
+    ["Firebloom"] = {HERBALISM, 205}, ["Purple Lotus"] = {HERBALISM, 210}, ["Arthas' Tears"] = {HERBALISM, 220},
+    ["Sungrass"] = {HERBALISM, 230}, ["Blindweed"] = {HERBALISM, 235}, ["Ghost Mushroom"] = {HERBALISM, 245},
+    ["Gromsblood"] = {HERBALISM, 250}, ["Golden Sansam"] = {HERBALISM, 260}, ["Dreamfoil"] = {HERBALISM, 270},
+    ["Mountain Silversage"] = {HERBALISM, 280}, ["Plaguebloom"] = {HERBALISM, 285}, ["Icecap"] = {HERBALISM, 290},
+    ["Black Lotus"] = {HERBALISM, 300},
+}
+
+---What gathering skill an object needs, from its name: profession, skill. nil for anything else.
+function Gathering.NodeNeed(objectName)
+    if not objectName then return nil end
+    local n = NODES[objectName] or NODES[(objectName:gsub("^Ooze Covered ", ""))]
+    if n then return n[1], n[2] end
+end
+
+---Your skill in a profession, or nil if you don't have it. Read from the game's skill list.
+function Gathering.PlayerSkill(profession)
+    if not GetNumSkillLines or not GetSkillLineInfo then return nil end
+    for i = 1, GetNumSkillLines() do
+        local name, isHeader, _, rank = GetSkillLineInfo(i)
+        if not isHeader and name == profession then return rank or 0 end
+    end
+    return nil
+end

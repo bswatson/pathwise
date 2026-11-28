@@ -275,7 +275,8 @@ function UI.Render(plan)
         if info.notNow and #info.notNow > 0 then
             gap()
             addLine(c("header", "Not now") .. c("note", "  (in your log, not planned)"))
-            local label = {hard = "too hard", group = "needs a group", unknown = "can't get what it needs"}
+            local label = {hard = "too hard", skill = "needs a gathering skill", group = "needs a group",
+                unknown = "can't get what it needs"}
             for _, n in ipairs(info.notNow) do
                 local q = n.quest
                 local tip = {string.format("[%d] %s", q.level or 0, q.name), "Left out of the plan: " .. label[n.status] .. "."}

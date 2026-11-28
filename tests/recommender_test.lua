@@ -769,5 +769,44 @@ do
     ns.Providers = nil
 end
 
+---------------------------------------------------------------------------------------------------
+print("Gathering skills (Mining, Herbalism)")
+---------------------------------------------------------------------------------------------------
+do
+    local gns = {}
+    assert(loadfile("Data/Gathering.lua"))("Pathwise", gns)
+    local skills = {Mining = 150, Blacksmithing = 160}
+    GetNumSkillLines = function() return 4 end
+    GetSkillLineInfo = function(i)
+        local rows = {{"Professions", true}, {"Blacksmithing", false, nil, 160}, {"Mining", false, nil, 150},
+            {"Secondary Skills", true}}
+        local r = rows[i]
+        return r[1], r[2], nil, r[4]
+    end
+    ns.Gathering = gns.Gathering
+    local G = gns.Gathering
+    check(G.PlayerSkill("Mining") == 150 and G.PlayerSkill("Herbalism") == nil, "your Mining skill is read, no Herbalism")
+    check(select(2, G.NodeNeed("Liferoot")) == 150 and G.NodeNeed("Iron Deposit") == "Mining", "node skill table")
+    check(G.NodeNeed("Ooze Covered Mithril Deposit") == "Mining", "ooze-covered veins count as the vein")
+
+    local function gathered(name, objectNames)
+        return {kind = "item", itemId = 1, name = name, drops = {}, objects = #objectNames, objectNames = objectNames,
+            vendors = {}, containers = 0}
+    end
+    local s = settings()
+    local v = Rec.JudgeObjective(gathered("Liferoot", {"Liferoot"}), 36, s)
+    check(v.status == "skill" and v.reason == "Liferoot needs Herbalism 150", "an herb without Herbalism: " .. tostring(v.reason))
+    check(Rec.JudgeObjective(gathered("Iron Ore", {"Iron Deposit"}), 36, s).status == "ok", "an Iron Deposit with Mining 150 is fine")
+    v = Rec.JudgeObjective(gathered("Mithril Ore", {"Mithril Deposit"}), 36, s)
+    check(v.status == "skill" and v.reason:find("you have 150"), "a Mithril Deposit at Mining 150 is too high: " .. tostring(v.reason))
+    check(Rec.JudgeObjective(gathered("Crate", {"Supply Crate"}), 36, s).status == "ok", "a crate on the ground needs no skill")
+    check(Rec.JudgeObjective(gathered("Ore", {"Mithril Deposit", "Iron Deposit"}), 36, s).status == "ok",
+        "any one node you can gather is enough")
+    ns.Market = {CraftedBy = function() end, AuctionPrice = function() return 5000 end}
+    check(Rec.JudgeObjective(gathered("Liferoot", {"Liferoot"}), 36, s).status == "auction",
+        "without the skill, the Auction House is still a way to get it")
+    ns.Market, ns.Gathering, GetNumSkillLines, GetSkillLineInfo = nil, nil, nil, nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
