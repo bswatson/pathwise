@@ -206,7 +206,8 @@ end
 
 ---@return table[] tasks, table info
 ---@param extra table[]? suggestions (Rec.Suggest) to weave into the plan as quests to pick up and do
-function Rec.BuildTasks(log, player, level, settings, extra)
+---@param dungeonTarget table? the dungeon to steer toward (Rec.ChooseDungeon): its entrance becomes a stop
+function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     local src = S()
     local tasks = {}
     local ctx = {player = player, level = level, settings = settings, projected = {}}
@@ -270,12 +271,29 @@ function Rec.BuildTasks(log, player, level, settings, extra)
         end
     end
     -- Quests worth picking up become part of the route, like follow-ups: pick up, do, hand in.
+    -- Dungeon quests are only picked up: their work is the dungeon run.
+    local dungeonPickups = {}
     for _, s in ipairs(extra or {}) do
         ns.Yield()
         local before = #tasks
-        local pickupOnly = s.attunement ~= nil and not Rec.CanComplete(s.questId, level, settings)
+        local pickupOnly = s.dungeon ~= nil
+            or (s.attunement ~= nil and not Rec.CanComplete(s.questId, level, settings))
         addProjected(tasks, ctx, s.questId, nil, nil, 1, pickupOnly)
-        for i = before + 1, #tasks do tasks[i].suggested = s end
+        for i = before + 1, #tasks do
+            tasks[i].suggested = s
+            if s.dungeon and tasks[i].kind == "pickup" then dungeonPickups[#dungeonPickups + 1] = tasks[i].id end
+        end
+    end
+    -- The dungeon to run: its entrance is a stop, after its quests are picked up.
+    local target = dungeonTarget
+    if target and target.areaId then
+        local entrances = candidatesFor(src.DungeonEntrances(target.areaId), player)
+        if #entrances > 0 then
+            tasks[#tasks + 1] = {
+                id = "dungeon:" .. target.areaId, kind = "dungeon", name = target.name, dungeon = target,
+                candidates = entrances, after = dungeonPickups, projected = true,
+            }
+        end
     end
     return tasks, info
 end
@@ -287,7 +305,8 @@ end
 ---@param mark fun(phase: string)? called after each phase, for /pw timing
 ---@param log table[]? the quest log, if the caller already read it
 ---@param extra table[]? suggestions to include in the route (see Rec.BuildTasks)
-function Rec.Plan(settings, mark, log, extra)
+---@param dungeonTarget table? see Rec.BuildTasks
+function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     mark = mark or function() end
     local src = S()
     local player = src.PlayerPosition()
@@ -298,9 +317,9 @@ function Rec.Plan(settings, mark, log, extra)
     -- No pcall around anything that calls ns.Yield: the game's Lua cannot pause inside a pcall.
     local attunements = Rec.Attunements(level)
     mark("attunements")
-    local tasks, info = Rec.BuildTasks(log, player, level, settings, extra)
+    local tasks, info = Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     for _, t in ipairs(tasks) do
-        t.attunement = Rec.attunementQuests and Rec.attunementQuests[t.questId]
+        t.attunement = t.questId and Rec.attunementQuests and Rec.attunementQuests[t.questId]
         t.isNew = src.IsNewContent(t.questId)
         if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
@@ -598,6 +617,15 @@ function Rec.Suggest(plan, settings)
         seen[questId] = true
     end
 
+    -- The quests of the dungeon you're heading for are always picked up on the way, however far away.
+    local target = plan.dungeonTarget
+    for _, q in ipairs(target and target.available or {}) do
+        if not seen[q.questId] then
+            add(q.questId, estimateDetour(q.questId, anchors, plan.player))
+            out[#out].dungeon = target.name
+        end
+    end
+
     -- Attunement steps you can take now are always suggested, however far away.
     for _, a in ipairs(plan.attunements or {}) do
         for _, step in ipairs(a.next or {}) do
@@ -627,10 +655,10 @@ function Rec.Suggest(plan, settings)
         if math.abs(a.detour - b.detour) > 1 then return a.detour < b.detour end
         return a.questId < b.questId
     end)
-    -- Attunement steps never get cut; the rest fill up to maxSuggestions.
+    -- Attunement and dungeon steps never get cut; the rest fill up to maxSuggestions.
     local keep, others = {}, 0
     for _, s in ipairs(out) do
-        if s.attunement then
+        if s.attunement or s.dungeon then
             keep[#keep + 1] = s
         elseif others < settings.maxSuggestions then
             keep[#keep + 1] = s
@@ -701,6 +729,8 @@ function Rec.EstimateXP(plan, player)
                 est.seconds = est.seconds + Rec.SECONDS_PER_TALK
             elseif t.kind == "pickup" then
                 est.seconds = est.seconds + Rec.SECONDS_PER_TALK
+            elseif t.kind == "dungeon" then
+                -- The run itself is not part of the plan's time or XP: it depends on the group.
             else
                 local need, n = t.need, t.remaining or 1
                 if need and need.kind == "kill" then
@@ -1008,6 +1038,18 @@ local function dungeonSources()
         end
     end
     return out
+end
+
+---The dungeon to steer the plan toward, from the dungeons at your level (Rec.DungeonAdvice): the one
+---you're about to outlevel first, then the one with the most quests for you, then the lowest.
+function Rec.ChooseDungeon(dungeons)
+    local best, bestKey
+    for _, d in ipairs(dungeons or {}) do
+        local quests = #d.available + #d.inLog
+        local key = (d.lastChance and 1000 or 0) + quests * 10 - (d.minLevel or 0) / 100
+        if d.areaId and (not best or key > bestKey) then best, bestKey = d, key end
+    end
+    return best
 end
 
 ---The next dungeon you are not yet high enough for: {name, minLevel}, lowest first.

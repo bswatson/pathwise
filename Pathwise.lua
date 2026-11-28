@@ -169,14 +169,20 @@ local function computePlan(force)
     if not plan.error then
         -- Suggestions are found along the route of your own quests, then woven into it: the route is
         -- planned again with them in, so their pickups, work and hand-ins become stops like the rest.
+        -- The dungeon to head for (you want to run every one at your level): its quests are picked up
+        -- on the way and its entrance is a stop.
+        local dungeons = Rec.DungeonAdvice(plan.level, settings)
+        local target = Rec.ChooseDungeon(dungeons)
+        plan.dungeonTarget = target
         local suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
-        if #suggestions > 0 then
-            plan = Rec.Plan(settings, mark, log, suggestions)
+        if #suggestions > 0 or target then
+            plan = Rec.Plan(settings, mark, log, suggestions, target)
         end
         plan.suggestions = suggestions
+        plan.dungeons = dungeons
+        plan.dungeonTarget = target
         plan.zones = Rec.ZoneAdvice(plan, settings)
-        plan.dungeons = Rec.DungeonAdvice(plan.level, settings)
         mark("dungeons and zones")
         -- Real travel times for the stops on show, from Shortest Path Forever (roads, flight paths, boats).
         if ns.Providers.HasTravel() then
@@ -200,11 +206,16 @@ local function computePlan(force)
             pace = ns.Pace.Calibration(),
         }
         plan.xp = Rec.EstimateXP(plan, me)
-        -- The headline: how long to the next level, and to the next dungeon you can't run yet.
-        plan.nextLevelIn = Rec.TimeToLevel(plan.level + 1, plan.xp, me)
+        -- The headline: how long to the next level, and to the next dungeon you can't run yet. Your own
+        -- recent XP rate (everything you earned over the last hour of play) once there is enough of it;
+        -- until then the plan's estimate.
+        local recent, minutes = ns.Pace.RecentRate()
+        plan.rate = recent and {xpPerHour = recent, source = "recent", minutes = minutes}
+            or {xpPerHour = plan.xp.xpPerHour, source = "plan", minutes = minutes}
+        plan.nextLevelIn = Rec.TimeToLevel(plan.level + 1, plan.rate, me)
         plan.nextDungeon = Rec.NextDungeon(plan.level)
         if plan.nextDungeon then
-            plan.nextDungeon.inSeconds = Rec.TimeToLevel(plan.nextDungeon.minLevel, plan.xp, me)
+            plan.nextDungeon.inSeconds = Rec.TimeToLevel(plan.nextDungeon.minLevel, plan.rate, me)
         end
     end
     plan.phases = phases
@@ -307,6 +318,7 @@ NewTicker(4, function()
     if not ns.state.ready or inCombat() then return end
     sampleGroundSpeed()
     if not (UnitOnTaxi and UnitOnTaxi("player")) then ns.Places.Record(Source.PlayerPosition()) end
+    ns.Pace.Tick()
     if not ns.settings.shown or not lastPlanPos or (UnitOnTaxi and UnitOnTaxi("player")) then return end
     local pos = Source.PlayerPosition()
     if pos and (pos.inst ~= lastPlanPos.inst or ns.Geo.Straight(pos, lastPlanPos) > ns.settings.replanDistance) then

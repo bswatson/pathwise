@@ -908,5 +908,21 @@ do
     ns.Providers = nil
 end
 
+---------------------------------------------------------------------------------------------------
+print("Choosing the dungeon to run")
+---------------------------------------------------------------------------------------------------
+do
+    local function d(name, minLevel, quests, lastChance, areaId)
+        local list = {}
+        for i = 1, quests do list[i] = {questId = i} end
+        return {name = name, minLevel = minLevel, maxLevel = minLevel + 9, available = list, inLog = {},
+            lastChance = lastChance, areaId = areaId == nil and 1 or areaId}
+    end
+    check(Rec.ChooseDungeon({d("RFK", 29, 1), d("RFD", 37, 3)}).name == "RFD", "the one with more quests for you")
+    check(Rec.ChooseDungeon({d("RFK", 29, 1, true), d("RFD", 37, 3)}).name == "RFK", "unless you're about to outlevel the other")
+    check(Rec.ChooseDungeon({d("Somewhere", 30, 5, false, false)}) == nil, "a dungeon with no known entrance can't be routed to")
+    check(Rec.ChooseDungeon({}) == nil, "no dungeon at your level, nothing to run")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

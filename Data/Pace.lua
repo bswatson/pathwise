@@ -73,3 +73,42 @@ end
 function Pace.Reset()
     PathwiseDB.pace = {}
 end
+
+---------------------------------------------------------------------------------------------------
+-- Your actual XP rate: everything you earned (quests, kills, exploring) over the last hour of play,
+-- not counting time you were away. This is the honest number for "time to level": the plan's own
+-- estimate only knows the XP written in its quests and objectives.
+---------------------------------------------------------------------------------------------------
+
+local WINDOW = 3600      -- seconds of play to average over
+local MIN_PLAYED = 900   -- need this much play before trusting the rate
+local TICK_MAX = 120     -- a gap longer than this between ticks (a long break in updates) counts as not playing
+
+local ticks = {}         -- {t, xp, active seconds}
+local last
+
+---Call every few seconds out of combat. Records XP earned and time played since the last call.
+function Pace.Tick()
+    local t = now()
+    local xp, xpMax, level = UnitXP("player"), UnitXPMax("player"), UnitLevel("player")
+    if last then
+        local gained = (level > last.level) and (last.xpMax - last.xp + xp) or (xp - last.xp)
+        local dt = t - last.t
+        local away = UnitIsAFK and UnitIsAFK("player")
+        local active = (dt > 0 and dt <= TICK_MAX and not away) and dt or 0
+        if gained > 0 or active > 0 then ticks[#ticks + 1] = {t = t, xp = math.max(0, gained), active = active} end
+    end
+    last = {t = t, xp = xp, xpMax = xpMax, level = level}
+    while ticks[1] and ticks[1].t < t - WINDOW do table.remove(ticks, 1) end
+end
+
+---XP per hour over your recent play, or nil until there's enough of it. Second value: minutes played.
+function Pace.RecentRate()
+    local xp, active = 0, 0
+    for _, k in ipairs(ticks) do
+        xp = xp + k.xp
+        active = active + k.active
+    end
+    if active < MIN_PLAYED then return nil, active / 60 end
+    return xp / active * 3600, active / 60
+end

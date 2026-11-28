@@ -140,7 +140,8 @@ local modules = {
         IsPvPQuest = function() return false end,
     },
     ZoneDB = {
-        GetUiMapIdByAreaId = function(_, areaId) return areaId == 12 and 1429 or nil end,
+        GetUiMapIdByAreaId = function(_, areaId) return ({[12] = 1429, [17] = 1413})[areaId] end,
+        GetDungeonLocation = function(_, areaId) return areaId == 718 and {{17, 46, 36.5}} or nil end,
         GetDungeons = function() return {[718] = {"Wailing Caverns", nil, 17, {{17, 46, 36.5}}}} end,
     },
     HBD = {
@@ -250,6 +251,15 @@ check(plan.zones ~= nil, "zone advice computed")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
 check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
 check(plan.nextLevelIn and plan.nextLevelIn > 0, "time to the next level is worked out")
+check(plan.dungeonTarget and plan.dungeonTarget.name == "Wailing Caverns", "the dungeon at your level is the one to run")
+local runStop, pickedUp
+for _, stop in ipairs(plan.stops) do
+    for _, step in ipairs(stop.steps) do
+        if step.task.kind == "dungeon" then runStop = step end
+        if step.task.questId == 3 and step.task.kind == "pickup" then pickedUp = step end
+    end
+end
+check(runStop and pickedUp, "the plan picks up its quest and goes to its entrance")
 -- Local place names are learned where you stand, and name stops close by.
 ns.Places.Record({x = 400, y = 600, inst = 0})
 check(ns.Places.NameAt({x = 450, y = 640, inst = 0}) == "Mirage Raceway", "a stop 60 yd away takes the local name you saw")
@@ -353,6 +363,16 @@ local planBeforeKill = ns.state.plan
 onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
 pump()
 check(ns.state.plan ~= planBeforeKill, "a kill re-plans")
+
+-- Your real XP rate: 30 XP every 4 seconds of play for 16 minutes = 27,000 XP an hour.
+check(ns.Pace.RecentRate() == nil, "no recent rate before 15 minutes of play")
+for _ = 1, 241 do
+    gameTime = gameTime + 4
+    playerXP = playerXP + 30
+    ns.Pace.Tick()
+end
+local rate, minutes = ns.Pace.RecentRate()
+check(rate and math.abs(rate - 27000) < 1 and minutes >= 15, "your recent XP rate is measured from play")
 
 -- Errors are logged and announced once in chat, never raised.
 local chatBefore = #chat

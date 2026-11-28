@@ -107,6 +107,17 @@ function Source.AddSpawns(spawns, out)
     return out
 end
 
+---World points of a dungeon's entrances (Questie's dungeon list), or an empty list.
+function Source.DungeonEntrances(areaId)
+    local out = {}
+    local entrances = areaId and ZoneDB.GetDungeonLocation and ZoneDB:GetDungeonLocation(areaId)
+    for _, e in ipairs(entrances or {}) do
+        local p = Source.ToWorld(e[1], e[2], e[3])
+        if p then p.dungeon = areaId; out[#out + 1] = p end
+    end
+    return out
+end
+
 ---World point back to zone percentages, for display. Returns x, y (0-100) or nil.
 function Source.ToZone(point)
     local uiMapId = point.areaId and uiMapFor(point.areaId)
@@ -198,7 +209,7 @@ end
 ---Forever carries). QuestieDB has no flag for this, but the original game's quest ids all sit below 10000,
 ---and everything newer in the Forever data (Mount Hyjal, Riverglades, ...) is numbered far above it.
 function Source.IsNewContent(questId)
-    return questId >= 10000
+    return type(questId) == "number" and questId >= 10000
 end
 
 ---Roughly how many things a quest asks you to kill, collect or use. The database has no counts, so

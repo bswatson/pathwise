@@ -34,14 +34,16 @@ local attuneCache
 ---Attune's dungeons, keys and raids for your faction, each with its quests in order.
 ---@return table[]? {name, kind = "raid"|"key"|"dungeon", minLevel?, maxLevel?, requiredLevel?, quests = {questId...}}
 function Providers.Attunes()
-    if attuneCache ~= nil then return attuneCache or nil end
-    attuneCache = false
+    if attuneCache then return attuneCache end
     local data = Attune_Data
     local groups = attuneGroups()
-    if type(data) ~= "table" or type(data.attunes) ~= "table" or type(data.steps) ~= "table" or not groups then
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    -- Not ready yet (Attune still loading, or your faction not known so early): try again next time
+    -- rather than settling on Pathwise's own, rougher dungeon list for the whole session.
+    if type(data) ~= "table" or type(data.attunes) ~= "table" or type(data.steps) ~= "table" or not groups
+        or not faction then
         return nil
     end
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
     local byId = {}
     local out = {}
     for _, a in ipairs(data.attunes) do

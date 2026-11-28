@@ -156,6 +156,7 @@ end
 
 ---Selects a quest in the quest log, if it is in your log. Returns true when it was.
 local function openQuestLog(questId)
+    if not questId then return false end
     local index = GetQuestLogIndexByID and GetQuestLogIndexByID(questId)
     if not index or index == 0 or not QuestLogFrame then return false end
     if not QuestLogFrame:IsShown() then ShowUIPanel(QuestLogFrame) end
@@ -203,8 +204,13 @@ local function xpLine(plan)
     if d and d.inSeconds then
         dungeonText = string.format("%s (level %d) in about %s", d.name, d.minLevel, duration(d.inSeconds))
     end
+    local target = plan.dungeonTarget
+    local rate = plan.rate or {xpPerHour = xp.xpPerHour, source = "plan"}
     local tip = {
-        "At this plan's pace: " .. thousands(xp.xpPerHour) .. " XP an hour",
+        rate.source == "recent"
+            and string.format("At your pace: %s XP an hour over your last %d minutes of play", thousands(rate.xpPerHour), rate.minutes)
+            or string.format("At this plan's pace: %s XP an hour (your own pace is used after 15 minutes of play; %d so far)",
+                thousands(rate.xpPerHour), rate.minutes or 0),
         string.format("This plan: about %s XP in about %s", thousands(xp.totalXP), duration(xp.seconds)),
         string.format("Quest hand-ins: %s XP", thousands(xp.questXP)),
         string.format("Mobs for objectives: %s XP (about %d kills)", thousands(xp.mobXP), xp.kills),
@@ -227,11 +233,21 @@ local function xpLine(plan)
     tip[#tip + 1] = c("note", "An estimate: drop rates and pull times vary, and extra mobs on the way add more.")
     tip[#tip + 1] = c("note", "Later levels use the original game's XP per level, scaled to yours.")
     addLine(c("turnin", line), 1, tip)
-    if dungeonText then addLine(c("dungeon", "Next dungeon: ") .. c("turnin", dungeonText), 1, tip) end
+    if target then
+        addLine(c("dungeon", "Run now: ") .. c("turnin", target.name) .. c("note", "  (in your plan)"), 1,
+            {target.name, "A dungeon at your level: the plan picks up its quests and takes you to the entrance."})
+    end
+    if dungeonText then addLine(c("dungeon", "Next new dungeon: ") .. c("turnin", dungeonText), 1, tip) end
 end
 
 local function stepText(step)
     local t = step.task
+    if t.kind == "dungeon" then
+        local d = t.dungeon
+        local n = #d.inLog + #d.available
+        return c("dungeon", "Run " .. t.name) .. c("note", string.format(" (%d-%d)", d.minLevel or 0, d.maxLevel or 0))
+            .. (n > 0 and c("turnin", string.format(" with %d quest%s", n, n == 1 and "" or "s")) or "")
+    end
     local s = t.suggested
     local quest = marks(t.attunement, t.isNew, t.gear or (s and s.gear)) .. t.name
     -- Follow-ups of your quests read "next:", quests Pathwise adds for you read "new quest:".
@@ -266,6 +282,14 @@ end
 local function stepTooltip(step)
     local t = step.task
     local tip = {t.name}
+    if t.kind == "dungeon" then
+        tip[#tip + 1] = "The dungeon at your level to run next: its quests are picked up on the way here."
+        for _, q in ipairs(t.dungeon.inLog) do tip[#tip + 1] = c("turnin", "In your log: ") .. string.format("[%d] %s", q.level, q.name) end
+        for _, q in ipairs(t.dungeon.available) do tip[#tip + 1] = c("pickup", "Picked up on the way: ") .. string.format("[%d] %s", q.level, q.name) end
+        if t.dungeon.lastChance then tip[#tip + 1] = c("warn", "You're at the top of its level range: run it soon.") end
+        tip[#tip + 1] = "Find a group when you're close. Click to open the map at the entrance."
+        return tip
+    end
     if t.kind == "turnin" then
         tip[#tip + 1] = (t.ready and "Ready to hand in" or "Hand in after the objectives") .. (t.who and (" to " .. t.who) or "")
         for _, need in ipairs(t.offRoute or {}) do tip[#tip + 1] = c("warn", "Before that: " .. need) end
