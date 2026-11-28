@@ -206,8 +206,19 @@ local function xpLine(xp)
         string.format("Mobs for objectives: %s XP (about %d kills)", thousands(xp.mobXP), xp.kills),
     }
     if xp.restedBonus > 0 then tip[#tip + 1] = string.format("Rested bonus: %s XP", thousands(xp.restedBonus)) end
-    tip[#tip + 1] = string.format("Time: about %s, travel plus %ds a kill and %ds a pickup or hand-in",
-        duration(xp.seconds), ns.Recommender.SECONDS_PER_KILL, ns.Recommender.SECONDS_PER_TALK)
+    local pace = xp.pace
+    local perKill = pace and pace.secondsPerKill or ns.Recommender.SECONDS_PER_KILL
+    tip[#tip + 1] = string.format("Time: about %s, travel plus %.0fs a kill and %ds a pickup or hand-in",
+        duration(xp.seconds), perKill, ns.Recommender.SECONDS_PER_TALK)
+    if pace then
+        tip[#tip + 1] = c("note", string.format("Kill time from your last %d fights: %.0fs a kill (walking to the mob included), "
+            .. "%s XP a kill, %s mob XP an hour.", pace.fights, pace.secondsPerKill, thousands(pace.xpPerKill),
+            thousands(pace.mobXPPerHour)))
+    else
+        local _, seen = ns.Pace.Calibration()
+        tip[#tip + 1] = c("note", string.format("Using %ds a kill until Pathwise has timed 5 of your fights (%d so far).",
+            ns.Recommender.SECONDS_PER_KILL, seen or 0))
+    end
     tip[#tip + 1] = string.format("%s XP to level %d", thousands(xp.toLevel), nextLevel)
     tip[#tip + 1] = c("note", "An estimate: drop rates and pull times vary, and extra mobs on the way add more.")
     addLine(c("turnin", line), 1, tip)

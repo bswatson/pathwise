@@ -18,6 +18,7 @@ Data\Attunements.lua
 Data\Market.lua
 Data\Gathering.lua
 Data\Places.lua
+Data\Pace.lua
 Data\Providers.lua
 Core\Recommender.lua
 UI\Panel.lua

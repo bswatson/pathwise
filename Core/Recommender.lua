@@ -687,9 +687,11 @@ end
 ---@param plan table with stops (Rec.Plan)
 ---@param player table {level, xp, xpMax, rested} from the game
 ---@return table {questXP, mobXP, restedBonus, totalXP, seconds, xpPerHour, toLevel, secondsToLevel?, levelsInPlan}
+---player.pace (optional): your measured numbers (Data/Pace.lua); its secondsPerKill replaces the default.
 function Rec.EstimateXP(plan, player)
     local level = player.level
-    local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0}
+    local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0, pace = player.pace}
+    local perKill = player.pace and player.pace.secondsPerKill or Rec.SECONDS_PER_KILL
     for _, stop in ipairs(plan.stops or {}) do
         est.seconds = est.seconds + (stop.eta or (stop.travel or 0) / Geo.groundSpeed)
         for _, step in ipairs(stop.steps) do
@@ -704,13 +706,13 @@ function Rec.EstimateXP(plan, player)
                 if need and need.kind == "kill" then
                     local mob = lowestLevelMob(need.mobs, level)
                     est.kills = est.kills + n
-                    est.seconds = est.seconds + n * Rec.SECONDS_PER_KILL
+                    est.seconds = est.seconds + n * perKill
                     if mob then est.mobXP = est.mobXP + n * Rec.MobXP(mob.maxLevel, level, mob.elite) end
                 elseif need and need.kind == "item" and #need.drops > 0 then
                     local mob = lowestLevelMob(need.drops, level)
                     local kills = math.ceil(n * Rec.DROP_KILLS_PER_ITEM)
                     est.kills = est.kills + kills
-                    est.seconds = est.seconds + kills * Rec.SECONDS_PER_KILL
+                    est.seconds = est.seconds + kills * perKill
                     if mob then est.mobXP = est.mobXP + kills * Rec.MobXP(mob.maxLevel, level, mob.elite) end
                 else
                     est.seconds = est.seconds + n * Rec.SECONDS_PER_PICKUP

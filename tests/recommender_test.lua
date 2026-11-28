@@ -875,6 +875,8 @@ do
         "time to level from the plan's XP rate")
     est = Rec.EstimateXP(plan, {level = 36, xp = 25000, xpMax = 30000, rested = 0})
     check(est.reachesLevel, "a plan worth more than what's left to level says so")
+    local paced = Rec.EstimateXP(plan, {level = 36, xp = 0, xpMax = 1, pace = {secondsPerKill = 40}})
+    check(math.abs(paced.seconds - (120 + 60 + 18 * 40 + 2 * 15)) < 0.01, "your measured kill time replaces the default")
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

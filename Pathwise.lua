@@ -194,6 +194,7 @@ local function computePlan(force)
         plan.xp = Rec.EstimateXP(plan, {
             level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player"),
             rested = GetXPExhaustion and GetXPExhaustion() or 0,
+            pace = ns.Pace.Calibration(),
         })
     end
     plan.phases = phases
@@ -346,7 +347,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
             "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
-            "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED"}) do
+            "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" then
@@ -358,7 +359,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
                 ns.ScheduleRefresh(0)
             end)
         end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        ns.Pace.OnFightStart()
+    elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
+        -- One per kill that gives XP. Only counted, never read: in combat its text may be hidden.
+        ns.Pace.OnXPGain()
     elseif event == "PLAYER_REGEN_ENABLED" then
+        -- Read the XP bar a moment after the fight, once the last kill's XP has landed.
+        After(1, function() ns.Pace.OnFightEnd() end)
         if refreshAfterCombat and ns.state.ready then
             local forced = refreshAfterCombat == "force"
             refreshAfterCombat = false
@@ -497,6 +505,20 @@ SlashCmdList.PATHWISE = function(msg)
                 known, maps, ns.Geo.groundSpeed))
             if known == 0 then print("  talk to any flight master once to record the paths you know.") end
         end
+    elseif cmd == "pace" then
+        if arg == "reset" then
+            ns.Pace.Reset()
+            print("kill timing forgotten; it will be learned again from your next fights.")
+        else
+            local p, seen = ns.Pace.Calibration()
+            if p then
+                print(string.format("from your last %d fights: %.0f s a kill (walk to the mob included), %d XP a kill, %d mob XP an hour.",
+                    p.fights, p.secondsPerKill, p.xpPerKill, p.mobXPPerHour))
+            else
+                print(string.format("timed %d fight(s) so far; estimates use %d s a kill until there are 5.",
+                    seen, Rec.SECONDS_PER_KILL))
+            end
+        end
     elseif cmd == "errors" then
         if arg == "clear" then
             ns.ClearErrors()
@@ -531,6 +553,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw recipes  - recipes Pathwise knows you can craft")
         print("  /pw sources  - which data addons Pathwise is using")
         print("  /pw errors  - Pathwise's error log, ready to copy (/pw errors clear to empty it)")
+        print("  /pw pace  - your measured kill speed and mob XP (/pw pace reset to start over)")
         print("  /pw reset  - move the window back to its default spot")
         print("  /pw check  - compare your map position with Pathwise's zone mapping")
         print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")

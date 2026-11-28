@@ -72,7 +72,10 @@ local function pump()
     error("pump: jobs never finished")
 end
 UnitLevel = function() return 10 end
-UnitXP = function() return 2000 end
+local playerXP = 2000
+UnitXP = function() return playerXP end
+local gameTime = 1000
+GetTime = function() return gameTime end
 GetSubZoneText = function() return "Mirage Raceway" end
 local inCombat = false
 InCombatLockdown = function() return inCombat end
@@ -295,6 +298,27 @@ end
 print("Events and slash commands")
 ---------------------------------------------------------------------------------------------------
 
+-- Kill timing is learned from real fights: 5 fights of 1 kill, 20 s apart, each 15 s long, 100 XP.
+check(ns.Pace.Calibration() == nil, "no kill timing before any fights")
+for _ = 1, 5 do
+    gameTime = gameTime + 20
+    inCombat = true
+    onEvent(eventFrame, "PLAYER_REGEN_DISABLED")
+    onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
+    gameTime = gameTime + 15
+    playerXP = playerXP + 100
+    inCombat = false
+    onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+    pump()
+end
+local pace = ns.Pace.Calibration()
+check(pace and pace.fights == 5 and pace.xpPerKill == 100, "five fights timed, 100 XP a kill")
+check(pace and math.abs(pace.secondsPerKill - 35) < 5, string.format("about 35 s a kill, walk included (%.1f)", pace and pace.secondsPerKill or -1))
+SlashCmdList.PATHWISE("refresh")
+pump()
+check(ns.state.plan.xp.pace == pace or (ns.state.plan.xp.pace and ns.state.plan.xp.pace.fights == 5),
+    "the plan's time estimate uses your kill timing")
+
 -- Errors are logged and announced once in chat, never raised.
 local chatBefore = #chat
 local boom = ns.Safe("test", function() error("kaboom") end)
@@ -360,7 +384,7 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()
