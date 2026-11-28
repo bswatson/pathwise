@@ -238,6 +238,14 @@ local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
+local woven = {}
+for _, stop in ipairs(plan.stops) do
+    for _, step in ipairs(stop.steps) do
+        if step.task.suggested then woven[step.task.questId .. ":" .. step.task.kind] = true end
+    end
+end
+check(woven["2:pickup"] and woven["2:objective"] and woven["2:turnin"],
+    "the suggested quest is part of the plan: pickup, objective and hand-in are stops")
 local nearby
 for _, s in ipairs(plan.suggestions) do if s.questId == 2 then nearby = s end end
 check(nearby and nearby.gear and nearby.gear.name == "Sturdy Shield" and nearby.gear.percent == 0.2,

@@ -139,12 +139,14 @@ end
 -- Building tasks
 ---------------------------------------------------------------------------------------------------
 
--- Adds the tasks for a quest you do not have yet (a follow-up), chained after `afterId`.
-local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth)
+-- Adds the tasks for a quest you do not have yet (a follow-up, or a suggested pickup), chained after
+-- `afterId` when given. `pickupOnly` plans just the pickup: an attunement step you should collect now
+-- even though its work (a dungeon, say) is not something to route through solo.
+local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
     -- Only plan follow-ups you could actually finish now.
-    if not Rec.CanComplete(questId, ctx.level, ctx.settings) then return end
+    if not pickupOnly and not Rec.CanComplete(questId, ctx.level, ctx.settings) then return end
     local src = S()
     local name = src.QuestName(questId)
     local starters = src.StarterPoints(questId)
@@ -156,7 +158,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth)
         who = src.StarterName(questId), from = fromQuestName,
     }
     tasks[#tasks + 1] = pickup
-    if #pickup.candidates == 0 then return end
+    if #pickup.candidates == 0 or pickupOnly then return end
 
     -- Only plan the follow-up's work if it happens roughly in the same area; otherwise just note it.
     local anchor = pickup.candidates[1]
@@ -202,7 +204,8 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth)
 end
 
 ---@return table[] tasks, table info
-function Rec.BuildTasks(log, player, level, settings)
+---@param extra table[]? suggestions (Rec.Suggest) to weave into the plan as quests to pick up and do
+function Rec.BuildTasks(log, player, level, settings, extra)
     local src = S()
     local tasks = {}
     local ctx = {player = player, level = level, settings = settings, projected = {}}
@@ -264,6 +267,14 @@ function Rec.BuildTasks(log, player, level, settings)
             end
         end
     end
+    -- Quests worth picking up become part of the route, like follow-ups: pick up, do, hand in.
+    for _, s in ipairs(extra or {}) do
+        ns.Yield()
+        local before = #tasks
+        local pickupOnly = s.attunement ~= nil and not Rec.CanComplete(s.questId, level, settings)
+        addProjected(tasks, ctx, s.questId, nil, nil, 1, pickupOnly)
+        for i = before + 1, #tasks do tasks[i].suggested = s end
+    end
     return tasks, info
 end
 
@@ -273,7 +284,8 @@ end
 
 ---@param mark fun(phase: string)? called after each phase, for /pw timing
 ---@param log table[]? the quest log, if the caller already read it
-function Rec.Plan(settings, mark, log)
+---@param extra table[]? suggestions to include in the route (see Rec.BuildTasks)
+function Rec.Plan(settings, mark, log, extra)
     mark = mark or function() end
     local src = S()
     local player = src.PlayerPosition()
@@ -284,7 +296,7 @@ function Rec.Plan(settings, mark, log)
     -- No pcall around anything that calls ns.Yield: the game's Lua cannot pause inside a pcall.
     local attunements = Rec.Attunements(level)
     mark("attunements")
-    local tasks, info = Rec.BuildTasks(log, player, level, settings)
+    local tasks, info = Rec.BuildTasks(log, player, level, settings, extra)
     for _, t in ipairs(tasks) do
         t.attunement = Rec.attunementQuests and Rec.attunementQuests[t.questId]
         t.isNew = src.IsNewContent(t.questId)

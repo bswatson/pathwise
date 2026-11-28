@@ -808,5 +808,41 @@ do
     ns.Market, ns.Gathering, GetNumSkillLines, GetSkillLineInfo = nil, nil, nil, nil
 end
 
+---------------------------------------------------------------------------------------------------
+print("Suggestions woven into the plan")
+---------------------------------------------------------------------------------------------------
+do
+    local function camp(x, y) return {P(x, y), P(x + 5, y), P(x, y + 5)} end
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [1101] = {name = "In the log", finisher = {P(600, 0)}},
+            [1102] = {name = "On the way", level = 10, req = 8, area = ZONE_A, starter = {P(300, 0)},
+                      finisher = {P(300, 0)}, objectives = {{text = "Boars", points = camp(320, 20)}}},
+            [1103] = {name = "Dungeon attunement", level = 10, req = 8, area = ZONE_A, starter = {P(500, 0)},
+                      finisher = {P(500, 0)}, objectives = {}, needs = {{kind = "kill", mobs = {
+                          {name = "Boss", minLevel = 14, maxLevel = 14, elite = true}}}}},
+        },
+    }
+    world.log = {logEntry(1101, "In the log", 1)}
+    ns.Source = fakeSource(world)
+    local extra = {{questId = 1102, level = 10}, {questId = 1103, level = 10, attunement = "Some Raid"}}
+    local plan = Rec.Plan(settings(), nil, world.log, extra)
+    local pos, tasks = {}, {}
+    local i = 0
+    for _, stop in ipairs(plan.stops) do
+        for _, step in ipairs(stop.steps) do
+            i = i + 1
+            pos[step.task.id] = i
+            tasks[step.task.id] = step.task
+        end
+    end
+    check(pos["1102:pickup"] and pos["1102:obj1"] and pos["1102:turnin"], "a suggested quest becomes pickup, objective and hand-in")
+    check(pos["1102:pickup"] < pos["1102:obj1"] and pos["1102:obj1"] < pos["1102:turnin"], "in that order")
+    check(pos["1102:turnin"] < pos["1101:turnin"], "and fitted into the route on the way to your own hand-in")
+    check(tasks["1102:pickup"].suggested == extra[1], "its steps carry why it was suggested")
+    check(pos["1103:pickup"] and not pos["1103:turnin"], "an attunement step needing a group: pick it up, no work routed")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

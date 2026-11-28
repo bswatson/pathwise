@@ -143,8 +143,14 @@ local function computePlan(force)
     lastInputs = sig
     local plan = Rec.Plan(settings, mark, log)
     if not plan.error then
-        plan.suggestions = Rec.Suggest(plan, settings)
+        -- Suggestions are found along the route of your own quests, then woven into it: the route is
+        -- planned again with them in, so their pickups, work and hand-ins become stops like the rest.
+        local suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
+        if #suggestions > 0 then
+            plan = Rec.Plan(settings, mark, log, suggestions)
+        end
+        plan.suggestions = suggestions
         plan.zones = Rec.ZoneAdvice(plan, settings)
         plan.dungeons = Rec.DungeonAdvice(plan.level, settings)
         mark("dungeons and zones")

@@ -165,22 +165,34 @@ end
 
 local function stepText(step)
     local t = step.task
-    local quest = marks(t.attunement, t.isNew, t.gear) .. t.name
+    local s = t.suggested
+    local quest = marks(t.attunement, t.isNew, t.gear or (s and s.gear)) .. t.name
+    -- Follow-ups of your quests read "next:", quests Pathwise adds for you read "new quest:".
+    local prefix = s and c("pickup", "new quest: ") or (t.projected and c("projected", "next: ") or "")
     if t.kind == "turnin" then
         local verb = t.ready and c("turnin", "Hand in") or c("turnin", "Then hand in")
         local line = verb .. " " .. quest
         if t.offRoute then line = line .. c("warn", " (" .. t.offRoute[1] .. " first)") end
-        if t.projected then line = c("projected", "next: ") .. line end
-        return line
+        return prefix .. line
     elseif t.kind == "pickup" then
-        local line = c("pickup", "Pick up") .. " " .. quest
+        local line = c("pickup", "Pick up") .. " " .. (s and string.format("[%d] ", s.level or 0) or "") .. quest
         if t.leadsAway then line = line .. c("note", " - continues in " .. ns.Source.ZoneName(t.leadsTo)) end
-        return c("projected", "next: ") .. line
+        return prefix .. line
     else
         local line = c("objective", t.text or "Objective") .. (t.progress and (" " .. t.progress) or "")
-        if t.projected then line = c("projected", "next: ") .. line end
-        return line
+        return prefix .. line
     end
+end
+
+---Why Pathwise added a quest to your plan (see Rec.Suggest).
+local function suggestionLines(tip, s)
+    tip[#tip + 1] = c("pickup", "Added to your plan: worth picking up on the way.")
+    if s.giver then tip[#tip + 1] = "Given by " .. s.giver .. (s.areaId and (" in " .. ns.Source.ZoneName(s.areaId)) or "") end
+    if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ".") end
+    if s.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever: ranked higher.") end
+    if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %d XP", s.xp) end
+    if s.gear then tip[#tip + 1] = c("turnin", "Ranked higher for its gear reward.") end
+    if s.startDistance then tip[#tip + 1] = "Extra travel it adds: about " .. travelTime(s.detour) end
 end
 
 local function stepTooltip(step)
@@ -189,16 +201,19 @@ local function stepTooltip(step)
     if t.kind == "turnin" then
         tip[#tip + 1] = (t.ready and "Ready to hand in" or "Hand in after the objectives") .. (t.who and (" to " .. t.who) or "")
         for _, need in ipairs(t.offRoute or {}) do tip[#tip + 1] = c("warn", "Before that: " .. need) end
-    elseif t.kind == "pickup" then
+    elseif t.kind == "pickup" and not t.suggested then
         tip[#tip + 1] = "Follow-up of " .. (t.from or "a quest in your log") .. (t.who and (", from " .. t.who) or "")
         tip[#tip + 1] = "Not in your log yet: planned so you don't have to come back later."
+    elseif t.kind == "pickup" then
+        tip[#tip + 1] = "Pick it up" .. (t.who and (" from " .. t.who) or "")
     else
         tip[#tip + 1] = (t.text or "Objective") .. (t.progress and (" (" .. t.progress .. ")") or "")
-        if t.projected then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end
+        if t.projected and not t.suggested then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end
     end
     if t.attunement then tip[#tip + 1] = c("dungeon", "Step toward " .. t.attunement .. ".") end
     if t.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever.") end
-    gearLines(tip, t.gear)
+    gearLines(tip, t.gear or (t.suggested and t.suggested.gear))
+    if t.suggested then suggestionLines(tip, t.suggested) end
     tip[#tip + 1] = t.projected and "Click to show it on the map." or "Click to open it in your quest log and on the map."
     return tip
 end
@@ -288,38 +303,9 @@ function UI.Render(plan)
             end
         end
 
-        -- Suggestions
-        gap()
-        addLine(c("header", "Worth picking up on the way"))
-        local sugg = plan.suggestions or {}
+        -- Quests worth picking up are woven into the stops above (marked "new quest").
         if not ns.Recommender.zoneIndex then
-            addLine(c("note", "Reading the quest database..."), 1)
-        elseif #sugg == 0 then
-            addLine(c("note", "Nothing that fits your route."), 1)
-        end
-        for _, s in ipairs(sugg) do
-            local where
-            if s.startAnchor and s.startAnchor.stop then
-                where = "giver at stop " .. s.startAnchor.stop .. ", +" .. travelTime(s.detour)
-            elseif s.startDistance then
-                where = "giver " .. travelTime(s.startDistance) .. " away, +" .. travelTime(s.detour)
-            else
-                where = "in " .. ns.Source.ZoneName(s.areaId)
-            end
-            local tip = {
-                string.format("[%d] %s", s.level, s.name),
-                "Given by " .. (s.giver or "?") .. " in " .. ns.Source.ZoneName(s.areaId),
-            }
-            if s.attunement then tip[#tip + 1] = c("dungeon", "Next step toward " .. s.attunement .. ": always listed, wherever it is.") end
-            if s.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever: ranked higher.") end
-            if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %d XP", s.xp) end
-            gearLines(tip, s.gear)
-            if s.gear then tip[#tip + 1] = c("turnin", "Ranked higher for its gear reward.") end
-            if s.startDistance then tip[#tip + 1] = "Extra travel if you add it: about " .. travelTime(s.detour) end
-            if s.objAnchor and s.objAnchor.stop then tip[#tip + 1] = "Its objectives are near stop " .. s.objAnchor.stop .. "." end
-            tip[#tip + 1] = "Click to show it on the map."
-            addLine(marks(s.attunement, s.isNew, s.gear) .. string.format("[%d] %s", s.level, s.name) .. c("note", "  " .. where), 1, tip,
-                function() showQuest(s.questId, s.areaId) end)
+            addLine(c("note", "Reading the quest database: quests worth picking up will join the plan shortly."), 1)
         end
 
         -- Attunements and dungeon keys
