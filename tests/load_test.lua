@@ -153,6 +153,7 @@ local modules = {
         Get = function(id) return log[id] end,
     },
     QuestieLib = {GetEffectiveQuestLevel = function() return 10, 8 end},
+    QuestXP = {GetQuestLogRewardXP = function() return 1000 end},
     QuestiePlayer = {
         HasRequiredRace = function() return true end,
         HasRequiredClass = function() return true end,
