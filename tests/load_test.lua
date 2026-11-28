@@ -342,6 +342,18 @@ check(ns.Market.CraftedBy(2840) == "Mining" and ns.Market.CraftedBy(2842) == "Mi
 check(ns.Market.CraftedBy(3576) == nil, "a recipe you haven't learned is not counted")
 GetProfessions, GetProfessionInfo, C_TradeSkillUI = nil, nil, nil
 
+-- A kill or a bag change re-plans soon, even if nothing in the quest log changed.
+gameTime = gameTime + 10
+local planBeforeLoot = ns.state.plan
+onEvent(eventFrame, "BAG_UPDATE_DELAYED")
+pump()
+check(ns.state.plan ~= planBeforeLoot, "an item in or out of your bags re-plans")
+gameTime = gameTime + 10
+local planBeforeKill = ns.state.plan
+onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
+pump()
+check(ns.state.plan ~= planBeforeKill, "a kill re-plans")
+
 -- Errors are logged and announced once in chat, never raised.
 local chatBefore = #chat
 local boom = ns.Safe("test", function() error("kaboom") end)

@@ -118,6 +118,8 @@ end
 -- The quest log changes constantly while you quest (every kill and loot fires QUEST_LOG_UPDATE), so
 -- re-planning is debounced: it waits for things to settle, and never runs more often than this.
 local MIN_INTERVAL = 6       -- seconds between automatic re-plans
+local PROGRESS_INTERVAL = 2  -- ... after a kill or a bag change, which you want to see right away
+local progressGeneration = 0 -- bumped by kills and bag changes, so they are never skipped as "no change"
 local lastRefreshAt = -1000
 local refreshTimerPending = false
 local refreshAgain = false
@@ -143,6 +145,7 @@ local function inputSignature(log)
         Rec.LogSignature(log), UnitLevel("player"), table.concat(settingsSig, ","),
         ns.Flights.Count(), string.format("%.1f", ns.Geo.groundSpeed),
         tostring(Rec.zoneIndex ~= nil), tostring(Rec.zoneSummary), Rec.cacheGeneration, gearGeneration,
+        progressGeneration,
     }, "|")
 end
 
@@ -250,10 +253,11 @@ function ns.Refresh()
 end
 
 ---Re-plan after `delay` seconds, at most once per MIN_INTERVAL. Repeated calls fold into one.
-function ns.ScheduleRefresh(delay)
+---@param soon boolean? progress you just made (a kill, an item): allow a re-plan sooner
+function ns.ScheduleRefresh(delay, soon)
     if refreshTimerPending then return end
     refreshTimerPending = true
-    local wait = math.max(delay or 1, lastRefreshAt + MIN_INTERVAL - now())
+    local wait = math.max(delay or 1, lastRefreshAt + (soon and PROGRESS_INTERVAL or MIN_INTERVAL) - now())
     After(wait, function()
         refreshTimerPending = false
         startRefresh()
@@ -354,7 +358,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
             "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
-            "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN"}) do
+            "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN",
+            "BAG_UPDATE_DELAYED"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
@@ -377,13 +382,24 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
         -- One per kill that gives XP. Only counted, never read: in combat its text may be hidden.
         ns.Pace.OnXPGain()
+        -- A kill: plan again (in combat this waits for the fight to end, see startRefresh).
+        if ns.state.ready then
+            progressGeneration = progressGeneration + 1
+            ns.ScheduleRefresh(0.5, true)
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        -- Something entered or left your bags: a quest item looted, used, sold, banked or mailed.
+        if ns.state.ready then
+            progressGeneration = progressGeneration + 1
+            ns.ScheduleRefresh(0.5, true)
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         -- Read the XP bar a moment after the fight, once the last kill's XP has landed.
         After(1, function() ns.Pace.OnFightEnd() end)
         if refreshAfterCombat and ns.state.ready then
             local forced = refreshAfterCombat == "force"
             refreshAfterCombat = false
-            if forced then ns.Refresh() else ns.ScheduleRefresh(0.5) end
+            if forced then ns.Refresh() else ns.ScheduleRefresh(0.5, true) end
         end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         if ns.state.ready then
