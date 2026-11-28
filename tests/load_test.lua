@@ -189,6 +189,8 @@ Attune_Data = {
         {ID_ATTUNE = "180", ID = "10", TYPE = "Pick Up", ID_WOWHEAD = "3", STAGE = "20"},
     },
 }
+-- Attune's saved progress: keyed by name (and surname on Forever), done flags stored as 1.
+Attune_DB = {toons = {["Brian"] = {done = {["20-30"] = 1}, attuned = {["20"] = 50, ["5150"] = 100}}}}
 local journalOpened
 ForeverDungeonJournal_NS = {
     DB = {["Wailing Caverns"] = {level = "8-24", location = "The Barrens", icon = "Interface\\Icons\\X",
@@ -291,6 +293,10 @@ for _, a in ipairs(plan.attuneOverview or {}) do
 end
 check(cards["Brutal Armor"] and not cards["Bear Form"] and not cards["Cozy Sleeping Bag"],
     "only your own class's quests, keys and raids: not other classes' or Attune's misc list")
+local brutal
+for _, a in ipairs(plan.attuneOverview or {}) do if a.name == "Brutal Armor" then brutal = a end end
+check(brutal and brutal.status == "done", "a chain Attune has at 100% for you shows as done")
+check(mcCard and mcCard.percent == 50 and mcCard.done == 1, "your progress comes from Attune's saved data for your character")
 check(mcCard and mcCard.status == "ready" and mcCard.next[1] and mcCard.next[1].state == "pickup"
     and mcCard.next[1].questId == 7848, "Attune's Molten Core chain: level reached, next step is to pick up the quest")
 ns.UI.ShowTab("attunements")

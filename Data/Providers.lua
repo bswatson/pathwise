@@ -93,12 +93,20 @@ function Providers.AttuneProgress()
         return nil
     end
     local faction = UnitFactionGroup and UnitFactionGroup("player")
-    local key
-    if Attune_CharacterKey then
-        local ok, k = pcall(Attune_CharacterKey, "player")
-        if ok then key = k end
+    -- Attune keys each character the way its own (private) Attune_CharacterKey does: on Forever the
+    -- name and surname ("Lunar Petunar"), elsewhere name-realm.
+    local toons = type(Attune_DB) == "table" and type(Attune_DB.toons) == "table" and Attune_DB.toons or {}
+    local name, extra = UnitName("player")
+    local toon = (extra and extra ~= "" and toons[name .. " " .. extra]) or toons[name]
+    if not toon and name then
+        for k, t in pairs(toons) do
+            if type(k) == "string" and (k:sub(1, #name + 1) == name .. " " or k:sub(1, #name + 1) == name .. "-") then
+                toon = t
+                break
+            end
+        end
     end
-    local toon = key and type(Attune_DB) == "table" and type(Attune_DB.toons) == "table" and Attune_DB.toons[key] or {}
+    toon = toon or {}
     local doneFlags, percents = toon.done or {}, toon.attuned or {}
     local _, myClass = UnitClass("player")
     local okGroups, raids, keys = pcall(function() return L["RAIDS"], L["KEYS"] end)
@@ -127,7 +135,7 @@ function Providers.AttuneProgress()
                 if id ~= "0" then after[#after + 1] = id end
             end
             local step = {id = s.ID, type = s.TYPE, target = tonumber(s.ID_WOWHEAD), location = s.LOCATION,
-                text = s.STEP, done = doneFlags[s.ID_ATTUNE .. "-" .. s.ID] == true, after = after,
+                text = s.STEP, done = (doneFlags[s.ID_ATTUNE .. "-" .. s.ID] or false) ~= false, after = after,
                 stage = tonumber(s.STAGE) or 0}
             entry.steps[#entry.steps + 1] = step
             if s.TYPE ~= "End" then
