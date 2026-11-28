@@ -55,7 +55,20 @@ local function jobWork()
     return currentJob and (currentJob.cpu + debugprofilestop() - sliceStart) or 0
 end
 
+-- In combat, WoW Forever hides some values from addons ("secret" values: your speed, and possibly
+-- position and more), and comparing one is an error. So Pathwise does no work in combat at all:
+-- jobs pause, the ticker skips, and a re-plan asked for in combat runs once the fight is over.
+local function inCombat()
+    return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+end
+ns.InCombat = inCombat
+
+local function isSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) or false
+end
+
 local function runJobs()
+    if inCombat() then return end
     local deadline = debugprofilestop() + FRAME_BUDGET_MS
     while #jobs > 0 and debugprofilestop() < deadline do
         local job = jobs[1]
@@ -200,8 +213,14 @@ local function finishRefresh(job, plan)
     end
 end
 
+local refreshAfterCombat = false
+
 startRefresh = function(force)
     if not ns.state.ready or not ns.settings.shown then return end
+    if inCombat() then
+        refreshAfterCombat = (force and "force") or refreshAfterCombat or "auto"
+        return
+    end
     local plan
     local started = ns.RunJob("refresh", function() plan = computePlan(force) end,
         function(job) finishRefresh(job, plan) end,
@@ -253,7 +272,7 @@ end
 local function sampleGroundSpeed()
     if not GetUnitSpeed or (UnitOnTaxi and UnitOnTaxi("player")) or (IsSwimming and IsSwimming()) then return end
     local speed = GetUnitSpeed("player")
-    if speed and speed > ns.Geo.groundSpeed + 0.5 and speed < 20 then
+    if speed and not isSecret(speed) and speed > ns.Geo.groundSpeed + 0.5 and speed < 20 then
         ns.Geo.SetGroundSpeed(speed)
         ns.ScheduleRefresh(0.5)
     end
@@ -265,7 +284,7 @@ end
 
 -- Re-plan once you have walked a fair distance, since the plan starts from where you stand.
 C_Timer.NewTicker(4, function()
-    if not ns.state.ready then return end
+    if not ns.state.ready or inCombat() then return end
     sampleGroundSpeed()
     if not (UnitOnTaxi and UnitOnTaxi("player")) then ns.Places.Record(Source.PlayerPosition()) end
     if not ns.settings.shown or not lastPlanPos or (UnitOnTaxi and UnitOnTaxi("player")) then return end
@@ -319,7 +338,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
             "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
-            "SKILL_LINES_CHANGED"}) do
+            "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" then
@@ -330,6 +349,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
                 Rec.ClearCaches()
                 ns.ScheduleRefresh(0)
             end)
+        end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if refreshAfterCombat and ns.state.ready then
+            local forced = refreshAfterCombat == "force"
+            refreshAfterCombat = false
+            if forced then ns.Refresh() else ns.ScheduleRefresh(0.5) end
         end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         if ns.state.ready then
@@ -438,6 +463,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("Pathwise never uses more than " .. FRAME_BUDGET_MS .. " ms of a frame. /pw hides the window and stops re-planning.")
     elseif cmd == "check" then
         if not ns.state.ready then print("not started yet.") return end
+        if inCombat() then print("try again after combat: positions are hidden from addons during a fight.") return end
         local c = Source.PositionCheck()
         if not c then print("your position is unknown here.") return end
         local function f(v) return v and string.format("%.2f", v) or "?" end

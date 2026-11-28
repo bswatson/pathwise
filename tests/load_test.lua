@@ -295,8 +295,21 @@ end
 print("Events and slash commands")
 ---------------------------------------------------------------------------------------------------
 
--- In combat the window keeps its rows (they are secure target buttons) and redraws afterwards.
+-- In combat Pathwise does nothing (some values are secret then); a re-plan waits for the fight to end.
 inCombat = true
+issecretvalue = function() return true end
+local planBeforeFight = ns.state.plan
+SlashCmdList.PATHWISE("refresh")
+pump()
+check(ns.state.plan == planBeforeFight, "no re-planning during combat")
+inCombat = false
+issecretvalue = nil
+onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+pump()
+check(ns.state.plan ~= planBeforeFight, "the re-plan asked for in combat runs once it ends")
+inCombat = true
+
+-- In combat the window keeps its rows (they are secure target buttons) and redraws afterwards.
 local okRender = pcall(ns.UI.Render, ns.state.plan)
 check(okRender, "rendering in combat is deferred, not an error")
 SlashCmdList.PATHWISE("")
