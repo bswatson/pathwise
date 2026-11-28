@@ -4,7 +4,7 @@ local _, ns = ...
 local UI = {}
 ns.UI = UI
 
-local WIDTH, MAX_HEIGHT, ROW_HEIGHT = 360, 460, 15
+local WIDTH, MAX_HEIGHT, ROW_HEIGHT = 420, 460, 15
 local frame, scroll, content
 local rows, used = {}, 0
 
@@ -44,7 +44,11 @@ local function getRow()
     used = used + 1
     local row = rows[used]
     if not row then
-        row = CreateFrame("Button", nil, content)
+        -- Secure buttons, so a right-click can /target a quest giver (addons may only target through
+        -- a secure button the player clicks). Their attributes can't change in combat, which is why
+        -- the window waits for combat to end before it redraws (see UI.Render).
+        row = CreateFrame("Button", nil, content, "SecureActionButtonTemplate")
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row:SetHeight(ROW_HEIGHT)
         row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.text:SetPoint("LEFT")
@@ -69,7 +73,10 @@ local function getRow()
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        row:SetScript("OnClick", function(self) if self.onClick then self.onClick() end end)
+        -- HookScript, not SetScript: the secure click handler (the right-click target) must stay.
+        row:HookScript("OnClick", function(self, button)
+            if button ~= "RightButton" and self.onClick then self.onClick() end
+        end)
         rows[used] = row
     end
     row:ClearAllPoints()
@@ -80,13 +87,16 @@ local function getRow()
     return row
 end
 
-local function addLine(text, indent, tooltip, onClick)
+---@param target string? an NPC name: right-clicking the line targets them (when they are in range)
+local function addLine(text, indent, tooltip, onClick, target)
     local row = getRow()
     row.text:SetPoint("LEFT", (indent or 0) * 12, 0)
     row.text:SetText(text)
     row.tooltip = tooltip
     row.onClick = onClick
-    row:EnableMouse(tooltip ~= nil or onClick ~= nil)
+    row:SetAttribute("type2", target and "macro" or nil)
+    row:SetAttribute("macrotext2", target and ("/target " .. target) or nil)
+    row:EnableMouse(tooltip ~= nil or onClick ~= nil or target ~= nil)
     return row
 end
 
@@ -96,11 +106,15 @@ local function gap() addLine("") end
 -- Rendering
 ---------------------------------------------------------------------------------------------------
 
+---"Mirage Raceway, Thousand Needles (78, 77)": the local place name when Pathwise has learned it
+---(see Data/Places.lua), the zone, and the coordinates.
 local function placeText(loc)
     local zone = ns.Source.ZoneName(loc.areaId)
+    local local_ = ns.Places and ns.Places.NameAt(loc)
+    local name = (local_ and local_ ~= zone) and (local_ .. ", " .. zone) or zone
     local x, y = ns.Source.ToZone(loc)
-    if x then return string.format("%s (%.0f, %.0f)", zone, x, y), zone, x, y end
-    return zone, zone
+    if x then return string.format("%s (%.0f, %.0f)", name, x, y), zone, x, y end
+    return name, zone
 end
 
 ---Guides you from stop `first` onward, on request (a click). Pathwise itself never draws arrows:
@@ -207,11 +221,12 @@ local function stepText(step)
     local prefix = s and c("pickup", "new quest: ") or (t.projected and c("projected", "next: ") or "")
     if t.kind == "turnin" then
         local verb = t.ready and c("turnin", "Hand in") or c("turnin", "Then hand in")
-        local line = verb .. " " .. quest
+        local line = verb .. " " .. quest .. (t.who and c("note", " to ") .. c("stop", t.who) or "")
         if t.offRoute then line = line .. c("warn", " (" .. t.offRoute[1] .. " first)") end
         return prefix .. line
     elseif t.kind == "pickup" then
         local line = c("pickup", "Pick up") .. " " .. (s and string.format("[%d] ", s.level or 0) or "") .. quest
+            .. (t.who and c("note", " from ") .. c("stop", t.who) or "")
         if t.leadsAway then line = line .. c("note", " - continues in " .. ns.Source.ZoneName(t.leadsTo)) end
         return prefix .. line
     else
@@ -248,14 +263,25 @@ local function stepTooltip(step)
     end
     if t.attunement then tip[#tip + 1] = c("dungeon", "Step toward " .. t.attunement .. ".") end
     if t.isNew then tip[#tip + 1] = c("flight", "New in WoW Forever.") end
+    if (t.kind == "pickup" or t.kind == "turnin") and t.who then
+        tip[#tip + 1] = c("note", "Right-click to target " .. t.who .. " when they're nearby.")
+    end
     gearLines(tip, t.gear or (t.suggested and t.suggested.gear))
     if t.suggested then suggestionLines(tip, t.suggested) end
     tip[#tip + 1] = t.projected and "Click to show it on the map." or "Click to open it in your quest log and on the map."
     return tip
 end
 
+local pendingPlan
+
 function UI.Render(plan)
     if not frame then return end
+    if InCombatLockdown and InCombatLockdown() then
+        -- Secure rows can't be changed in combat: show this plan once the fight is over.
+        pendingPlan = plan
+        return
+    end
+    pendingPlan = nil
     for i = 1, used do rows[i]:Hide() end
     used = 0
 
@@ -298,7 +324,9 @@ function UI.Render(plan)
             end
             for _, step in ipairs(stop.steps) do
                 local questId, areaId = step.task.questId, stop.loc.areaId
-                addLine(stepText(step), 1, stepTooltip(step), function() showQuest(questId, areaId) end)
+                local t = step.task
+                local npc = (t.kind == "pickup" or t.kind == "turnin") and t.who or nil
+                addLine(stepText(step), 1, stepTooltip(step), function() showQuest(questId, areaId) end, npc)
             end
         end
         if #stops > ns.settings.maxStops then
@@ -459,6 +487,10 @@ end
 function UI.Create()
     if frame then return end
     frame = CreateFrame("Frame", "PathwiseFrame", UIParent, "BackdropTemplate")
+    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    frame:SetScript("OnEvent", function()
+        if pendingPlan then UI.Render(pendingPlan) end
+    end)
     frame:SetSize(WIDTH, 200)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
@@ -513,6 +545,10 @@ end
 function UI.Toggle(show)
     if not frame then
         ns.Print("still waiting for Questie to load.")
+        return
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        ns.Print("the window can't open or close during combat (it holds target buttons). Try again after the fight.")
         return
     end
     if show == nil then show = not frame:IsShown() end

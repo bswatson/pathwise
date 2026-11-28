@@ -6,6 +6,7 @@
 ## Category: Quests
 ## Dependencies: Questie, Attune, ShortestPathForever, Auctionator, Syndicator, Pawn, GearQuestForever
 ## OptionalDeps: QuestieDB, TomTom
+## SavedVariables: PathwisePlaces
 ## SavedVariablesPerCharacter: PathwiseDB
 
 Core\Geo.lua
@@ -15,6 +16,7 @@ Data\Flights.lua
 Data\Attunements.lua
 Data\Market.lua
 Data\Gathering.lua
+Data\Places.lua
 Data\Providers.lua
 Core\Recommender.lua
 UI\Panel.lua

@@ -267,6 +267,7 @@ end
 C_Timer.NewTicker(4, function()
     if not ns.state.ready then return end
     sampleGroundSpeed()
+    if not (UnitOnTaxi and UnitOnTaxi("player")) then ns.Places.Record(Source.PlayerPosition()) end
     if not ns.settings.shown or not lastPlanPos or (UnitOnTaxi and UnitOnTaxi("player")) then return end
     local pos = Source.PlayerPosition()
     if pos and (pos.inst ~= lastPlanPos.inst or ns.Geo.Straight(pos, lastPlanPos) > ns.settings.replanDistance) then

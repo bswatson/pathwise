@@ -73,6 +73,9 @@ local function pump()
 end
 UnitLevel = function() return 10 end
 UnitXP = function() return 2000 end
+GetSubZoneText = function() return "Mirage Raceway" end
+local inCombat = false
+InCombatLockdown = function() return inCombat end
 UnitXPMax = function() return 6000 end
 GetXPExhaustion = function() return 300 end
 SlashCmdList = {}
@@ -242,6 +245,11 @@ check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in 
 check(plan.zones ~= nil, "zone advice computed")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
 check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
+-- Local place names are learned where you stand, and name stops close by.
+ns.Places.Record({x = 400, y = 600, inst = 0})
+check(ns.Places.NameAt({x = 450, y = 640, inst = 0}) == "Mirage Raceway", "a stop 60 yd away takes the local name you saw")
+check(ns.Places.NameAt({x = 900, y = 600, inst = 0}) == nil, "a stop 500 yd away does not")
+check(type(PathwisePlaces) == "table", "place names are saved for all characters")
 local woven = {}
 for _, stop in ipairs(plan.stops) do
     for _, step in ipairs(stop.steps) do
@@ -286,6 +294,14 @@ end
 ---------------------------------------------------------------------------------------------------
 print("Events and slash commands")
 ---------------------------------------------------------------------------------------------------
+
+-- In combat the window keeps its rows (they are secure target buttons) and redraws afterwards.
+inCombat = true
+local okRender = pcall(ns.UI.Render, ns.state.plan)
+check(okRender, "rendering in combat is deferred, not an error")
+SlashCmdList.PATHWISE("")
+check(chat[#chat] and chat[#chat]:find("during combat"), "toggling in combat explains why it waits")
+inCombat = false
 
 -- Standing still with nothing changing (opening the map fires QUEST_LOG_UPDATE, for one): no re-plan.
 local planBefore, skippedBefore = ns.state.plan, ns.stats.skipped or 0
