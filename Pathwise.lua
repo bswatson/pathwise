@@ -218,6 +218,11 @@ local function computePlan(force)
             plan.nextDungeon.inSeconds = Rec.TimeToLevel(plan.nextDungeon.minLevel, plan.rate, me)
         end
         plan.dungeonOverview = Rec.DungeonOverview(plan.level, settings, plan.rate, me)
+        -- Every chain, those still to come included, for the Attunements tab.
+        plan.attunementsAll = Rec.Attunements(plan.level, true)
+        for _, a in ipairs(plan.attunementsAll) do
+            if a.opensAt and a.opensAt > plan.level then a.opensIn = Rec.TimeToLevel(a.opensAt, plan.rate, me) end
+        end
     end
     plan.phases = phases
     return plan

@@ -49,7 +49,7 @@ function Providers.Attunes()
     for _, a in ipairs(data.attunes) do
         local kind = groups[a.GROUP]
         if kind and (a.FACTION == "Both" or a.FACTION == faction) then
-            local entry = {name = a.NAME, kind = kind, quests = {}, steps = {}}
+            local entry = {name = a.NAME, kind = kind, icon = a.ICON, quests = {}, steps = {}}
             local lo, hi = tostring(a.LEVELS or ""):match("(%d+)%s*%-%s*(%d+)")
             entry.minLevel, entry.maxLevel = tonumber(lo), tonumber(hi)
             byId[a.ID] = entry

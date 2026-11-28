@@ -22,5 +22,4 @@ Data\Pace.lua
 Data\Providers.lua
 Core\Recommender.lua
 UI\Panel.lua
-UI\Dungeons.lua
 Pathwise.lua

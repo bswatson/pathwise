@@ -1,0 +1,173 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Pathwise design mockup</title>
+<style>
+  body { margin: 0; padding: 28px; background: #10151c; font-family: "Friz Quadrata TT", Georgia, serif; color: #fff; }
+  h1 { font: 600 20px Georgia, serif; color: #ffd100; margin: 0 0 4px; }
+  p.lead { color: #b8b8b8; font: 14px -apple-system, sans-serif; margin: 0 0 22px; max-width: 1180px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; }
+  .caption { color: #b8b8b8; font: 13px -apple-system, sans-serif; margin-top: 10px; width: 380px; line-height: 1.4; }
+  /* ButtonFrameTemplate look: stone border, dark inset, portrait top-left, tabs below */
+  .win { position: relative; width: 380px; background: linear-gradient(#2a2622, #1c1916); border: 3px solid #6b5a3c;
+         border-radius: 6px; box-shadow: 0 0 0 2px #1a1410, 0 10px 30px rgba(0,0,0,.6); padding-top: 26px; }
+  .portrait { position: absolute; left: -14px; top: -14px; width: 58px; height: 58px; border-radius: 50%;
+              background: radial-gradient(circle at 40% 35%, #c9a46b, #5b3d1f); border: 3px solid #8a7146; box-shadow: 0 0 0 2px #2a1e12; }
+  .title { position: absolute; top: 5px; left: 0; right: 0; text-align: center; color: #ffd100; font-size: 13px; }
+  .close { position: absolute; top: 3px; right: 5px; width: 18px; height: 18px; border-radius: 3px; background: #7a1a12;
+           color: #ffd100; font: bold 13px sans-serif; text-align: center; line-height: 18px; border: 1px solid #c9a46b; }
+  .inset { margin: 6px 8px 8px; background: #0e0c0b; border: 1px solid #3c3227; border-radius: 3px; padding: 8px; min-height: 470px; }
+  .summary { background: linear-gradient(#2b241b, #1a1510); border: 1px solid #4b3d2a; border-radius: 3px; padding: 7px 9px; margin-bottom: 8px; }
+  .lvl { display: flex; justify-content: space-between; font-size: 13px; color: #ffd100; }
+  .lvl span.r { color: #fff; font-size: 12px; }
+  .xpbar { position: relative; height: 10px; background: #111; border: 1px solid #555; margin: 5px 0 6px; }
+  .xpbar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 48%; background: linear-gradient(#b25fd8, #6a1f99); }
+  .xpbar .rest { position: absolute; left: 48%; top: 0; bottom: 0; width: 12%; background: rgba(80,120,255,.55); }
+  .sub { font-size: 12px; color: #d0d0d0; }
+  .sub b { color: #ff9966; font-weight: normal; }
+  .stop { margin-top: 8px; }
+  .stophead { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #ffd100; }
+  .num { width: 18px; height: 18px; border-radius: 50%; background: #3a2c18; border: 1px solid #c9a46b; color: #ffd100;
+         font-size: 11px; text-align: center; line-height: 18px; }
+  .stophead .t { margin-left: auto; color: #9a9a9a; font-size: 11px; }
+  .step { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 0 2px 24px; color: #fff; }
+  .ic { width: 14px; text-align: center; font-weight: bold; font-family: sans-serif; }
+  .ic.bang { color: #ffd100; } .ic.q { color: #ffd100; } .ic.dot { color: #c8c8c8; } .ic.dg { color: #ff9966; } .ic.fly { color: #6fd0ff; }
+  .prog { margin-left: auto; color: #fff; font-size: 11px; }
+  .npc { color: #9a9a9a; }
+  .tag { font: 9px -apple-system, sans-serif; padding: 0 4px; border-radius: 2px; margin-left: 4px; }
+  .tag.new { background: #1f5d2c; color: #b6ffbf; } .tag.gear { background: #5d4a12; color: #ffe08a; } .tag.dg { background: #5a2a17; color: #ffc0a0; }
+  .yellow { color: #ffd100; } .green { color: #40c040; } .orange { color: #ff8040; } .red { color: #ff2020; } .grey { color: #808080; }
+  .section { margin-top: 12px; display: flex; align-items: center; gap: 6px; color: #ffd100; font-size: 12px; border-top: 1px solid #3c3227; padding-top: 6px; }
+  .pm { width: 12px; height: 12px; border: 1px solid #c9a46b; color: #ffd100; font: bold 11px/10px sans-serif; text-align: center; }
+  .tabs { display: flex; gap: 2px; margin: 0 0 -38px 14px; position: relative; top: 1px; }
+  .tab { padding: 6px 14px 8px; background: linear-gradient(#2a241c, #17130f); border: 2px solid #6b5a3c; border-top: none;
+         border-radius: 0 0 6px 6px; color: #ffd100; font-size: 12px; }
+  .tab.on { background: linear-gradient(#3a3022, #2a241c); color: #fff; }
+  .wrap { padding-bottom: 40px; }
+  .card { background: linear-gradient(#211b14, #15110d); border: 1px solid #4b3d2a; border-radius: 3px; padding: 6px 8px; margin-bottom: 7px; }
+  .cardhead { display: flex; align-items: center; gap: 8px; }
+  .dicon { width: 30px; height: 30px; border: 1px solid #8a7146; border-radius: 3px; background: linear-gradient(135deg, #5b3d1f, #241a10); }
+  .dname { color: #ffd100; font-size: 13px; } .band { color: #9a9a9a; font-size: 11px; }
+  .pill { margin-left: auto; font: 10px -apple-system, sans-serif; padding: 2px 6px; border-radius: 8px; }
+  .pill.now { background: #1f5d2c; color: #b6ffbf; } .pill.soon { background: #1f3a5d; color: #b6d8ff; } .pill.last { background: #5d2a12; color: #ffc9a8; }
+  .btn { display: inline-block; font-size: 10px; color: #ffd100; background: linear-gradient(#7a1a12, #4a0f0a); border: 1px solid #c9a46b;
+         border-radius: 3px; padding: 1px 7px; margin-left: 6px; }
+  .pbar { height: 8px; background: #111; border: 1px solid #555; margin: 4px 0; position: relative; }
+  .pbar .fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#e0b030, #9a6a10); }
+</style></head>
+<body>
+<h1>Pathwise: design proposal</h1>
+<p class="lead">One window built on Blizzard's own ButtonFrameTemplate (stone border, portrait, title, inset), like the
+quest log and Dungeon Journal, with three tabs along the bottom. Quest names use the game's difficulty colours,
+quest givers get the yellow ! and hand-ins the yellow ? you know from NPCs, and headers expand and collapse like the quest log.
+Fonts, buttons, scroll bars and tooltips are the game's own.</p>
+<div class="row">
+
+<!-- PLAN -->
+<div>
+<div class="wrap">
+<div class="win">
+  <div class="portrait"></div><div class="title">Pathwise</div><div class="close">x</div>
+  <div class="inset">
+    <div class="summary">
+      <div class="lvl">Level 37 <span class="r">1 h 10 min to level 38</span></div>
+      <div class="xpbar"><div class="fill"></div><div class="rest"></div></div>
+      <div class="sub">28,700 XP / hour at your pace &middot; <b>Run now:</b> Razorfen Downs &middot; Krol'dok at 40 in ~6 h</div>
+    </div>
+    <div class="stop">
+      <div class="stophead"><div class="num">1</div>Mirage Raceway, Thousand Needles<span class="t">1 min</span></div>
+      <div class="step"><span class="ic q">?</span><span class="yellow">A Bump in the Road</span><span class="npc">&nbsp;Trackmaster Zherin</span></div>
+      <div class="step"><span class="ic bang">!</span><span class="yellow">Goblin Sponsorship</span><span class="npc">&nbsp;Pozzik</span><span class="tag new">NEW</span></div>
+    </div>
+    <div class="stop">
+      <div class="stophead"><div class="num">2</div>The Shimmering Flats<span class="t">2 min</span></div>
+      <div class="step"><span class="ic dot">&bull;</span><span class="green">Salty Scorpid Venom</span><span class="prog">4/6</span></div>
+      <div class="step"><span class="ic dot">&bull;</span><span class="green">Hardened Tortoise Shell</span><span class="prog">4/9</span></div>
+    </div>
+    <div class="stop">
+      <div class="stophead"><div class="num">3</div>Freewind Post<span class="t">4 min</span></div>
+      <div class="step"><span class="ic fly">&#9992;</span><span style="color:#6fd0ff">Fly Freewind Post &rarr; Camp Taurajo</span></div>
+      <div class="step"><span class="ic bang">!</span><span class="orange">Bring the End</span><span class="npc">&nbsp;Andrew Brownell</span><span class="tag dg">RFD</span><span class="tag gear">+12%</span></div>
+    </div>
+    <div class="stop">
+      <div class="stophead"><div class="num">4</div>Razorfen Downs entrance<span class="t">6 min</span></div>
+      <div class="step"><span class="ic dg">&#9876;</span><span style="color:#ff9966">Run Razorfen Downs</span><span class="npc">&nbsp;3 quests</span><span class="btn">Find group</span></div>
+    </div>
+    <div class="section"><div class="pm">+</div>Not now (2)<span class="grey" style="margin-left:auto;font-size:11px">too hard, needs a group</span></div>
+    <div class="section"><div class="pm">+</div>Where next (3 zones)</div>
+  </div>
+</div>
+<div class="tabs"><div class="tab on">Plan</div><div class="tab">Dungeons</div><div class="tab">Attunements</div></div>
+</div>
+<div class="caption"><b>Plan.</b> A level bar on top with the time to your next level and the dungeon to run. Numbered stops in the
+order to do them, each with the place name and travel time. Icons say what to do: ! pick up, ? hand in, &bull; objective,
+plane for a flight, swords for a dungeon run. Difficulty colours on every quest. "Not now" and "Where next" fold away.</div>
+</div>
+
+<!-- DUNGEONS -->
+<div>
+<div class="wrap">
+<div class="win">
+  <div class="portrait"></div><div class="title">Pathwise</div><div class="close">x</div>
+  <div class="inset">
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Razorfen Downs</div><div class="band">Level 37-46 &middot; Thousand Needles</div></div><span class="pill now">now &middot; 9 h left</span></div>
+      <div class="pbar"><div class="fill" style="width:25%"></div></div>
+      <div class="step"><span class="ic q">?</span><span class="orange">Extinguishing the Idol</span><span class="prog">in log</span></div>
+      <div class="step"><span class="ic bang">!</span><span class="orange">Bring the End</span><span class="npc">&nbsp;Andrew Brownell, Undercity</span></div>
+      <div class="step"><span class="ic dot grey">&bull;</span><span class="grey">A Host of Evil &mdash; level 40</span></div>
+      <div style="text-align:right;margin-top:3px"><span class="btn">Map</span><span class="btn">Find group</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Razorfen Kraul</div><div class="band">Level 29-38 &middot; The Barrens</div></div><span class="pill last">last chance</span></div>
+      <div class="pbar"><div class="fill" style="width:66%"></div></div>
+      <div class="step"><span class="ic bang">!</span><span class="yellow">Going, Going, Guano!</span><span class="npc">&nbsp;Master Apothecary Faranell</span></div>
+    </div>
+    <div class="section" style="border:none">Coming up</div>
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Krol'dok Stronghold</div><div class="band">Level 40-47 &middot; new in Forever</div></div><span class="pill soon">at 40 &middot; ~6 h</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Uldaman</div><div class="band">Level 41-51 &middot; Badlands</div></div><span class="pill soon">at 41 &middot; ~8 h</span></div>
+    </div>
+  </div>
+</div>
+<div class="tabs"><div class="tab">Plan</div><div class="tab on">Dungeons</div><div class="tab">Attunements</div></div>
+</div>
+<div class="caption"><b>Dungeons.</b> Cards like the Dungeon Journal, with the dungeon's own icon (from Attune). The pill says now,
+last chance, or when it opens. The bar shows how many of its quests you've done. Quests use the same ! and ? icons;
+greyed ones say what they're waiting for. "Find group" opens Forever's Looking for Group window.</div>
+</div>
+
+<!-- ATTUNEMENTS -->
+<div>
+<div class="wrap">
+<div class="win">
+  <div class="portrait"></div><div class="title">Pathwise</div><div class="close">x</div>
+  <div class="inset">
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Onyxia's Lair</div><div class="band">Raid attunement &middot; 2 of 14 steps</div></div><span class="pill now">in progress</span></div>
+      <div class="pbar"><div class="fill" style="width:14%"></div></div>
+      <div class="step"><span class="ic bang">!</span><span class="yellow">Warlord's Command</span><span class="npc">&nbsp;Warlord Goretooth, Kargath</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Molten Core</div><div class="band">Raid attunement</div></div><span class="pill soon">at 55</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Scarlet Monastery key</div><div class="band">Dungeon key &middot; 0 of 1</div></div><span class="pill now">ready</span></div>
+      <div class="pbar"><div class="fill" style="width:0%"></div></div>
+      <div class="step"><span class="ic bang">!</span><span class="yellow">The Scarlet Key</span><span class="npc">&nbsp;in the Library wing</span></div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><div class="dicon"></div><div><div class="dname">Blackwing Lair</div><div class="band">Raid attunement</div></div><span class="pill soon">at 60</span></div>
+    </div>
+  </div>
+</div>
+<div class="tabs"><div class="tab">Plan</div><div class="tab">Dungeons</div><div class="tab on">Attunements</div></div>
+</div>
+<div class="caption"><b>Attunements.</b> Every key and raid attunement with its progress bar and next step. Chains you
+can't start yet stay listed, greyed, with the level they open at, so they're never a surprise. Steps you can take now are
+also in your plan.</div>
+</div>
+
+</div>
+</body></html>

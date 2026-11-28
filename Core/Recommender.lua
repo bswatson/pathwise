@@ -321,6 +321,7 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     for _, t in ipairs(tasks) do
         t.attunement = t.questId and Rec.attunementQuests and Rec.attunementQuests[t.questId]
         t.isNew = src.IsNewContent(t.questId)
+        if t.questId then t.level = (src.QuestLevels(t.questId)) end
         if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
     mark("quest steps")
@@ -842,7 +843,7 @@ local function attunementChains()
                 end
                 if #chain > 0 then
                     local complete = src.IsCompleted(chain[#chain])
-                    list[#list + 1] = {name = a.name, kind = a.kind == "key" and "dungeon" or a.kind,
+                    list[#list + 1] = {name = a.name, kind = a.kind == "key" and "dungeon" or a.kind, icon = a.icon,
                         unlocks = a.kind == "key" and "key" or "attunement", chain = chain, complete = complete}
                 end
             end
@@ -869,14 +870,17 @@ end
 ---@return table[] {name, kind, unlocks, done, total, complete, next = {{questId, name, level, req, state, giver, giverArea}}}
 ---state: "log" (in your quest log) or "available" (pick it up now). Steps you cannot take yet are not
 ---listed, and a chain with nothing you can do right now is left out until you can.
-function Rec.Attunements(level)
+---@param includeLater boolean? also return chains with nothing to do yet (for the Attunements tab), with
+---  `opensAt`, the level its next step needs
+function Rec.Attunements(level, includeLater)
     local src = S()
     local out = {}
-    Rec.attunementQuests = {}
+    local marks = {}
     for _, a in ipairs(attunementChains()) do
         do
             local complete = a.complete
-            local entry = {name = a.name, kind = a.kind, unlocks = a.unlocks, complete = complete, next = {}, done = 0, total = 0}
+            local entry = {name = a.name, kind = a.kind, unlocks = a.unlocks, icon = a.icon, complete = complete,
+                next = {}, done = 0, total = 0}
             if not complete then
                 ns.Yield()
                 local chain = a.chain
@@ -885,7 +889,6 @@ function Rec.Attunements(level)
                     if src.IsCompleted(questId) then
                         entry.done = entry.done + 1
                     else
-                        Rec.attunementQuests[questId] = a.name
                         local qLevel, req = src.QuestLevels(questId)
                         local step = {questId = questId, name = src.QuestName(questId), level = qLevel, req = req}
                         if src.InLog(questId) then
@@ -897,15 +900,24 @@ function Rec.Attunements(level)
                         else
                             step.state = "locked"
                         end
-                        if step.state ~= "locked" then entry.next[#entry.next + 1] = step end
+                        if step.state ~= "locked" then
+                            entry.next[#entry.next + 1] = step
+                        elseif not entry.opensAt then
+                            entry.opensAt = math.max(req, level)
+                            entry.waitingOn = step
+                        end
+                        if step.state ~= "locked" or not includeLater then marks[questId] = a.name end
                     end
                 end
             else
                 entry.done, entry.total = 1, 1
             end
-            if complete or #entry.next > 0 then out[#out + 1] = entry end
+            if complete or #entry.next > 0 or includeLater then out[#out + 1] = entry end
         end
     end
+    -- Which open chain quests count as attunement steps (the plan marks them). The full view doesn't
+    -- change what the plan marks.
+    if not includeLater then Rec.attunementQuests = marks end
     return out
 end
 
@@ -1017,7 +1029,7 @@ local function dungeonSources()
                 local areaId = areaByName[a.name]
                 local d = areaId and Rec.dungeons[areaId] or {}
                 out[#out + 1] = {name = a.name, areaId = areaId, entranceAreaId = d.entranceAreaId,
-                    minLevel = a.minLevel, maxLevel = a.maxLevel, ids = ids}
+                    minLevel = a.minLevel, maxLevel = a.maxLevel, ids = ids, icon = a.icon}
             end
         end
         return out
@@ -1091,7 +1103,7 @@ function Rec.DungeonOverview(level, settings, rate, player)
         local top = dg.maxLevel + (dg.slack or 0)
         if level <= top and dg.minLevel <= level + Rec.DUNGEON_LOOKAHEAD then
             local entry = {
-                name = dg.name, areaId = dg.areaId, entranceAreaId = dg.entranceAreaId,
+                name = dg.name, areaId = dg.areaId, entranceAreaId = dg.entranceAreaId, icon = dg.icon,
                 minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,
                 status = level >= dg.minLevel and "now" or "soon", lastChance = level >= dg.maxLevel, quests = {},
             }

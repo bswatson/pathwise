@@ -21,6 +21,9 @@ local function newFrame()
     function f:GetScript(name) return self.scripts[name] end
     function f:RegisterEvent(e) self.events[e] = true end
     function f:CreateFontString() return newFrame() end
+    function f:CreateTexture() return newFrame() end
+    function f:GetAttribute(k) local a = rawget(self, "attrs"); return a and a[k] end
+    function f:SetAttribute(k, v) local a = rawget(self, "attrs") or {}; rawset(self, "attrs", a); a[k] = v end
     function f:IsShown() return self.shown end
     function f:SetShown(v) self.shown = v and true or false end
     function f:Show() self.shown = true end
@@ -264,6 +267,10 @@ local overview = plan.dungeonOverview
 check(overview and overview[1] and overview[1].name == "Wailing Caverns" and overview[1].quests[1].state == "available",
     "the dungeon overview lists Wailing Caverns with its quest to pick up")
 check(pcall(SlashCmdList.PATHWISE, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
+check(plan.attunementsAll and #plan.attunementsAll >= 1, "the Attunements tab has every chain, later ones included")
+ns.UI.ShowTab("attunements")
+ns.UI.ShowTab("dungeons")
+ns.UI.ShowTab("plan")
 -- Local place names are learned where you stand, and name stops close by.
 ns.Places.Record({x = 400, y = 600, inst = 0})
 check(ns.Places.NameAt({x = 450, y = 640, inst = 0}) == "Mirage Raceway", "a stop 60 yd away takes the local name you saw")
