@@ -922,6 +922,85 @@ function Rec.Attunements(level, includeLater)
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Attune's chains, step by step (the Attunements tab)
+---------------------------------------------------------------------------------------------------
+
+local QUEST_TYPES = {["Pick Up"] = true, ["Turn In"] = true, ["Quest"] = true}
+
+---Every Attune chain but the dungeons, with what to do next. Uses Attune's own progress: a step is
+---done when Attune says so, and the next steps are those whose earlier steps are all done.
+---@return table[]? {id, name, group, icon, percent, done, total, status = "ready"|"later"|"done", opensAt?,
+---  next = {{type, name, target, location, state = "do"|"log"|"pickup"|"handin", level?}}, waiting = {...}}
+function Rec.AttuneOverview(level)
+    local provided = ns.Providers and ns.Providers.AttuneProgress and ns.Providers.AttuneProgress()
+    if not provided then return nil end
+    local src = S()
+    local out = {}
+    for _, a in ipairs(provided) do
+        ns.Yield()
+        local doneById = {}
+        for _, s in ipairs(a.steps) do
+            -- A level step you have reached counts as done even before Attune notices.
+            if s.done or (s.type == "Level" and s.target and s.target <= level) then doneById[s.id] = true end
+        end
+        local entry = {id = a.id, name = a.name, group = a.group, icon = a.icon, percent = a.percent,
+            done = a.done, total = a.total, next = {}, waiting = {}}
+        local allDone = true
+        for _, s in ipairs(a.steps) do
+            if s.type ~= "End" and not doneById[s.id] then
+                allDone = false
+                local ready = true
+                for _, dep in ipairs(s.after) do
+                    if not doneById[dep] then ready = false break end
+                end
+                if ready then
+                    local step = {type = s.type, target = s.target, location = s.location}
+                    if s.type == "Level" then
+                        step.name, step.gate = "Reach level " .. (s.target or "?"), s.target
+                    elseif QUEST_TYPES[s.type] and s.target then
+                        step.name = src.QuestName(s.target)
+                        step.questId = s.target
+                        local qLevel, req = src.QuestLevels(s.target)
+                        step.level = qLevel
+                        if src.InLog(s.target) then
+                            step.state = s.type == "Pick Up" and "log" or "handin"
+                        elseif src.IsCompleted(s.target) then
+                            step.state = "log"
+                        elseif req > level then
+                            step.gate = req
+                        else
+                            step.state = "pickup"
+                            step.giver, step.giverArea = src.StarterName(s.target), src.StarterArea(s.target)
+                        end
+                    elseif s.type == "Kill" and s.target then
+                        step.name, step.state = src.NpcName(s.target), "do"
+                    elseif s.type == "Item" and s.target then
+                        step.name, step.state = src.ItemName(s.target), "do"
+                    else
+                        step.name, step.state = (s.text and s.text ~= "" and s.text) or s.type, "do"
+                    end
+                    if step.gate then
+                        entry.waiting[#entry.waiting + 1] = step
+                        if not entry.opensAt or step.gate < entry.opensAt then entry.opensAt = step.gate end
+                    else
+                        entry.next[#entry.next + 1] = step
+                    end
+                end
+            end
+        end
+        if allDone or (a.percent or 0) >= 100 then
+            entry.status = "done"
+        elseif #entry.next > 0 then
+            entry.status = "ready"
+        else
+            entry.status = "later"
+        end
+        out[#out + 1] = entry
+    end
+    return out
+end
+
+---------------------------------------------------------------------------------------------------
 -- Zones worth moving to
 ---------------------------------------------------------------------------------------------------
 

@@ -82,6 +82,66 @@ function Providers.Attunes()
     return out
 end
 
+---Every Attune chain except the dungeons (those are on the Dungeons tab): class quests, character
+---progression, keys, raids and the rest, with your progress as Attune tracks it, step by step.
+---@return table[]? {id, name, group, icon, description?, percent, done, total,
+---  steps = {{id, type, target (quest/npc/item id or level), location, done, after = {stepId...}}}}
+function Providers.AttuneProgress()
+    local data, L = Attune_Data, AttuneLang
+    if type(data) ~= "table" or type(data.attunes) ~= "table" or type(data.steps) ~= "table" or type(L) ~= "table" then
+        return nil
+    end
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local key
+    if Attune_CharacterKey then
+        local ok, k = pcall(Attune_CharacterKey, "player")
+        if ok then key = k end
+    end
+    local toon = key and type(Attune_DB) == "table" and type(Attune_DB.toons) == "table" and Attune_DB.toons[key] or {}
+    local doneFlags, percents = toon.done or {}, toon.attuned or {}
+    local okDungeons, dungeonsLabel = pcall(function() return L["DUNGEONS"] end)
+    local out, byId = {}, {}
+    for _, a in ipairs(data.attunes) do
+        if a.GROUP ~= (okDungeons and dungeonsLabel) and (a.FACTION == nil or a.FACTION == "Both" or a.FACTION == faction) then
+            local entry = {id = a.ID, name = a.NAME, group = a.GROUP, icon = a.ICON, description = a.DESC,
+                percent = tonumber(percents[a.ID]), steps = {}, done = 0, total = 0}
+            byId[a.ID] = entry
+            out[#out + 1] = entry
+        end
+    end
+    for _, s in ipairs(data.steps) do
+        local entry = byId[s.ID_ATTUNE]
+        -- Attune's own filter for steps that belong to a game version or patch you aren't on.
+        local shown = true
+        if showPatchStep then
+            local ok, show = pcall(showPatchStep, s)
+            if ok and show == false then shown = false end
+        end
+        if entry and shown and s.TYPE ~= "Spacer" and not s.FOLLOW then
+            local after = {}
+            for id in tostring(s.FOLLOWS or ""):gmatch("[^,%s]+") do
+                if id ~= "0" then after[#after + 1] = id end
+            end
+            local step = {id = s.ID, type = s.TYPE, target = tonumber(s.ID_WOWHEAD), location = s.LOCATION,
+                text = s.STEP, done = doneFlags[s.ID_ATTUNE .. "-" .. s.ID] == true, after = after,
+                stage = tonumber(s.STAGE) or 0}
+            entry.steps[#entry.steps + 1] = step
+            if s.TYPE ~= "End" then
+                entry.total = entry.total + 1
+                if step.done then entry.done = entry.done + 1 end
+            end
+        end
+    end
+    for _, entry in ipairs(out) do
+        table.sort(entry.steps, function(x, y)
+            if x.stage ~= y.stage then return x.stage < y.stage end
+            return (tonumber(x.id) or 0) < (tonumber(y.id) or 0)
+        end)
+        entry.percent = entry.percent or (entry.total > 0 and math.floor(100 * entry.done / entry.total) or 0)
+    end
+    return out
+end
+
 ---Opens Attune on one of its attunements (a dungeon's quest tree, a key, a raid).
 function Providers.OpenAttune(attuneId)
     if not attuneId or not Attune_Select then return false end

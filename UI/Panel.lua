@@ -738,7 +738,93 @@ end
 -- Attunements tab
 ---------------------------------------------------------------------------------------------------
 
+local STEP_ICON = {
+    Kill = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull",
+    Item = "Interface\\Icons\\INV_Misc_Bag_10",
+}
+
+---One of Attune's chains as a card: progress, what to do next, and a button to open it in Attune.
+local function attuneCard(plan, a)
+    local level = plan.level or 0
+    local status
+    if a.status == "done" then
+        status = c("green", "done")
+    elseif a.status == "ready" then
+        status = c("green", a.percent .. "%")
+    else
+        local wait = waitText(plan, a.opensIn, (a.opensAt or level) - level)
+        status = c("blue", "at " .. (a.opensAt or "?")) .. (wait and c("grey", ", " .. wait) or "")
+    end
+    local openAttune = function() ns.Providers.OpenAttune(a.id) end
+    local tip = {a.name, (a.group or "") .. string.format(": %d of %d steps done", a.done, a.total)}
+    for _, w in ipairs(a.waiting) do tip[#tip + 1] = c("grey", "Waiting: " .. w.name .. " (level " .. (w.gate or "?") .. ")") end
+    tip[#tip + 1] = "Click to open it in Attune."
+    gap(4)
+    addRow({
+        icon = a.icon or ICON.raid, iconSize = 28, height = 32, font = "GameFontNormal",
+        text = c(a.status == "ready" and "gold" or "dim", a.name) .. "\n"
+            .. c("grey", (a.group and (a.group:sub(1, 1) .. a.group:sub(2):lower()) or "") .. string.format(" · %d of %d steps", a.done, a.total)),
+        right = status, tooltip = tip, onClick = openAttune,
+    })
+    if a.status == "done" then return end
+    if a.total > 0 then
+        addRow({indent = 1, bar = {value = a.done, max = a.total, r = 0.9, g = 0.7, b = 0.1}, height = 10, tooltip = tip})
+    end
+    for _, s in ipairs(a.next) do
+        local icon, text, right, target = STEP_ICON[s.type] or ICON.objective, nil, nil, nil
+        local where = s.location and s.location ~= "" and c("grey", "  " .. s.location) or ""
+        if s.state == "pickup" then
+            icon = ICON.pickup
+            text = questName(s.name, s.level) .. c("grey", "  " .. (s.giver or "") .. (s.giverArea and (", " .. ns.Source.ZoneName(s.giverArea)) or ""))
+            target = s.giver
+        elseif s.state == "handin" or s.state == "log" then
+            icon = ICON.turnin
+            text = questName(s.name, s.level) .. where
+            right = c("green", "in log")
+        else
+            local verb = s.type == "Kill" and "Kill " or (s.type == "Item" and "Get " or "")
+            text = c("white", verb .. s.name) .. where
+        end
+        local questId, area = s.questId, s.giverArea
+        addRow({indent = 1, icon = icon, text = text, right = right, target = target,
+            tooltip = {s.name, s.type .. (s.location and s.location ~= "" and (" · " .. s.location) or ""),
+                questId and "Click to show it on the map." or "Click to open the chain in Attune."},
+            onClick = function()
+                if questId then showQuest(questId, area) else openAttune() end
+            end})
+    end
+    if a.status == "later" and #a.waiting > 0 then
+        local w = a.waiting[1]
+        addRow({indent = 1, icon = ICON.objective, text = c("dim", "Next: " .. w.name) .. c("grey", "  (level " .. (w.gate or "?") .. ")"),
+            tooltip = tip, onClick = openAttune})
+    end
+    addRow({indent = 1, actions = {{"Attune", openAttune}}, height = 22})
+end
+
+local function renderAttuneOverview(plan, list)
+    local groups = {ready = {}, later = {}, done = {}}
+    for _, a in ipairs(list) do table.insert(groups[a.status], a) end
+    if #groups.ready > 0 then
+        addRow({text = c("gold", "Ready for you"), font = "GameFontNormal", height = 18})
+        for _, a in ipairs(groups.ready) do attuneCard(plan, a) end
+    end
+    if #groups.later > 0 then
+        gap(6)
+        table.sort(groups.later, function(x, y) return (x.opensAt or 99) < (y.opensAt or 99) end)
+        if section("attLater", "Later", #groups.later, "not yet at your level", false) then
+            for _, a in ipairs(groups.later) do attuneCard(plan, a) end
+        end
+    end
+    if #groups.done > 0 then
+        gap(6)
+        if section("attDone", "Done", #groups.done, nil, false) then
+            for _, a in ipairs(groups.done) do attuneCard(plan, a) end
+        end
+    end
+end
+
 local function renderAttunements(plan)
+    if plan.attuneOverview then return renderAttuneOverview(plan, plan.attuneOverview) end
     local list = plan.attunementsAll
     if not list or #list == 0 then
         addRow({text = c("grey", "No attunement chains found for your character.")})

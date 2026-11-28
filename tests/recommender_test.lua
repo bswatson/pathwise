@@ -1006,5 +1006,46 @@ do
     ns.Providers, Rec.dungeonIndex = nil, nil
 end
 
+---------------------------------------------------------------------------------------------------
+print("Attune chains step by step")
+---------------------------------------------------------------------------------------------------
+do
+    local world = {quests = {
+        [1501] = {name = "Warlord's Command", level = 55, req = 50, area = ZONE_A, starter = {P(0, 0)}},
+    }}
+    ns.Source = fakeSource(world)
+    ns.Source.NpcName = function(id) return "NPC " .. id end
+    local function step(id, type, target, after, done)
+        return {id = id, type = type, target = target, after = after or {}, done = done or false, location = "Somewhere"}
+    end
+    ns.Providers = {AttuneProgress = function()
+        return {
+            {id = "125", name = "Scarlet Key", group = "KEYS", percent = 25, done = 1, total = 4, steps = {
+                step("10", "Level", 25, {}, true), step("20", "Kill", 6487, {"10"}), step("30", "Item", 7146, {"20"}),
+                step("40", "End", 0, {"30"})}},
+            {id = "30", name = "Onyxia's Lair", group = "RAIDS", percent = 0, done = 0, total = 3, steps = {
+                step("10", "Level", 55), step("20", "Pick Up", 1501, {"10"}), step("99", "End", 0, {"20"})}},
+            {id = "7", name = "Old thing", group = "MISC", percent = 100, done = 2, total = 2, steps = {
+                step("1", "Quest", 1, {}, true), step("2", "Quest", 2, {"1"}, true)}},
+        }
+    end}
+    local list = Rec.AttuneOverview(37)
+    local byName = {}
+    for _, a in ipairs(list) do byName[a.name] = a end
+    local key = byName["Scarlet Key"]
+    check(key.status == "ready" and #key.next == 1 and key.next[1].type == "Kill" and key.next[1].name == "NPC 6487",
+        "the next step after a reached level is the kill, by name")
+    local ony = byName["Onyxia's Lair"]
+    check(ony.status == "later" and ony.opensAt == 55 and ony.waiting[1].name == "Reach level 55",
+        "a chain gated by level waits, and says at which level")
+    check(byName["Old thing"].status == "done", "a finished chain is done")
+    check(#Rec.AttuneOverview(55) == 3 and byName["Onyxia's Lair"] ~= nil, "still listed at any level")
+    local at55 = Rec.AttuneOverview(55)
+    for _, a in ipairs(at55) do byName[a.name] = a end
+    check(byName["Onyxia's Lair"].status == "ready" and byName["Onyxia's Lair"].next[1].state == "pickup",
+        "at 55 the level step counts as done and the quest is next to pick up")
+    ns.Providers = nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

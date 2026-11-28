@@ -280,6 +280,10 @@ check(ns.Providers.OpenJournal("Wailing Caverns", 3) and journalOpened and journ
     "a dungeon quest opens on its Dungeon Journal page")
 check(pcall(SlashCmdList.PATHWISE, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
 check(plan.attunementsAll and #plan.attunementsAll >= 1, "the Attunements tab has every chain, later ones included")
+local mcCard
+for _, a in ipairs(plan.attuneOverview or {}) do if a.name == "Molten Core" then mcCard = a end end
+check(mcCard and mcCard.status == "ready" and mcCard.next[1] and mcCard.next[1].state == "pickup"
+    and mcCard.next[1].questId == 7848, "Attune's Molten Core chain: level reached, next step is to pick up the quest")
 ns.UI.ShowTab("attunements")
 ns.UI.ShowTab("dungeons")
 ns.UI.ShowTab("plan")

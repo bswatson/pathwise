@@ -495,6 +495,10 @@ function Source.RewardItems(questId)
     return rewardIndex and rewardIndex[questId] or {}
 end
 
+function Source.NpcName(npcId)
+    return DB.Npc.Get(npcId, "name") or ("NPC " .. npcId)
+end
+
 function Source.ItemName(itemId)
     return DB.Item.Get(itemId, "name") or ("item " .. itemId)
 end
