@@ -321,6 +321,27 @@ pump()
 check(ns.state.plan.xp.pace == pace or (ns.state.plan.xp.pace and ns.state.plan.xp.pace.fights == 5),
     "the plan's time estimate uses your kill timing")
 
+-- Professions, as WoW Forever reports them: the modern profession book and profession window.
+GetProfessions = function() return 1, 2, nil, nil, nil, nil end
+GetProfessionInfo = function(i)
+    if i == 1 then return "Blacksmithing", nil, 160, 225, nil, nil, 164 end
+    if i == 2 then return "Mining", nil, 189, 225, nil, nil, 186 end
+end
+C_TradeSkillUI = {
+    GetBaseProfessionInfo = function() return {professionName = "Mining"} end,
+    GetAllRecipeIDs = function() return {2657, 2658, 3304} end,
+    GetRecipeInfo = function(id) return {learned = id ~= 3304} end,
+    GetRecipeSchematic = function(id) return {outputItemID = ({[2657] = 2840, [2658] = 2842, [3304] = 3576})[id]} end,
+}
+check(ns.Gathering.PlayerSkill("Mining") == 189 and ns.Gathering.PlayerSkill("Herbalism") == nil,
+    "Mining 189 read from the profession book, no Herbalism")
+onEvent(eventFrame, "TRADE_SKILL_SHOW")
+onEvent(eventFrame, "TRADE_SKILL_LIST_UPDATE")
+pump()
+check(ns.Market.CraftedBy(2840) == "Mining" and ns.Market.CraftedBy(2842) == "Mining", "learned recipes read from the profession window")
+check(ns.Market.CraftedBy(3576) == nil, "a recipe you haven't learned is not counted")
+GetProfessions, GetProfessionInfo, C_TradeSkillUI = nil, nil, nil
+
 -- Errors are logged and announced once in chat, never raised.
 local chatBefore = #chat
 local boom = ns.Safe("test", function() error("kaboom") end)

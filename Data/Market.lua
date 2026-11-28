@@ -29,9 +29,52 @@ local function recipes()
     return PathwiseDB.recipes
 end
 
----Reads the open profession window. Call on TRADE_SKILL_SHOW / TRADE_SKILL_UPDATE.
+---The item a modern-UI recipe makes, or nil.
+local function recipeOutput(recipeId)
+    local api = C_TradeSkillUI
+    if api.GetRecipeSchematic then
+        local ok, schematic = pcall(api.GetRecipeSchematic, recipeId, false)
+        if ok and type(schematic) == "table" and schematic.outputItemID then return schematic.outputItemID end
+    end
+    if api.GetRecipeItemLink then
+        local ok, link = pcall(api.GetRecipeItemLink, recipeId)
+        if ok and type(link) == "string" then return tonumber(link:match("item:(%d+)")) end
+    end
+end
+
+---WoW Forever's profession window is the modern one (C_TradeSkillUI): every recipe id it lists, and
+---whether you have learned it.
+local function recordModern()
+    local api = C_TradeSkillUI
+    if not api or not api.GetAllRecipeIDs or not api.GetRecipeInfo then return nil end
+    local okInfo, info = pcall(api.GetBaseProfessionInfo or function() end)
+    local profession = okInfo and type(info) == "table" and (info.professionName or info.parentProfessionName) or nil
+    local ok, ids = pcall(api.GetAllRecipeIDs)
+    if not ok or type(ids) ~= "table" or #ids == 0 then return nil end
+    profession = profession or "a profession"
+    local book = recipes()
+    for itemId, p in pairs(book) do
+        if p == profession then book[itemId] = nil end
+    end
+    local count = 0
+    for _, id in ipairs(ids) do
+        local got, r = pcall(api.GetRecipeInfo, id)
+        if got and type(r) == "table" and r.learned then
+            local itemId = recipeOutput(id)
+            if itemId then
+                book[itemId] = profession
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+---Reads the open profession window. Call on TRADE_SKILL_SHOW / TRADE_SKILL_LIST_UPDATE.
 ---@return integer count recipes recorded for this profession
 function Market.RecordOpenProfession()
+    local modern = recordModern()
+    if modern then return modern end
     if not GetNumTradeSkills or not GetTradeSkillLine then return 0 end
     local profession = GetTradeSkillLine()
     if not profession or profession == "UNKNOWN" then return 0 end

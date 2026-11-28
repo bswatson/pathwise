@@ -353,17 +353,23 @@ events:SetScript("OnEvent", function(_, event, arg1)
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
-            "TRADE_SKILL_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
+            "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
             "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN"}) do
             events:RegisterEvent(e)
         end
-    elseif event == "TRADE_SKILL_SHOW" then
-        -- The only moment the game lists your recipes. Read them once the list has filled in.
-        if ns.state.ready then
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
+        -- The only moment the game lists your recipes. Read them once the list has filled in; the
+        -- list event fires in bursts, so one read per burst.
+        if ns.state.ready and not ns.state.recipeScanPending then
+            ns.state.recipeScanPending = true
             After(0.5, function()
-                ns.Market.RecordOpenProfession()
-                Rec.ClearCaches()
-                ns.ScheduleRefresh(0)
+                ns.state.recipeScanPending = false
+                local n = ns.Market.RecordOpenProfession()
+                if n and n > 0 and n ~= ns.state.lastRecipeCount then
+                    ns.state.lastRecipeCount = n
+                    Rec.ClearCaches()
+                    ns.ScheduleRefresh(0)
+                end
             end)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then

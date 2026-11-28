@@ -37,12 +37,31 @@ function Gathering.NodeNeed(objectName)
     if n then return n[1], n[2] end
 end
 
----Your skill in a profession, or nil if you don't have it. Read from the game's skill list.
+-- Skill line ids, so the check works in every language.
+local SKILL_LINE = {[MINING] = 186, [HERBALISM] = 182}
+
+---Your skill in a profession, or nil if you don't have it.
+---WoW Forever keeps professions in the modern profession book (GetProfessions); the classic skill list
+---is the fallback.
 function Gathering.PlayerSkill(profession)
-    if not GetNumSkillLines or not GetSkillLineInfo then return nil end
-    for i = 1, GetNumSkillLines() do
-        local name, isHeader, _, rank = GetSkillLineInfo(i)
-        if not isHeader and name == profession then return rank or 0 end
+    if GetProfessions and GetProfessionInfo then
+        local slots = {pcall(GetProfessions)}
+        if slots[1] then
+            -- Primary, primary, archaeology, fishing, cooking, first aid: any of them may be nil.
+            for i = 2, 7 do
+                local index = slots[i]
+                if index then
+                    local got, name, _, rank, _, _, _, skillLine = pcall(GetProfessionInfo, index)
+                    if got and (skillLine == SKILL_LINE[profession] or name == profession) then return rank or 0 end
+                end
+            end
+        end
+    end
+    if GetNumSkillLines and GetSkillLineInfo then
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader, _, rank = GetSkillLineInfo(i)
+            if not isHeader and name == profession then return rank or 0 end
+        end
     end
     return nil
 end
