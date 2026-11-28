@@ -1016,10 +1016,40 @@ Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest q
 local function dungeonSources()
     local src = S()
     local out = {}
-    local provided = ns.Providers and ns.Providers.Attunes and ns.Providers.Attunes()
+    -- Areas and Attune entries by dungeon name; a Dungeon Journal wing ("Scarlet Monastery: Library")
+    -- uses its dungeon's.
+    local areaByName = {}
+    for areaId, d in pairs(Rec.dungeons or {}) do areaByName[d.name] = areaId end
+    local attuneByName = {}
+    local attunes = ns.Providers and ns.Providers.Attunes and ns.Providers.Attunes()
+    for _, a in ipairs(attunes or {}) do
+        if a.kind == "dungeon" then attuneByName[a.name] = a end
+    end
+    local function base(name) return (name:gsub(":.*$", "")) end
+
+    -- The Dungeon Journal first: hand-kept levels, pickup spots and required chains for every dungeon.
+    local journal = ns.Providers and ns.Providers.JournalDungeons and ns.Providers.JournalDungeons()
+    if journal then
+        for _, j in ipairs(journal) do
+            local ids, details = {}, {}
+            for _, q in ipairs(j.quests) do
+                if src.QuestExists(q.id) and src.IsForPlayer(q.id) then
+                    ids[#ids + 1] = q.id
+                    details[q.id] = q
+                end
+            end
+            local areaId = areaByName[j.name] or areaByName[base(j.name)]
+            local d = areaId and Rec.dungeons[areaId] or {}
+            local attune = attuneByName[j.name] or attuneByName[base(j.name)]
+            out[#out + 1] = {name = j.name, areaId = areaId, entranceAreaId = d.entranceAreaId, location = j.location,
+                minLevel = j.minLevel, maxLevel = j.maxLevel, ids = ids, details = details, journal = true,
+                icon = j.icon or (attune and attune.icon), attuneId = attune and attune.attuneId}
+        end
+        return out
+    end
+
+    local provided = attunes
     if provided then
-        local areaByName = {}
-        for areaId, d in pairs(Rec.dungeons or {}) do areaByName[d.name] = areaId end
         for _, a in ipairs(provided) do
             if a.kind == "dungeon" and a.minLevel and a.maxLevel then
                 local ids = {}
@@ -1029,7 +1059,7 @@ local function dungeonSources()
                 local areaId = areaByName[a.name]
                 local d = areaId and Rec.dungeons[areaId] or {}
                 out[#out + 1] = {name = a.name, areaId = areaId, entranceAreaId = d.entranceAreaId,
-                    minLevel = a.minLevel, maxLevel = a.maxLevel, ids = ids, icon = a.icon}
+                    minLevel = a.minLevel, maxLevel = a.maxLevel, ids = ids, icon = a.icon, attuneId = a.attuneId}
             end
         end
         return out
@@ -1104,6 +1134,7 @@ function Rec.DungeonOverview(level, settings, rate, player)
         if level <= top and dg.minLevel <= level + Rec.DUNGEON_LOOKAHEAD then
             local entry = {
                 name = dg.name, areaId = dg.areaId, entranceAreaId = dg.entranceAreaId, icon = dg.icon,
+                location = dg.location, journal = dg.journal, attuneId = dg.attuneId,
                 minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,
                 status = level >= dg.minLevel and "now" or "soon", lastChance = level >= dg.maxLevel, quests = {},
             }
@@ -1129,9 +1160,39 @@ function Rec.DungeonOverview(level, settings, rate, player)
                     q.giver = src.StarterName(questId)
                     q.giverArea = src.StarterArea(questId)
                 end
+                local info = dg.details and dg.details[questId]
+                if info then
+                    q.pickup, q.turnin, q.note = info.pickup, info.turnin, info.note
+                    -- A quest locked behind a chain: the chain's first step you haven't done is what to do now.
+                    if q.state == "locked" and #info.chain > 0 then
+                        local total, doneSteps = 0, 0
+                        for _, step in ipairs(info.chain) do
+                            if src.QuestExists(step.id) and src.IsForPlayer(step.id) then
+                                total = total + 1
+                                if src.IsCompleted(step.id) then
+                                    doneSteps = doneSteps + 1
+                                elseif not q.nextStep then
+                                    local s = {questId = step.id, name = src.QuestName(step.id), level = (src.QuestLevels(step.id))}
+                                    if src.InLog(step.id) then
+                                        s.state = "log"
+                                    elseif Rec.IsCandidate(step.id, level, pickSettings) then
+                                        s.state = "available"
+                                        s.giver, s.giverArea = src.StarterName(step.id), src.StarterArea(step.id)
+                                    else
+                                        s.state = "locked"
+                                        s.why = lockReason(step.id, level) or "not offered to you yet"
+                                    end
+                                    q.nextStep = s
+                                end
+                            end
+                        end
+                        q.chainTotal, q.chainDone = total, doneSteps
+                        if q.nextStep and q.nextStep.state ~= "locked" then q.state = "chain" end
+                    end
+                end
                 entry.quests[#entry.quests + 1] = q
             end
-            local order = {log = 1, available = 2, locked = 3, done = 4}
+            local order = {log = 1, available = 2, chain = 3, locked = 4, done = 5}
             table.sort(entry.quests, function(a, b)
                 if order[a.state] ~= order[b.state] then return order[a.state] < order[b.state] end
                 return (a.level or 0) < (b.level or 0)

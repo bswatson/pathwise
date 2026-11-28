@@ -49,7 +49,7 @@ function Providers.Attunes()
     for _, a in ipairs(data.attunes) do
         local kind = groups[a.GROUP]
         if kind and (a.FACTION == "Both" or a.FACTION == faction) then
-            local entry = {name = a.NAME, kind = kind, icon = a.ICON, quests = {}, steps = {}}
+            local entry = {name = a.NAME, kind = kind, icon = a.ICON, attuneId = a.ID, quests = {}, steps = {}}
             local lo, hi = tostring(a.LEVELS or ""):match("(%d+)%s*%-%s*(%d+)")
             entry.minLevel, entry.maxLevel = tonumber(lo), tonumber(hi)
             byId[a.ID] = entry
@@ -80,6 +80,79 @@ function Providers.Attunes()
     end
     attuneCache = out
     return out
+end
+
+---Opens Attune on one of its attunements (a dungeon's quest tree, a key, a raid).
+function Providers.OpenAttune(attuneId)
+    if not attuneId or not Attune_Select then return false end
+    local ok = pcall(function()
+        if not (AttuneFrame and AttuneFrame.IsShown and AttuneFrame:IsShown()) and Attune_SlashCommandHandler then
+            Attune_SlashCommandHandler("")
+        end
+        Attune_Select(attuneId)
+    end)
+    return ok
+end
+
+---------------------------------------------------------------------------------------------------
+-- Dungeon Journal (ForeverDungeonJournal)
+---------------------------------------------------------------------------------------------------
+-- Hand-kept data for every Forever dungeon: its level band and location, and each of its quests with
+-- who gives it and where ("Scout Riell, Sentinel Hill tower, Westfall"), the level it needs, and the
+-- quests that must be done first to unlock it (its QUEST_PREREQ_CHAINS: required steps only, optional
+-- breadcrumbs left out).
+
+local function journalNS()
+    local NS = _G.ForeverDungeonJournal_NS
+    if type(NS) == "table" and type(NS.DB) == "table" then return NS end
+end
+
+local journalCache
+
+---@return table[]? {name, minLevel, maxLevel, location, icon, description,
+---  quests = {{id, name, level, requires, pickup, turnin, note, chain = {{id, name}...}}}}
+function Providers.JournalDungeons()
+    if journalCache then return journalCache end
+    local NS = journalNS()
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    if not NS or not faction then return nil end
+    local chains = type(NS.QUEST_PREREQ_CHAINS) == "table" and NS.QUEST_PREREQ_CHAINS or {}
+    local out = {}
+    local ok = pcall(function()
+        for name, d in pairs(NS.DB) do
+            local lo, hi = tostring(d.level or ""):match("(%d+)%s*%-%s*(%d+)")
+            if lo and type(d.quests) == "table" then
+                local quests = {}
+                for _, q in ipairs(d.quests) do
+                    if type(q) == "table" and q.id and (q.faction == nil or q.faction == "Both" or q.faction == faction) then
+                        local chain = {}
+                        for _, step in ipairs(type(chains[q.id]) == "table" and chains[q.id] or {}) do
+                            if type(step) == "table" and step.id then chain[#chain + 1] = {id = step.id, name = step.name} end
+                        end
+                        quests[#quests + 1] = {id = q.id, name = q.name, level = q.level, requires = q.requires,
+                            pickup = q.pickup, turnin = q.turnin, note = q.note, chain = chain}
+                    end
+                end
+                out[#out + 1] = {name = name, minLevel = tonumber(lo), maxLevel = tonumber(hi), location = d.location,
+                    icon = d.icon, description = d.description, quests = quests}
+            end
+        end
+    end)
+    if not ok then return nil end
+    journalCache = out
+    return out
+end
+
+---Opens the Dungeon Journal on a dungeon's quests, on one quest if given.
+function Providers.OpenJournal(dungeonName, questId)
+    local NS = journalNS()
+    local journal = _G.ForeverDungeonJournalFrame
+    if not NS or not journal or not dungeonName then return false end
+    local ok = pcall(function()
+        if not journal:IsShown() then journal:Show() end
+        if NS.OpenQuestPage then NS.OpenQuestPage(dungeonName, questId) end
+    end)
+    return ok
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -216,7 +289,8 @@ end
 ---Which of the providers are loaded, for /pw sources.
 function Providers.Status()
     return {
-        {"Attune", Providers.Attunes() ~= nil, "dungeon quests, keys and raid attunements"},
+        {"Dungeon Journal", Providers.JournalDungeons() ~= nil, "dungeon levels, quests, pickup spots and quest chains"},
+        {"Attune", Providers.Attunes() ~= nil, "keys and raid attunements"},
         {"Shortest Path Forever", Providers.HasTravel(), "travel times and guidance"},
         {"Syndicator", (Syndicator and Syndicator.API) ~= nil, "quest items in your bank and mailbox"},
         {"Auctionator", (Auctionator and Auctionator.API) ~= nil, "Auction House prices"},

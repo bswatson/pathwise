@@ -462,12 +462,14 @@ local function summary(plan)
             onClick = function() UI.ShowTab("dungeons") end,
         })
     end
-    if d and d.inSeconds then
+    if d then
+        local wait = UI.WaitText(plan, d.inSeconds, d.minLevel - level)
         addRow({
             icon = ICON.dungeon, iconSize = 14,
-            text = c("orange", "Next new dungeon: ") .. c("white", d.name) .. c("grey", string.format(" at %d, in about %s", d.minLevel, duration(d.inSeconds))),
+            text = c("orange", "Next new dungeon: ") .. c("white", d.name) .. c("grey", string.format(" at %d", d.minLevel)
+                .. (wait and (", " .. wait) or "")),
             onClick = function() UI.ShowTab("dungeons") end,
-            tooltip = {d.name, "Opens at level " .. d.minLevel .. ", in about " .. duration(d.inSeconds) .. " at your pace."},
+            tooltip = {d.name, "Opens at level " .. d.minLevel .. (wait and (", " .. wait) or "") .. "."},
         })
     end
     gap(6)
@@ -595,6 +597,57 @@ local function questRow(q, label, extra)
         onClick = function() showQuest(questId, area) end, target = q.state == "available" and q.giver or nil})
 end
 
+---"~3 h 20 min" once Pathwise knows your real pace and it's less than half a day away; otherwise how
+---many levels away, which is what you can actually plan with.
+local function waitText(plan, seconds, levels)
+    local rate = plan.rate
+    if seconds and rate and rate.source == "recent" and seconds <= 12 * 3600 then return "~" .. duration(seconds) end
+    if not levels or levels <= 0 then return nil end
+    return levels == 1 and "1 level away" or (levels .. " levels away")
+end
+UI.WaitText = waitText
+
+---One dungeon quest, as the thing to do about it now. A quest behind a chain shows the chain's next
+---step instead, with the quest it unlocks. Clicking opens it in the Dungeon Journal when that's loaded.
+local function dungeonQuestRow(d, q)
+    local journal = d.journal and ns.Providers.OpenJournal
+    local function open(questId, area)
+        if journal and ns.Providers.OpenJournal(d.name, q.questId) then return end
+        showQuest(questId, area)
+    end
+    local tip = {q.name}
+    if q.pickup then tip[#tip + 1] = c("grey", "Picked up from: ") .. q.pickup end
+    if q.turnin and q.turnin ~= q.pickup then tip[#tip + 1] = c("grey", "Handed in to: ") .. q.turnin end
+    if q.note then tip[#tip + 1] = c("grey", q.note) end
+    if q.state == "chain" then
+        local s = q.nextStep
+        tip[#tip + 1] = string.format("Unlocked by a chain: %d of %d steps done.", q.chainDone or 0, q.chainTotal or 0)
+        tip[#tip + 1] = (s.state == "log" and "Next step, in your log: " or "Next step: pick up ") .. s.name
+            .. (s.giver and (" from " .. s.giver .. (s.giverArea and (", " .. ns.Source.ZoneName(s.giverArea)) or "")) or "")
+        tip[#tip + 1] = journal and "Click to see the whole chain in the Dungeon Journal." or "Click to show the next step on the map."
+        local stepId, area = s.questId, s.giverArea
+        addRow({indent = 1, icon = s.state == "log" and ICON.turnin or ICON.pickup,
+            text = questName(s.name, s.level) .. c("grey", "  starts ") .. questName(q.name, q.level),
+            right = c("grey", string.format("step %d/%d", (q.chainDone or 0) + 1, q.chainTotal or 1)), tooltip = tip,
+            target = s.state == "available" and s.giver or nil,
+            onClick = function() open(stepId, area) end})
+        return
+    end
+    local giver = q.pickup or (q.giver and (q.giver .. (q.giverArea and (", " .. ns.Source.ZoneName(q.giverArea)) or "")))
+    if q.state == "log" then
+        tip[#tip + 1] = c("green", "In your quest log: do it in the run.")
+    else
+        tip[#tip + 1] = "Pick it up before you go."
+    end
+    tip[#tip + 1] = journal and "Click to open it in the Dungeon Journal." or "Click to show it on the map."
+    local questId, area = q.questId, q.giverArea
+    addRow({indent = 1, icon = q.state == "log" and ICON.turnin or ICON.pickup,
+        text = questName(q.name, q.level) .. (q.state == "available" and giver and c("grey", "  " .. giver) or ""),
+        right = q.state == "log" and c("green", "in log") or nil, tooltip = tip,
+        target = q.state == "available" and q.giver or nil,
+        onClick = function() open(questId, area) end})
+end
+
 local function renderDungeons(plan)
     local list = plan.dungeonOverview
     if not list then
@@ -603,6 +656,7 @@ local function renderDungeons(plan)
     end
     if #list == 0 then addRow({text = c("grey", "No dungeons at or near your level.")}) end
     local target = plan.dungeonTarget
+    local level = plan.level or 0
     local headed = {}
     for _, d in ipairs(list) do
         local key = d.status == "now" and "now" or "soon"
@@ -611,45 +665,72 @@ local function renderDungeons(plan)
             gap(4)
             addRow({text = c("gold", key == "now" and "At your level now" or "Coming up"), font = "GameFontNormal", height = 18})
         end
-        local counts = {log = 0, available = 0, locked = 0, done = 0}
-        for _, q in ipairs(d.quests) do counts[q.state] = counts[q.state] + 1 end
+        local ready, later, doneCount = {}, {}, 0
+        for _, q in ipairs(d.quests) do
+            if q.state == "done" then doneCount = doneCount + 1
+            elseif q.state == "locked" then later[#later + 1] = q
+            else ready[#ready + 1] = q end
+        end
         local status
         if d.status == "soon" then
-            status = c("blue", "at " .. d.minLevel) .. (d.opensIn and c("grey", ", ~" .. duration(d.opensIn)) or "")
+            local wait = waitText(plan, d.opensIn, d.minLevel - level)
+            status = c("blue", "at " .. d.minLevel) .. (wait and c("grey", ", " .. wait) or "")
         elseif d.lastChance then
             status = c("warn", "last chance")
         else
-            status = c("green", "now") .. (d.outlevelIn and c("grey", ", ~" .. duration(d.outlevelIn) .. " left") or "")
+            local wait = waitText(plan, d.outlevelIn, d.maxLevel + 1 - level)
+            status = c("green", "now") .. (wait and c("grey", ", " .. wait .. " left") or "")
         end
         local isTarget = target and target.name == d.name
-        local zone = d.entranceAreaId and ns.Source.ZoneName(d.entranceAreaId)
+        local where = d.location or (d.entranceAreaId and ns.Source.ZoneName(d.entranceAreaId))
         local tip = {d.name .. string.format(" (%d-%d)", d.minLevel, d.maxLevel)}
-        if zone then tip[#tip + 1] = "Entrance in " .. zone end
-        tip[#tip + 1] = string.format("Quests: %d in your log, %d to pick up, %d later, %d done",
-            counts.log, counts.available, counts.locked, counts.done)
+        if where then tip[#tip + 1] = where end
+        tip[#tip + 1] = string.format("Quests: %d ready, %d later, %d done", #ready, #later, doneCount)
         if isTarget then tip[#tip + 1] = c("green", "In your plan: its quests are picked up on the way to the entrance.") end
-        local entrance = d.entranceAreaId
+        tip[#tip + 1] = d.journal and "Click for its page in the Dungeon Journal." or "Click to open the map at its entrance."
+        local entrance, name = d.entranceAreaId, d.name
+        local function openPage()
+            if d.journal and ns.Providers.OpenJournal(name) then return end
+            openMap(entrance)
+        end
         gap(4)
         addRow({
             icon = d.icon or ICON.dungeon, iconSize = 28, height = 32, font = "GameFontNormal",
             text = c("gold", d.name) .. (isTarget and c("green", "  in your plan") or "") .. "\n"
-                .. c("grey", string.format("Level %d-%d", d.minLevel, d.maxLevel) .. (zone and (" · " .. zone) or "")),
-            right = status, tooltip = tip,
-            onClick = function() openMap(entrance) end,
+                .. c("grey", string.format("Level %d-%d", d.minLevel, d.maxLevel) .. (where and (" · " .. where) or "")),
+            right = status, tooltip = tip, onClick = openPage,
         })
         local total = #d.quests
         if total > 0 then
-            addRow({indent = 1, bar = {value = counts.done, max = total, r = 0.9, g = 0.7, b = 0.1}, height = 10,
-                tooltip = {string.format("%d of %d quests done", counts.done, total)}})
-            for _, q in ipairs(d.quests) do
-                if q.state ~= "done" then questRow(q, q.state == "log" and c("green", "in log") or nil) end
+            addRow({indent = 1, bar = {value = doneCount, max = total, r = 0.9, g = 0.7, b = 0.1}, height = 10,
+                tooltip = {string.format("%d of %d quests done", doneCount, total)}})
+        end
+        -- What to do about it now: quests in your log, ones to pick up, chains to start. The rest waits.
+        if d.status == "now" or #ready > 0 then
+            for _, q in ipairs(ready) do dungeonQuestRow(d, q) end
+        end
+        if #later > 0 then
+            local ltip = {"Unlock later"}
+            local soonest
+            for _, q in ipairs(later) do
+                ltip[#ltip + 1] = c("dim", q.name) .. c("grey", "  " .. (q.nextStep and q.nextStep.why and ("chain: " .. q.nextStep.why) or q.why or "later"))
+                if q.needLevel and (not soonest or q.needLevel < soonest) then soonest = q.needLevel end
             end
-        else
+            if d.journal then ltip[#ltip + 1] = "Click to see them all in the Dungeon Journal." end
+            addRow({indent = 1, icon = ICON.objective,
+                text = c("dim", string.format("%d more quest%s unlock later", #later, #later == 1 and "" or "s"))
+                    .. (soonest and c("grey", string.format(", the first at level %d", soonest)) or ""),
+                tooltip = ltip, onClick = openPage})
+        end
+        if total == 0 then
             addRow({indent = 1, text = c("grey", "No quests for you here: worth a run for the practice and the gear.")})
         end
-        if d.status == "now" then
-            addRow({indent = 1, actions = {{"Find group", openGroupFinder}, {"Map", function() openMap(entrance) end}}, height = 22})
-        end
+        local actions = {}
+        if d.journal then actions[#actions + 1] = {"Journal", openPage} end
+        if d.attuneId then actions[#actions + 1] = {"Attune", function() ns.Providers.OpenAttune(d.attuneId) end} end
+        if d.status == "now" then actions[#actions + 1] = {"Find group", openGroupFinder} end
+        if entrance then actions[#actions + 1] = {"Map", function() openMap(entrance) end} end
+        if #actions > 0 then addRow({indent = 1, actions = actions, height = 22}) end
     end
 end
 
@@ -672,7 +753,10 @@ local function renderAttunements(plan)
         local status
         if a.complete then status = c("green", "done")
         elseif #a.next > 0 then status = c("green", "in progress")
-        else status = c("blue", "at " .. (a.opensAt or "?")) .. (a.opensIn and c("grey", ", ~" .. duration(a.opensIn)) or "") end
+        else
+            local wait = waitText(plan, a.opensIn, (a.opensAt or 0) - (plan.level or 0))
+            status = c("blue", "at " .. (a.opensAt or "?")) .. (wait and c("grey", ", " .. wait) or "")
+        end
         gap(4)
         addRow({
             icon = a.icon or (a.kind == "raid" and ICON.raid or ICON.dungeon), iconSize = 28, height = 32, font = "GameFontNormal",

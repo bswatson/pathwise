@@ -186,6 +186,15 @@ Attune_Data = {
         {ID_ATTUNE = "180", ID = "10", TYPE = "Pick Up", ID_WOWHEAD = "3", STAGE = "20"},
     },
 }
+local journalOpened
+ForeverDungeonJournal_NS = {
+    DB = {["Wailing Caverns"] = {level = "8-24", location = "The Barrens", icon = "Interface\\Icons\\X",
+        quests = {{id = 3, name = "Deviate Hides", faction = "Both", pickup = "Nalpak, above the entrance", level = 20, requires = 8},
+                  {id = 99, name = "Alliance only", faction = "Alliance", level = 20, requires = 8}}}},
+    QUEST_PREREQ_CHAINS = {},
+    OpenQuestPage = function(name, questId) journalOpened = {name = name, questId = questId} end,
+}
+ForeverDungeonJournalFrame = CreateFrame("Frame")
 local guided
 ShortestPathForever = {API = {
     version = 2,
@@ -264,8 +273,11 @@ for _, stop in ipairs(plan.stops) do
 end
 check(runStop and pickedUp, "the plan picks up its quest and goes to its entrance")
 local overview = plan.dungeonOverview
-check(overview and overview[1] and overview[1].name == "Wailing Caverns" and overview[1].quests[1].state == "available",
-    "the dungeon overview lists Wailing Caverns with its quest to pick up")
+check(overview and overview[1] and overview[1].name == "Wailing Caverns" and overview[1].quests[1].state == "available"
+    and overview[1].quests[1].pickup == "Nalpak, above the entrance" and #overview[1].quests == 1,
+    "the dungeon overview lists Wailing Caverns from the Journal, its quest, and not the other faction's")
+check(ns.Providers.OpenJournal("Wailing Caverns", 3) and journalOpened and journalOpened.questId == 3,
+    "a dungeon quest opens on its Dungeon Journal page")
 check(pcall(SlashCmdList.PATHWISE, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
 check(plan.attunementsAll and #plan.attunementsAll >= 1, "the Attunements tab has every chain, later ones included")
 ns.UI.ShowTab("attunements")
@@ -291,7 +303,7 @@ check(nearby and nearby.gear and nearby.gear.name == "Sturdy Shield" and nearby.
 check(ns.Providers.StoredCount(123) == 3, "Syndicator: items in this character's bank and mailbox")
 local wc
 for _, d in ipairs(plan.dungeons or {}) do if d.name == "Wailing Caverns" then wc = d end end
-check(wc and wc.minLevel == 8 and wc.maxLevel == 24, "dungeon level range from Attune")
+check(wc and wc.minLevel == 8 and wc.maxLevel == 24, "dungeon level range from the Dungeon Journal")
 check(#plan.info.notNow == 1 and plan.info.notNow[1].quest.questId == 4 and plan.info.notNow[1].status == "group",
     "a quest with a level 45 elite target is kept off the route, under Not now")
 for _, stop in ipairs(plan.stops) do

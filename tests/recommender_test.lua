@@ -967,5 +967,44 @@ do
     ns.Providers, Rec.dungeonIndex = nil, nil
 end
 
+---------------------------------------------------------------------------------------------------
+print("Dungeon Journal data: pickup spots and required chains")
+---------------------------------------------------------------------------------------------------
+do
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A,
+        quests = {
+            [1401] = {name = "The Forgotten Pools", level = 18, req = 14, area = ZONE_A, completed = true},
+            [1402] = {name = "The Stagnant Oasis", level = 19, req = 15, area = ZONE_A, starter = {P(10, 0)}},
+            [1403] = {name = "Altered Beings", level = 20, req = 15, area = ZONE_A, notDoable = true},
+            [1404] = {name = "Leaders of the Fang", level = 22, req = 18, area = ZONE_A, notDoable = true},
+            [1405] = {name = "Deviate Hides", level = 20, req = 17, area = ZONE_A, starter = {P(20, 0)}},
+            [1406] = {name = "Trouble at the Docks", level = 22, req = 21, area = ZONE_A},
+        },
+    }
+    ns.Source = fakeSource(world)
+    ns.Providers = {JournalDungeons = function()
+        return {{name = "Wailing Caverns", minLevel = 15, maxLevel = 25, location = "The Barrens", quests = {
+            {id = 1404, name = "Leaders of the Fang", pickup = "Nara Wildmane, Thunder Bluff",
+             chain = {{id = 1401}, {id = 1402}, {id = 1403}}},
+            {id = 1405, name = "Deviate Hides", pickup = "Nalpak, above the entrance", chain = {}},
+            {id = 1406, name = "Trouble at the Docks", pickup = "Crane Operator Bigglefuzz, Ratchet", chain = {}},
+        }}}
+    end}
+    Rec.dungeonIndex = {}
+    local list = Rec.DungeonOverview(20, settings(), nil, nil)
+    check(#list == 1 and list[1].journal and list[1].location == "The Barrens", "dungeons come from the Dungeon Journal")
+    local byId = {}
+    for _, q in ipairs(list[1].quests) do byId[q.questId] = q end
+    local fang = byId[1404]
+    check(fang.state == "chain" and fang.nextStep.questId == 1402 and fang.nextStep.state == "available",
+        "a quest behind a chain shows the chain's next step you can pick up")
+    check(fang.chainDone == 1 and fang.chainTotal == 3, "with how far along the chain you are")
+    check(byId[1405].state == "available" and byId[1405].pickup == "Nalpak, above the entrance",
+        "the Journal's pickup spot is kept")
+    check(byId[1406].state == "locked" and byId[1406].why == "level 21", "a quest above your level waits")
+    ns.Providers, Rec.dungeonIndex = nil, nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
