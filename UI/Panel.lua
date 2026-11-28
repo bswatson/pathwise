@@ -74,9 +74,9 @@ local function getRow()
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         -- HookScript, not SetScript: the secure click handler (the right-click target) must stay.
-        row:HookScript("OnClick", function(self, button)
+        row:HookScript("OnClick", ns.Safe("click", function(self, button)
             if button ~= "RightButton" and self.onClick then self.onClick() end
-        end)
+        end))
         rows[used] = row
     end
     row:ClearAllPoints()

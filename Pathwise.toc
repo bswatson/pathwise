@@ -9,6 +9,7 @@
 ## SavedVariables: PathwisePlaces
 ## SavedVariablesPerCharacter: PathwiseDB
 
+UI\ErrorLog.lua
 Core\Geo.lua
 Core\Planner.lua
 Data\QuestieSource.lua

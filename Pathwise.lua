@@ -24,6 +24,10 @@ local DEFAULTS = {
 ns.settings = {}
 ns.state = {ready = false}
 
+-- Timers run through ns.Safe, so an error in one is logged (see UI/ErrorLog.lua) instead of shown.
+local function After(delay, fn) C_Timer.After(delay, ns.Safe("timer", fn)) end
+local function NewTicker(seconds, fn) return C_Timer.NewTicker(seconds, ns.Safe("ticker", fn)) end
+
 local function print(...)
     DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffPathwise|r: " .. table.concat({...}, " "))
 end
@@ -80,7 +84,8 @@ local function runJobs()
         job.slices = job.slices + 1
         if not ok then
             table.remove(jobs, 1)
-            print("background job '" .. job.name .. "' failed: " .. tostring(err))
+            local okStack, stack = pcall(debugstack, job.co)
+            ns.LogError("job " .. job.name, err, okStack and stack or "")
             if job.failed then job.failed() end
         elseif coroutine.status(job.co) == "dead" then
             table.remove(jobs, 1)
@@ -95,11 +100,14 @@ local function runJobs()
 end
 
 ---@return boolean started false when a job of that name is already running
+-- Errors in a frame's work (outside a job's own coroutine) are logged too, not shown.
+local safeRunJobs = ns.Safe("jobs", runJobs)
+
 function ns.RunJob(name, fn, done, failed)
     for _, j in ipairs(jobs) do if j.name == name then return false end end
     jobs[#jobs + 1] = {name = name, co = coroutine.create(fn), done = done, failed = failed, cpu = 0, slices = 0,
         started = GetTime and GetTime() or 0}
-    jobFrame:SetScript("OnUpdate", runJobs)
+    jobFrame:SetScript("OnUpdate", safeRunJobs)
     return true
 end
 
@@ -238,7 +246,7 @@ function ns.ScheduleRefresh(delay)
     if refreshTimerPending then return end
     refreshTimerPending = true
     local wait = math.max(delay or 1, lastRefreshAt + MIN_INTERVAL - now())
-    C_Timer.After(wait, function()
+    After(wait, function()
         refreshTimerPending = false
         startRefresh()
     end)
@@ -283,7 +291,7 @@ local function loadFlightNetwork()
 end
 
 -- Re-plan once you have walked a fair distance, since the plan starts from where you stand.
-C_Timer.NewTicker(4, function()
+NewTicker(4, function()
     if not ns.state.ready or inCombat() then return end
     sampleGroundSpeed()
     if not (UnitOnTaxi and UnitOnTaxi("player")) then ns.Places.Record(Source.PlayerPosition()) end
@@ -319,7 +327,7 @@ local function waitForQuestie(attempt)
     elseif attempt > 120 then
         print("Questie did not finish loading, so there is nothing to plan with. Is Questie (and QuestieDB) enabled?")
     else
-        C_Timer.After(1, function() waitForQuestie(attempt + 1) end)
+        After(1, function() waitForQuestie(attempt + 1) end)
     end
 end
 
@@ -344,7 +352,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "TRADE_SKILL_SHOW" then
         -- The only moment the game lists your recipes. Read them once the list has filled in.
         if ns.state.ready then
-            C_Timer.After(0.5, function()
+            After(0.5, function()
                 ns.Market.RecordOpenProfession()
                 Rec.ClearCaches()
                 ns.ScheduleRefresh(0)
@@ -392,7 +400,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" or event == "QUEST_ACCEPTED"
             or event == "QUEST_REMOVED" then
             -- What you can pick up has changed. Give Questie a moment to record it first.
-            C_Timer.After(2, function()
+            After(2, function()
                 questStateChanged()
                 if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then rebuildZoneSummary() end
                 ns.ScheduleRefresh(0)
@@ -489,6 +497,13 @@ SlashCmdList.PATHWISE = function(msg)
                 known, maps, ns.Geo.groundSpeed))
             if known == 0 then print("  talk to any flight master once to record the paths you know.") end
         end
+    elseif cmd == "errors" then
+        if arg == "clear" then
+            ns.ClearErrors()
+            print("error log cleared.")
+        else
+            ns.ShowErrors()
+        end
     elseif cmd == "sources" then
         print("data from other addons:")
         for _, p in ipairs(ns.Providers.Status()) do
@@ -515,8 +530,13 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")
         print("  /pw sources  - which data addons Pathwise is using")
+        print("  /pw errors  - Pathwise's error log, ready to copy (/pw errors clear to empty it)")
         print("  /pw reset  - move the window back to its default spot")
         print("  /pw check  - compare your map position with Pathwise's zone mapping")
         print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")
     end
 end
+
+-- Events and slash commands run through ns.Safe too: errors are logged, never shown mid-fight.
+events:SetScript("OnEvent", ns.Safe("events", events:GetScript("OnEvent")))
+SlashCmdList.PATHWISE = ns.Safe("slash", SlashCmdList.PATHWISE)

@@ -295,6 +295,18 @@ end
 print("Events and slash commands")
 ---------------------------------------------------------------------------------------------------
 
+-- Errors are logged and announced once in chat, never raised.
+local chatBefore = #chat
+local boom = ns.Safe("test", function() error("kaboom") end)
+local okBoom = pcall(boom)
+boom()
+check(okBoom, "an error inside Pathwise does not escape")
+check(ns.ErrorText():find("kaboom") and ns.ErrorText():find("x2"), "it is logged, repeats counted")
+check(#chat == chatBefore + 1 and chat[#chat]:find("/pw errors"), "and mentioned once in chat")
+check(pcall(SlashCmdList.PATHWISE, "errors"), "/pw errors opens the copyable log")
+SlashCmdList.PATHWISE("errors clear")
+check(ns.ErrorText():find("No Pathwise errors"), "/pw errors clear empties it")
+
 -- In combat Pathwise does nothing (some values are secret then); a re-plan waits for the fight to end.
 inCombat = true
 issecretvalue = function() return true end
@@ -359,6 +371,11 @@ for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", 
             "/pw check shows matching game and Pathwise positions")
     end
 end
+
+-- Errors are now logged rather than raised, so make sure nothing above quietly failed.
+local logged = ns.ErrorText()
+check(logged:find("No Pathwise errors"), "no errors were logged during the whole run" ..
+    (logged:find("No Pathwise errors") and "" or (":\n" .. logged)))
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
