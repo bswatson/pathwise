@@ -82,8 +82,9 @@ function Providers.Attunes()
     return out
 end
 
----Every Attune chain except the dungeons (those are on the Dungeons tab): class quests, character
----progression, keys, raids and the rest, with your progress as Attune tracks it, step by step.
+---The Attune chains that matter for you: your own class's quests, dungeon keys and raid attunements
+---(not other classes', not dungeons, which are on the Dungeons tab, nor Attune's misc and progression
+---lists), with your progress as Attune tracks it, step by step.
 ---@return table[]? {id, name, group, icon, description?, percent, done, total,
 ---  steps = {{id, type, target (quest/npc/item id or level), location, done, after = {stepId...}}}}
 function Providers.AttuneProgress()
@@ -99,10 +100,13 @@ function Providers.AttuneProgress()
     end
     local toon = key and type(Attune_DB) == "table" and type(Attune_DB.toons) == "table" and Attune_DB.toons[key] or {}
     local doneFlags, percents = toon.done or {}, toon.attuned or {}
-    local okDungeons, dungeonsLabel = pcall(function() return L["DUNGEONS"] end)
+    local _, myClass = UnitClass("player")
+    local okGroups, raids, keys = pcall(function() return L["RAIDS"], L["KEYS"] end)
+    local wanted = okGroups and {[raids] = true, [keys] = true} or {}
     local out, byId = {}, {}
     for _, a in ipairs(data.attunes) do
-        if a.GROUP ~= (okDungeons and dungeonsLabel) and (a.FACTION == nil or a.FACTION == "Both" or a.FACTION == faction) then
+        local mine = (a.CLASS ~= nil and a.CLASS == myClass) or (a.CLASS == nil and wanted[a.GROUP])
+        if mine and (a.FACTION == nil or a.FACTION == "Both" or a.FACTION == faction) then
             local entry = {id = a.ID, name = a.NAME, group = a.GROUP, icon = a.ICON, description = a.DESC,
                 percent = tonumber(percents[a.ID]), steps = {}, done = 0, total = 0}
             byId[a.ID] = entry

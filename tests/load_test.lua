@@ -176,6 +176,9 @@ AttuneLang = {RAIDS = "RAIDS", KEYS = "KEYS", DUNGEONS = "DUNGEONS"}
 Attune_Data = {
     attunes = {
         {ID = "20", NAME = "Molten Core", GROUP = "RAIDS", FACTION = "Both"},
+        {ID = "5103", NAME = "Bear Form", GROUP = "Druid", CLASS = "DRUID", FACTION = "Horde"},
+        {ID = "5150", NAME = "Brutal Armor", GROUP = "Warrior", CLASS = "WARRIOR", FACTION = "Both"},
+        {ID = "90", NAME = "Cozy Sleeping Bag", GROUP = "MISC", FACTION = "Horde"},
         {ID = "180", NAME = "Wailing Caverns", GROUP = "DUNGEONS", FACTION = "Horde", LEVELS = "8-24"},
         {ID = "177", NAME = "Wailing Caverns", GROUP = "DUNGEONS", FACTION = "Alliance", LEVELS = "8-24"},
     },
@@ -281,7 +284,13 @@ check(ns.Providers.OpenJournal("Wailing Caverns", 3) and journalOpened and journ
 check(pcall(SlashCmdList.PATHWISE, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
 check(plan.attunementsAll and #plan.attunementsAll >= 1, "the Attunements tab has every chain, later ones included")
 local mcCard
-for _, a in ipairs(plan.attuneOverview or {}) do if a.name == "Molten Core" then mcCard = a end end
+local cards = {}
+for _, a in ipairs(plan.attuneOverview or {}) do
+    cards[a.name] = true
+    if a.name == "Molten Core" then mcCard = a end
+end
+check(cards["Brutal Armor"] and not cards["Bear Form"] and not cards["Cozy Sleeping Bag"],
+    "only your own class's quests, keys and raids: not other classes' or Attune's misc list")
 check(mcCard and mcCard.status == "ready" and mcCard.next[1] and mcCard.next[1].state == "pickup"
     and mcCard.next[1].questId == 7848, "Attune's Molten Core chain: level reached, next step is to pick up the quest")
 ns.UI.ShowTab("attunements")
