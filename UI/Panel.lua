@@ -15,6 +15,19 @@ local COLOR = {
 local function c(key, text) return "|cff" .. COLOR[key] .. text .. "|r" end
 
 -- Costs are in ground yards (see Core/Geo.lua); show them as travel time at your ground speed.
+local function duration(seconds)
+    if seconds < 60 then return "<1 min" end
+    local minutes = math.floor(seconds / 60 + 0.5)
+    if minutes < 60 then return minutes .. " min" end
+    return string.format("%d h %d min", math.floor(minutes / 60), minutes % 60)
+end
+
+local function thousands(n)
+    local s = tostring(math.floor(n + 0.5))
+    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return (out:gsub("^,", ""))
+end
+
 local function travelTime(d)
     if d >= ns.Geo.CROSS_CONTINENT_COST then return "another continent" end
     if d < 40 then return "here" end
@@ -163,6 +176,29 @@ local function gearLines(tip, gear)
     end
 end
 
+---"About 12,400 XP (15,200 XP/h), level 37 in about 1 h 10 min", with the breakdown in its tooltip.
+local function xpLine(xp)
+    if not xp or xp.totalXP <= 0 then return end
+    local nextLevel = (UnitLevel("player") or 0) + 1
+    local line = string.format("About %s XP (%s XP/h)", thousands(xp.totalXP), thousands(xp.xpPerHour))
+    if xp.reachesLevel then
+        line = line .. string.format(", enough for level %d", nextLevel)
+    elseif xp.secondsToLevel then
+        line = line .. string.format(", level %d in about %s", nextLevel, duration(xp.secondsToLevel))
+    end
+    local tip = {
+        "What this plan is worth",
+        string.format("Quest hand-ins: %s XP", thousands(xp.questXP)),
+        string.format("Mobs for objectives: %s XP (about %d kills)", thousands(xp.mobXP), xp.kills),
+    }
+    if xp.restedBonus > 0 then tip[#tip + 1] = string.format("Rested bonus: %s XP", thousands(xp.restedBonus)) end
+    tip[#tip + 1] = string.format("Time: about %s, travel plus %ds a kill and %ds a pickup or hand-in",
+        duration(xp.seconds), ns.Recommender.SECONDS_PER_KILL, ns.Recommender.SECONDS_PER_TALK)
+    tip[#tip + 1] = string.format("%s XP to level %d", thousands(xp.toLevel), nextLevel)
+    tip[#tip + 1] = c("note", "An estimate: drop rates and pull times vary, and extra mobs on the way add more.")
+    addLine(c("turnin", line), 1, tip)
+end
+
 local function stepText(step)
     local t = step.task
     local s = t.suggested
@@ -232,7 +268,9 @@ function UI.Render(plan)
             addLine(c("header", "Your plan"))
             addLine(c("note", "Nothing left to do nearby in your quest log."), 1)
         else
-            addLine(c("header", "Your plan") .. c("note", string.format("  (%d stops, about %s)", #stops, travelTime(plan.travel))))
+            local total = plan.xp and duration(plan.xp.seconds) or travelTime(plan.travel)
+            addLine(c("header", "Your plan") .. c("note", string.format("  (%d stops, about %s)", #stops, total)))
+            xpLine(plan.xp)
         end
         for i = 1, math.min(#stops, ns.settings.maxStops) do
             local stop = stops[i]

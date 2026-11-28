@@ -605,6 +605,7 @@ function Source.QuestLog()
                     text = objective.Description or "Objective " .. i,
                     done = objective.Completed == true,
                     progress = objective.Needed and objective.Needed > 0 and (objective.Collected or 0) .. "/" .. objective.Needed or nil,
+                    remaining = objective.Needed and math.max(0, objective.Needed - (objective.Collected or 0)) or nil,
                     points = points,
                 }
             end

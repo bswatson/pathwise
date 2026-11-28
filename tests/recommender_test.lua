@@ -844,5 +844,38 @@ do
     check(pos["1103:pickup"] and not pos["1103:turnin"], "an attunement step needing a group: pick it up, no work routed")
 end
 
+---------------------------------------------------------------------------------------------------
+print("XP and time to level")
+---------------------------------------------------------------------------------------------------
+do
+    check(Rec.MobXP(36, 36) == 225, "a mob your level: 45 + 5 x 36 = 225 XP")
+    check(Rec.MobXP(38, 36) == 247, "two levels up: 10% more")
+    check(Rec.MobXP(30, 36) == 112, "six levels down at 36: half")
+    check(Rec.MobXP(24, 36) == 0, "grey mobs give nothing")
+    check(Rec.MobXP(36, 36, true) == 450, "elites give double")
+
+    local mob = {name = "Raptor", minLevel = 36, maxLevel = 36, elite = false}
+    local world = {quests = {[1201] = {xp = 3000}, [1202] = {xp = 2000}}}
+    ns.Source = fakeSource(world)
+    local plan = {stops = {
+        {travel = 7 * 120, steps = {{task = {kind = "objective", questId = 1201, remaining = 8,
+            need = {kind = "kill", mobs = {mob}}}}}},
+        {eta = 60, steps = {
+            {task = {kind = "objective", questId = 1202, remaining = 4,
+                need = {kind = "item", drops = {mob}, objects = 0, vendors = {}, containers = 0}}},
+            {task = {kind = "turnin", questId = 1201}},
+            {task = {kind = "turnin", questId = 1202}}}},
+    }}
+    local est = Rec.EstimateXP(plan, {level = 36, xp = 10000, xpMax = 30000, rested = 500})
+    check(est.questXP == 5000, "quest XP from both hand-ins")
+    check(est.kills == 18 and est.mobXP == 18 * 225, "8 kills plus 4 drops at 2.5 kills each")
+    check(est.restedBonus == 500 and est.totalXP == 5000 + 4050 + 500, "rested XP doubles kill XP until it runs out")
+    check(math.abs(est.seconds - (120 + 60 + 18 * 20 + 2 * 15)) < 0.01, "time: travel, kills and hand-ins")
+    check(est.toLevel == 20000 and not est.reachesLevel and est.secondsToLevel > est.seconds,
+        "time to level from the plan's XP rate")
+    est = Rec.EstimateXP(plan, {level = 36, xp = 25000, xpMax = 30000, rested = 0})
+    check(est.reachesLevel, "a plan worth more than what's left to level says so")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

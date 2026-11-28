@@ -172,7 +172,8 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             if d > ctx.settings.followUpRange then far = true end
             objTasks[#objTasks + 1] = {
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
-                text = o.text, projected = true, candidates = c, after = {pickupId},
+                text = o.text, projected = true, candidates = c, after = {pickupId}, need = o.need,
+                remaining = math.max(1, math.floor(src.ObjectiveUnits(questId) / math.max(1, #objectives) + 0.5)),
             }
         end
     end
@@ -241,6 +242,7 @@ function Rec.BuildTasks(log, player, level, settings, extra)
                             tasks[#tasks + 1] = {
                                 id = tid, kind = "objective", questId = id, name = q.name,
                                 text = o.text, progress = o.progress, candidates = c,
+                                need = o.need, remaining = o.remaining,
                             }
                             deps[#deps + 1] = tid
                         else
@@ -636,6 +638,94 @@ function Rec.Suggest(plan, settings)
         end
     end
     return keep
+end
+
+---------------------------------------------------------------------------------------------------
+-- XP and time
+---------------------------------------------------------------------------------------------------
+-- What the plan is worth: XP from hand-ins plus XP from the mobs its objectives make you kill, and
+-- how long it takes: travel plus the work at each stop. From that, XP per hour and the time to your
+-- next level. These are estimates; the inputs below are the assumptions.
+
+Rec.SECONDS_PER_KILL = 20        -- find, pull and kill one mob your level
+Rec.SECONDS_PER_PICKUP = 15      -- gather or interact with one thing on the ground
+Rec.SECONDS_PER_TALK = 15        -- each pickup and hand-in
+Rec.DROP_KILLS_PER_ITEM = 2.5    -- kills per quest item that drops from mobs (about a 40% drop rate)
+
+-- Mob XP in the original game: 45 + 5 x your level for a mob your level, more for higher mobs,
+-- less for lower ones down to grey (no XP). "Zero difference" is how many levels below you a mob
+-- turns grey-ish, by your level.
+local function zeroDifference(level)
+    if level < 8 then return 5 elseif level < 10 then return 6 elseif level < 12 then return 7
+    elseif level < 16 then return 8 elseif level < 20 then return 9 elseif level < 30 then return 11
+    elseif level < 40 then return 12 elseif level < 45 then return 13 elseif level < 50 then return 14
+    elseif level < 55 then return 15 else return 16 end
+end
+
+---XP for one kill of a mob of `mobLevel` at your `level` (doubled for elites; rested not included).
+function Rec.MobXP(mobLevel, level, elite)
+    local base = 45 + 5 * level
+    local xp
+    if mobLevel >= level then
+        xp = base * (1 + 0.05 * math.min(mobLevel - level, 4))
+    else
+        local zd = zeroDifference(level)
+        if level - mobLevel >= zd then return 0 end
+        xp = base * (1 - (level - mobLevel) / zd)
+    end
+    return math.floor(xp * (elite and 2 or 1))
+end
+
+local function lowestLevelMob(mobs, level)
+    local best
+    for _, m in ipairs(mobs or {}) do
+        if not best or m.maxLevel < best.maxLevel then best = m end
+    end
+    return best
+end
+
+---@param plan table with stops (Rec.Plan)
+---@param player table {level, xp, xpMax, rested} from the game
+---@return table {questXP, mobXP, restedBonus, totalXP, seconds, xpPerHour, toLevel, secondsToLevel?, levelsInPlan}
+function Rec.EstimateXP(plan, player)
+    local level = player.level
+    local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0}
+    for _, stop in ipairs(plan.stops or {}) do
+        est.seconds = est.seconds + (stop.eta or (stop.travel or 0) / Geo.groundSpeed)
+        for _, step in ipairs(stop.steps) do
+            local t = step.task
+            if t.kind == "turnin" then
+                est.questXP = est.questXP + questXP(t.questId)
+                est.seconds = est.seconds + Rec.SECONDS_PER_TALK
+            elseif t.kind == "pickup" then
+                est.seconds = est.seconds + Rec.SECONDS_PER_TALK
+            else
+                local need, n = t.need, t.remaining or 1
+                if need and need.kind == "kill" then
+                    local mob = lowestLevelMob(need.mobs, level)
+                    est.kills = est.kills + n
+                    est.seconds = est.seconds + n * Rec.SECONDS_PER_KILL
+                    if mob then est.mobXP = est.mobXP + n * Rec.MobXP(mob.maxLevel, level, mob.elite) end
+                elseif need and need.kind == "item" and #need.drops > 0 then
+                    local mob = lowestLevelMob(need.drops, level)
+                    local kills = math.ceil(n * Rec.DROP_KILLS_PER_ITEM)
+                    est.kills = est.kills + kills
+                    est.seconds = est.seconds + kills * Rec.SECONDS_PER_KILL
+                    if mob then est.mobXP = est.mobXP + kills * Rec.MobXP(mob.maxLevel, level, mob.elite) end
+                else
+                    est.seconds = est.seconds + n * Rec.SECONDS_PER_PICKUP
+                end
+            end
+        end
+    end
+    -- Rested XP doubles kill XP until it runs out; quest XP is not affected.
+    est.restedBonus = math.min(player.rested or 0, est.mobXP)
+    est.totalXP = est.questXP + est.mobXP + est.restedBonus
+    est.xpPerHour = est.seconds > 0 and est.totalXP / est.seconds * 3600 or 0
+    est.toLevel = math.max(0, (player.xpMax or 0) - (player.xp or 0))
+    if est.xpPerHour > 0 then est.secondsToLevel = est.toLevel / est.xpPerHour * 3600 end
+    est.reachesLevel = est.totalXP >= est.toLevel and est.toLevel > 0
+    return est
 end
 
 ---------------------------------------------------------------------------------------------------

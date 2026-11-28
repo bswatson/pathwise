@@ -72,6 +72,9 @@ local function pump()
     error("pump: jobs never finished")
 end
 UnitLevel = function() return 10 end
+UnitXP = function() return 2000 end
+UnitXPMax = function() return 6000 end
+GetXPExhaustion = function() return 300 end
 SlashCmdList = {}
 C_Map = {
     GetMapInfo = function(id) return {name = "Map " .. id} end,
@@ -238,6 +241,7 @@ local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
+check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
 local woven = {}
 for _, stop in ipairs(plan.stops) do
     for _, step in ipairs(stop.steps) do

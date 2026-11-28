@@ -169,6 +169,11 @@ local function computePlan(force)
             end
             mark("travel times")
         end
+        -- What the plan is worth, and how soon it gets you to the next level.
+        plan.xp = Rec.EstimateXP(plan, {
+            level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player"),
+            rested = GetXPExhaustion and GetXPExhaustion() or 0,
+        })
     end
     plan.phases = phases
     return plan
