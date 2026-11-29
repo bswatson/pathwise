@@ -504,38 +504,42 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     end
     mark("quest steps")
     local route = Planner.Plan(player, tasks)
-    -- If the route levels you up, order hand-ins for the most XP per hour (within a little more travel).
-    if UnitXP and UnitXPMax then
-        local me = {level = level, xp = UnitXP("player"), xpMax = UnitXPMax("player")}
-        local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
-        local _, moved = Rec.PolishForXP(player, route, me, pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL,
-            settings.xpTravelSlack)
-        if moved then
-            -- Travel and flights follow the new order.
-            local prev = player
-            for i = 1, #route do
-                local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
-                route[i].travel = c
-                route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
-                prev = route[i].loc
-            end
-        end
-        mark("XP order")
-    end
-    local stops = Planner.GroupIntoStops(route, settings.stopRadius)
     mark("route")
+    local plan = {player = player, level = level, log = log, info = info, attunements = attunements,
+        route = route, taskCount = #route}
+    Rec.GroupStops(plan, settings)
+    return plan
+end
 
-    -- Stops on another continent always come last (see Geo.CROSS_CONTINENT_COST); list them apart and
-    -- leave them out of the travel total, which would otherwise read "another continent".
+-- Stops from the route's steps. Stops on another continent always come last (see
+-- Geo.CROSS_CONTINENT_COST); they're listed apart and left out of the travel total.
+function Rec.GroupStops(plan, settings)
+    local stops = Planner.GroupIntoStops(plan.route, settings.stopRadius)
     local here, elsewhere = {}, {}
     for _, stop in ipairs(stops) do
-        if stop.loc.inst == player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
+        if stop.loc.inst == plan.player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
     end
-    return {
-        player = player, level = level, log = log, info = info, attunements = attunements,
-        stops = here, elsewhere = elsewhere, taskCount = #route,
-        travel = Planner.RouteCost(player, here),
-    }
+    plan.stops, plan.elsewhere = here, elsewhere
+    plan.travel = Planner.RouteCost(plan.player, here)
+end
+
+---Once the plan is final: if its route levels you up, order hand-ins for the most XP per hour
+---(within a little more travel). Done once per re-plan, on the finished plan only: it's the costly part.
+function Rec.OrderForXP(plan, settings, me, perKill)
+    if not plan.route or not me or not me.xpMax then return false end
+    local route = plan.route
+    local _, moved = Rec.PolishForXP(plan.player, route, me, perKill, settings.xpTravelSlack)
+    if not moved then return false end
+    -- Travel and flights follow the new order.
+    local prev = plan.player
+    for i = 1, #route do
+        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+        route[i].travel = c
+        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+        prev = route[i].loc
+    end
+    Rec.GroupStops(plan, settings)
+    return true
 end
 
 ---A fingerprint of everything in the quest log that a plan depends on: which quests, finished or
@@ -1358,7 +1362,10 @@ function Rec.PolishForXP(start, route, player, perKill, slack)
         local row = memo[a]
         if not row then row = {}; memo[a] = row end
         local d = row[b]
-        if not d then d = Geo.Distance(a, b); row[b] = d end
+        if not d then
+            d = a.inst ~= b.inst and Geo.CROSS_CONTINENT_COST or Geo.Straight(a, b)
+            row[b] = d
+        end
         return d
     end
     local function cost(r)

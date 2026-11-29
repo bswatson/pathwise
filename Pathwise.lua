@@ -210,6 +210,13 @@ local function computePlan(force)
                 mark("fit the quest log")
             end
         end
+        -- The finished route: hand-ins ordered for XP when it levels you up.
+        local pace = ns.Pace.Calibration()
+        if not plan.error and Rec.OrderForXP(plan, settings,
+            {level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player")},
+            pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL) then
+            mark("XP order")
+        end
         plan.suggestions = suggestions
         plan.questLogMax, plan.questLogRoom = logMax, logRoom
         plan.logPeak = Rec.LogPeak(plan)
