@@ -21,6 +21,7 @@ local function changed(key, label)
         ns.Recommender.ClearCaches()
         if ns.RebuildZoneSummary then ns.RebuildZoneSummary() end
     end
+    if key == "targetButton" and ns.Target then ns.Target.Update(ns.state.plan) end
     pendingLabels[key] = label or key
     if replanPending then return end
     replanPending = true
@@ -222,6 +223,9 @@ local function build()
         "Adds a stop at a flight master you don't know yet when it's close to your route.")
     slider("flightPathDetour", "Most extra walking to learn a flight path",
         "How far out of the way Pathwise sends you for a new flight path.", 0, 1000, 50, " yd")
+    check("targetButton", "Show a button that targets your next stop's NPC or mobs",
+        "Click it, or bind a key to it under Key Bindings > AddOns > Pathwise. It targets the quest giver, the NPC "
+            .. "to hand in to, or the mobs to kill, whichever is nearby.")
     check("tomtom", "Keep a TomTom arrow on your next stop",
         "Needs TomTom. Shortest Path Forever guidance (click a stop) works without it.",
         function() return type(TomTom) == "table" end)

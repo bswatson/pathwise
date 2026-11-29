@@ -339,6 +339,23 @@ do
     TomTom = nil
 end
 
+-- The target button: who or what your next stop is about.
+do
+    local stop = {steps = {
+        {task = {kind = "objective", need = {kind = "kill", mobs = {{name = "Aged Kodo"}, {name = "Dying Kodo"}}}}},
+        {task = {kind = "turnin", who = "Smeed Scrabblescrew"}},
+    }}
+    local names = ns.Target.NamesFor(stop)
+    check(#names == 3 and names[3] == "Smeed Scrabblescrew", "the NPC comes last, so it wins when it's nearby")
+    local macro = ns.Target.Macro(names)
+    check(macro:find("^/cleartarget\n/targetexact Aged Kodo") and macro:find("/targetexact Smeed Scrabblescrew$"),
+        "one /targetexact line each")
+    ns.Target.Update({stops = {stop}})
+    local b = ns.Target.Button()
+    local attrs = b and rawget(b, "attrs")
+    check(attrs and attrs.type == "macro" and attrs.macrotext == macro, "the button targets them")
+end
+
 -- Shortest Path Forever: once you ask Pathwise to guide you, the route follows the plan.
 do
     local function stopAt(x, name, questId)

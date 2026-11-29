@@ -15,6 +15,7 @@ local DEFAULTS = {
     questLogSize = 20,       -- the quest log limit, when the game doesn't say (it usually does)
     questLogSpare = 2,       -- slots "for later" pickups leave free
     maxLater = 3,            -- "for later" pickups at most in one plan
+    targetButton = true,     -- a button (and key binding) that targets your next stop's NPC or mobs
     tomtom = true,           -- keep a TomTom waypoint on your next stop (when TomTom is installed)
     onTheWay = 150,          -- yards: a quest picked up and done this close to your route is always suggested
     laterPickupRange = 200,  -- yards: a "for later" quest's giver must be this close to your route
@@ -365,6 +366,7 @@ local function finishRefresh(job, plan)
     if ns.UI then ns.UI.Render(plan) end
     if ns.DungeonsUI then ns.DungeonsUI.Render(plan) end
     if ns.Waypoint then ns.Safe("waypoint", ns.Waypoint.Update)(plan) end
+    if ns.Target then ns.Safe("target", ns.Target.Update)(plan) end
     if ns.Debug then ns.Safe("debug log", ns.Debug.OnPlan)(plan) end
     if forceAgain then
         forceAgain, refreshAgain = false, false
@@ -811,6 +813,10 @@ SlashCmdList.PATHWISE = function(msg)
             return
         end
         if cmd == "unskip" then ns.UnskipQuest(found[1]) else ns.SkipQuest(found[1], nil, cmd == "never") end
+    elseif cmd == "target" then
+        s.targetButton = not s.targetButton
+        print("target button: " .. onOff(s.targetButton) .. (s.targetButton and ". Bind a key to it under Key Bindings > AddOns > Pathwise." or ""))
+        ns.Target.Update(ns.state.plan)
     elseif cmd == "arrow" or cmd == "tomtom" then
         s.tomtom = not s.tomtom
         if not (TomTom and TomTom.AddWaypoint) then
@@ -929,6 +935,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw log on|off|clear  - keep a log of plans and what happened, for review")
         print("  /pw debug snapshot [note]  - save the debug text now, with an optional note, for review")
         print("  /pw debug  - everything behind the current plan, ready to copy")
+        print("  /pw target  - show or hide the button that targets your next stop's NPC or mobs (now " .. onOff(s.targetButton) .. ")")
         print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")

@@ -115,7 +115,9 @@ local function getRow()
         -- Secure buttons, so a right-click can /target a quest giver (addons may only target through a
         -- secure button the player clicks).
         row = CreateFrame("Button", nil, content, "SecureActionButtonTemplate")
-        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        -- Both presses: the game runs a secure action on the press its "cast on key down" setting
+        -- picks (down, by default), and a button registered for the release alone never fires it.
+        row:RegisterForClicks("AnyUp", "AnyDown")
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.text:SetJustifyH("LEFT")
@@ -132,8 +134,8 @@ local function getRow()
         row:SetScript("OnEnter", showTooltip)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         -- HookScript, not SetScript: the secure click handler (the right-click target) must stay.
-        row:HookScript("OnClick", ns.Safe("click", function(self, button)
-            if button ~= "RightButton" and self.onClick then self.onClick() end
+        row:HookScript("OnClick", ns.Safe("click", function(self, button, down)
+            if not down and button ~= "RightButton" and self.onClick then self.onClick() end
         end))
         rows[used] = row
     end

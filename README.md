@@ -49,6 +49,7 @@ Only **Questie** is required. Every other addon below adds something when it's i
 | `/pw` | Show or hide the window |
 | `/pw options` | Settings (also under Options > AddOns > Pathwise) |
 | `/pw refresh` | Plan again now |
+| `/pw target` | Show or hide the button that targets your next stop's NPC or mobs (bind a key under Key Bindings > AddOns) |
 | `/pw why <quest>` | Why a quest is or isn't in your plan |
 | `/pw skip <quest>` | Leave a quest out for 30 minutes (or shift-click it in the window) |
 | `/pw never <quest>` | Never plan or suggest a quest; `/pw unskip <quest\|all>` brings it back |
