@@ -407,6 +407,14 @@ do
     local xp, secs, endLevel = Rec.ZoneRun({{questId = 31, qLevel = 6}, {questId = 32, qLevel = 6}}, 11, 20)
     check(endLevel == 12 and xp == 9000 + 800 and secs > 0,
         "quests you've outlevelled by the time you reach them count for less (" .. xp .. ")")
+    -- Ranking: a zone that levels you twice as fast wins, even with less XP in total.
+    Rec.zoneSummary = {level = 11, zones = {
+        {areaId = ZONE_B, count = 18, newCount = 0, minLevel = 6, maxLevel = 12, xp = 12000, seconds = 3 * 3600, weight = 12000},
+        {areaId = ZONE_FAR, count = 9, newCount = 0, minLevel = 10, maxLevel = 14, xp = 10000, seconds = 3600, weight = 10000},
+    }}
+    local advice = Rec.ZoneAdvice({player = P(0, 0), stops = {}}, settings())
+    check(advice.best[1].areaId == ZONE_FAR and advice.best[1].xpPerHour > advice.best[2].xpPerHour,
+        "where next ranks by XP per hour, travel included, not total XP")
     Rec.zoneIndex = nil
 end
 

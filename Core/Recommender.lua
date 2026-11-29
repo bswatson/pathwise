@@ -2037,6 +2037,8 @@ function Rec.BuildZoneSummaryAsync(level, settings)
     Rec.zoneSummary = {level = level, zones = summary}
 end
 
+Rec.OTHER_CONTINENT_SECONDS = 15 * 60 -- a boat or zeppelin and the ride out from the dock, roughly
+
 ---@return table {current = entry?, best = {entries}, moveOn = boolean}
 function Rec.ZoneAdvice(plan, settings)
     local sum = Rec.zoneSummary
@@ -2052,18 +2054,39 @@ function Rec.ZoneAdvice(plan, settings)
     for _, stop in ipairs(plan.stops) do
         if stop.loc.areaId then onRoute[stop.loc.areaId] = true end
     end
+    -- Ranked by XP per hour, getting there included: a zone that gets you your next level in half the
+    -- time is the better one, even with fewer quests. A zone too thin to carry you a whole level counts
+    -- in proportion, so one quick quest can't top the list.
+    local levelXP = Rec.XP_TO_LEVEL[sum.level] or 0
+    local last = plan.stops[#plan.stops]
+    local from = last and last.loc or plan.player
+    local candidates = {}
     for _, z in ipairs(sum.zones) do
-        if #best >= settings.maxZones then break end
         if z.areaId ~= current then
             local centre = src.ToWorld(z.areaId, 50, 50)
-            best[#best + 1] = {
+            local otherContinent = centre and centre.inst ~= plan.player.inst or false
+            local travel = otherContinent and Rec.OTHER_CONTINENT_SECONDS
+                or (centre and Geo.Distance(from, centre) / Geo.groundSpeed) or 0
+            local seconds = (z.seconds or 0) + travel
+            local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
+            local fill = (levelXP > 0 and z.xp) and math.min(1, z.xp / levelXP) or 1
+            candidates[#candidates + 1] = {
                 areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
                 minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
-                otherContinent = centre and centre.inst ~= plan.player.inst or false,
+                travel = travel, xpPerHour = rate,
+                -- Time to gain a level there, travel included.
+                levelIn = (rate and levelXP > 0 and z.xp >= levelXP) and (levelXP / rate * 3600 + travel) or nil,
+                otherContinent = otherContinent,
                 onRoute = onRoute[z.areaId] or false,
+                rank = rate and (rate * fill * (z.weight / math.max(1, z.xp))) or z.weight,
             }
         end
     end
+    table.sort(candidates, function(a, b)
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        return a.areaId < b.areaId
+    end)
+    for i = 1, math.min(settings.maxZones, #candidates) do best[i] = candidates[i] end
     local localWork = 0
     for _, stop in ipairs(plan.stops) do
         if stop.loc.areaId == current then localWork = localWork + 1 end
