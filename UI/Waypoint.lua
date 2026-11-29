@@ -45,11 +45,13 @@ end
 local following = false -- you asked Pathwise to guide you, and haven't cancelled it
 local sentKey           -- what was last handed over, so an unchanged plan isn't sent again
 
----The plan's stops from `first` on, as Shortest Path Forever takes them.
+Waypoint.MAX_ROUTE = 64 -- the most stops Shortest Path Forever takes in one route
+
+---The plan's stops from `first` on (the whole route, up to MAX_ROUTE), as Shortest Path Forever takes them.
 function Waypoint.Route(stops, first)
     local route = {}
     first = first or 1
-    for i = first, math.min(#stops, first + ns.settings.maxStops - 1) do
+    for i = first, math.min(#stops, first + Waypoint.MAX_ROUTE - 1) do
         local s = stops[i]
         local map, x, y = mapPoint(s)
         if not map then break end

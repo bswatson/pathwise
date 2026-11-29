@@ -320,6 +320,10 @@ do
     ns.Waypoint.Update(planA)
     check(sends == 3 and not ns.Waypoint.Following(), "if you pick somewhere else, Pathwise stops re-routing you")
     guidedStop, guideEnded = nil, nil
+    local many = {}
+    for i = 1, 70 do many[i] = stopAt(i / 100, "S" .. i, 3000 + i) end
+    check(#ns.Waypoint.Route(many, 1) == 64 and #ns.Waypoint.Route(many, 20) == 51,
+        "the whole route goes to Shortest Path Forever, up to its 64-stop limit")
 end
 local runStop, pickedUp
 for _, stop in ipairs(plan.stops) do
