@@ -462,12 +462,18 @@ function Source.Requirement(objType, id)
             local name = DB.Object.Get(objectId, "name")
             if name then objectNames[#objectNames + 1] = name end
         end
-        local drops = npcList(DB.Item.Get(id, "npcDrops"))
+        -- Only mobs you can fight count as drops (the database also lists friendly quest givers who
+        -- hand the item out, like Jinar'Zillen's Bloodbelly Fish).
+        local drops = {}
+        for _, npc in ipairs(npcList(DB.Item.Get(id, "npcDrops"))) do
+            if not npc.friendly then drops[#drops + 1] = npc end
+        end
         -- How often each mob drops it, in percent (Questie's drop tables: its own corrections, then
         -- private-server data for quest-only drops, then Wowhead's).
         local dropRates = {}
         for _, npc in ipairs(drops) do dropRates[npc.id] = Source.DropRate(id, npc.id) end
         v = {kind = "item", itemId = id, name = DB.Item.Get(id, "name"), drops = drops, dropRates = dropRates,
+            rewardOf = DB.Item.Get(id, "questRewards") or {}, -- quests that give it as their reward
             objects = #(DB.Item.Get(id, "objectDrops") or {}), objectNames = objectNames, vendors = vendors,
             containers = #(DB.Item.Get(id, "itemDrops") or {})}
     elseif objType == "reputation" then

@@ -323,6 +323,8 @@ local function tags(t)
     if s and s.later then out[#out + 1] = c("blue", "for later" .. (s.readyAt and (", at " .. s.readyAt) or "")) end
     if t.attunement then out[#out + 1] = c("orange", "[" .. t.attunement .. "]") end
     if t.isNew then out[#out + 1] = c("new", "NEW") end
+    if t.times then out[#out + 1] = c("white", "x" .. t.times) end
+    if t.source then out[#out + 1] = c("blue", t.source) end
     local gear = t.gear or (s and s.gear)
     if gear then
         out[#out + 1] = c("gear", gear.percent and string.format("+%.0f%%", gear.percent * 100) or "+gear")

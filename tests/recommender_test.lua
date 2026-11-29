@@ -1260,5 +1260,41 @@ do
     check(#list == 2 and list[1].attunement and list[2].score == 9, "too full: the least worthwhile suggestions go, never attunement steps")
 end
 
+print("An item that is another quest's reward: do that quest first")
+do
+    local fishNeed = {kind = "item", itemId = 13546, name = "Bloodbelly Fish", drops = {}, objects = 0, vendors = {},
+        containers = 0, rewardOf = {2102}}
+    local shellNeed = {kind = "item", itemId = 13545, name = "Shellfish", drops = {}, objects = 1, vendors = {},
+        containers = 0, rewardOf = {}}
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [2101] = {name = "Catch of the Day", level = 37, req = 32, area = ZONE_A, starter = {P(800, 0)},
+            finisher = {P(800, 0)}, units = 2, needs = {fishNeed},
+            objectives = {{text = "Bloodbelly Fish", points = {P(100, 0)}, need = fishNeed}}},
+        [2102] = {name = "Fish in a Bucket", level = 25, req = 25, area = ZONE_A, starter = {P(100, 0)},
+            finisher = {P(100, 0)}, units = 5, repeatable = true, needs = {shellNeed},
+            objectives = {{text = "Shellfish", points = {P(120, 30)}, need = shellNeed}}},
+    }}
+    ns.Source = fakeSource(world)
+    local s = settings()
+    check(Rec.CanComplete(2101, 37, s), "a quest needing another quest's reward can be done, through that quest")
+    local tasks = Rec.BuildTasks({}, world.player, 37, s, {{questId = 2101}})
+    local t = byId(tasks)
+    check(t["src2102:pickup"] and t["src2102:obj1"] and t["src2102:turnin"], "the source quest is picked up, done and handed in")
+    check(t["src2102:obj1"] and t["src2102:obj1"].remaining == 10, "two fish from a repeatable five-shellfish quest: ten shellfish")
+    local waits = false
+    for _, a in ipairs(t["2101:turnin"] and t["2101:turnin"].after or {}) do if a == "src2102:turnin" then waits = true end end
+    check(waits, "the quest that needs the fish waits for the source quest's hand-in")
+    check(t["src2102:turnin"].times == 2 and t["src2102:turnin"].source:find("Bloodbelly Fish", 1, true),
+        "the steps say what they're for and how many times")
+    -- The same with Catch of the Day already in your log, one fish still to get.
+    world.quests[2101].inLog = true
+    local log = {logEntry(2101, "Catch of the Day", 0, {{index = 1, text = "Bloodbelly Fish", done = false,
+        need = fishNeed, remaining = 1, points = {P(100, 0)}}})}
+    log[1].level = 37
+    t = byId(Rec.BuildTasks(log, world.player, 37, s))
+    check(t["src2102:turnin"] and not t["src2102:turnin"].times and t["src2102:obj1"].remaining == 5
+        and not t["2101:obj1"], "in your log: one more fish is one more run of the source quest, not a farm")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

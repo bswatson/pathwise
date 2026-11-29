@@ -77,6 +77,9 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
         if fromMobs and fromMobs.status == "ok" then return fromMobs end
+        -- The reward of another quest you can do (Bloodbelly Fish from Fish in a Bucket): do that one.
+        local via = Rec.SourceQuest(need, level, settings)
+        if via then return {status = "ok", viaQuest = via} end
         if #need.vendors > 0 or need.containers > 0 then return {status = "ok"} end
         if need.objects > 0 then
             -- Herb and ore nodes need Herbalism or Mining, high enough; anything else on the ground is free.
@@ -108,6 +111,28 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         return {status = "unknown", reason = "needs reputation"}
     end
     return {status = "ok"}
+end
+
+local sourceDepth = 0
+---The quest to do to earn an item, when the item is another quest's reward and you can do that quest
+---(take it, or have it, and finish it). Repeatable quests count even if you've done them before.
+---@return integer? questId
+function Rec.SourceQuest(need, level, settings)
+    if not need or need.kind ~= "item" or not need.rewardOf or #need.rewardOf == 0 then return nil end
+    if sourceDepth > 2 then return nil end -- a chain of quests rewarding each other's items: stop
+    local src = S()
+    sourceDepth = sourceDepth + 1
+    local found
+    for _, rq in ipairs(need.rewardOf) do
+        local repeatable = src.IsRepeatable(rq)
+        if (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
+            and Rec.CanComplete(rq, level, settings) then
+            found = rq
+            break
+        end
+    end
+    sourceDepth = sourceDepth - 1
+    return found
 end
 
 ---Judges a quest from its open objectives (`needs`, a list of Source.Requirement) and its level.
@@ -144,6 +169,48 @@ end
 -- Building tasks
 ---------------------------------------------------------------------------------------------------
 
+-- Earning an item from another quest's reward: that quest's pickup, its objectives (times `times`
+-- for a repeatable one: five Shellfish a fish, two fish = ten) and its hand-in. Returns the hand-in's
+-- task id, which the quest that needs the item waits for. Done once per source quest.
+local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
+    ctx.sources = ctx.sources or {}
+    if ctx.sources[rq] then return ctx.sources[rq] end
+    local src = S()
+    local name = src.QuestName(rq)
+    local turninId = "src" .. rq .. ":turnin"
+    ctx.sources[rq] = turninId
+    local note = string.format("for %s%s", tostring(itemName or "an item"), forName and (" (" .. forName .. ")") or "")
+    local deps = {}
+    if not src.InLog(rq) then
+        local pickupId = "src" .. rq .. ":pickup"
+        tasks[#tasks + 1] = {
+            id = pickupId, kind = "pickup", questId = rq, name = name, projected = true, source = note,
+            candidates = candidatesFor(src.StarterPoints(rq), ctx.player), after = afterId and {afterId} or nil,
+            who = src.StarterName(rq), times = times > 1 and times or nil,
+        }
+        deps[1] = pickupId
+        local objectives = src.ObjectivesFromDB(rq)
+        local perRun = math.max(1, math.floor(src.ObjectiveUnits(rq) / math.max(1, #objectives) + 0.5))
+        for i, o in ipairs(objectives) do
+            local c = candidatesFor(o.points, ctx.player)
+            if #c > 0 then
+                local tid = "src" .. rq .. ":obj" .. i
+                tasks[#tasks + 1] = {
+                    id = tid, kind = "objective", questId = rq, name = name, text = o.text, projected = true,
+                    candidates = c, after = {pickupId}, need = o.need, remaining = perRun * times, source = note,
+                }
+                deps[#deps + 1] = tid
+            end
+        end
+    end
+    tasks[#tasks + 1] = {
+        id = turninId, kind = "turnin", questId = rq, name = name, projected = true, source = note,
+        candidates = candidatesFor(src.FinisherPoints(rq), ctx.player), after = deps,
+        who = src.FinisherName(rq), times = times > 1 and times or nil,
+    }
+    return turninId
+end
+
 -- Adds the tasks for a quest you do not have yet (a follow-up, or a suggested pickup), chained after
 -- `afterId` when given. `pickupOnly` plans just the pickup: an attunement step you should collect now
 -- even though its work (a dungeon, say) is not something to route through solo.
@@ -170,11 +237,18 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     local objectives = src.ObjectivesFromDB(questId)
     local finishers = candidatesFor(src.FinisherPoints(questId), anchor)
     local objTasks, far = {}, false
+    local viaDeps = {}
     for i, o in ipairs(objectives) do
         local c = candidatesFor(o.points, anchor)
-        if #c > 0 then
+        local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
+        if jv and jv.viaQuest then
+            local units = math.max(1, math.floor(src.ObjectiveUnits(questId) / math.max(1, #objectives) + 0.5))
+            viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name, pickupId)
+        elseif #c > 0 then
             local _, d = Geo.Nearest(anchor, c)
-            if d > ctx.settings.followUpRange then far = true end
+            -- A follow-up whose work is far away is only noted. A suggestion already passed the
+            -- detour test, so its work is always planned.
+            if d > ctx.settings.followUpRange and fromQuestName then far = true end
             objTasks[#objTasks + 1] = {
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
                 text = o.text, projected = true, candidates = c, after = {pickupId}, need = o.need,
@@ -182,7 +256,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             }
         end
     end
-    if #finishers > 0 then
+    if #finishers > 0 and fromQuestName then
         local _, d = Geo.Nearest(anchor, finishers)
         if d > ctx.settings.followUpRange then far = true end
     end
@@ -194,6 +268,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     end
     local deps = {}
     for _, t in ipairs(objTasks) do tasks[#tasks + 1] = t; deps[#deps + 1] = t.id end
+    for _, v in ipairs(viaDeps) do deps[#deps + 1] = v end
     if #deps == 0 then deps[1] = pickupId end
     local turninId = questId .. ":turnin"
     if #finishers > 0 then
@@ -248,12 +323,17 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                 for _, o in ipairs(q.objectives) do
                     if not o.done then
                         local c = candidatesFor(o.points, player)
-                        local judged = Rec.JudgeObjective(o.need, level, settings, o.remaining).status
+                        local jv = Rec.JudgeObjective(o.need, level, settings, o.remaining)
+                        local judged = jv.status
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end
                         end
-                        if judged == "craft" or judged == "auction" or judged == "bank" then
+                        if jv.viaQuest then
+                            -- Earned as another quest's reward: do that quest first.
+                            deps[#deps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, o.remaining or 1, q.name,
+                                o.need and o.need.name)
+                        elseif judged == "craft" or judged == "auction" or judged == "bank" then
                             -- Done off the route (crafted, bought, fetched): the hand-in says so.
                         elseif inDungeon then
                             -- Its spawns are inside a dungeon: the work is the dungeon run, not a stop.
