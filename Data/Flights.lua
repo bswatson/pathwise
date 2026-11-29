@@ -70,7 +70,7 @@ function Flights.Knows(point)
             if ns.Geo.Straight(p, point) <= KNOWN_NEAR then return n.known and true or false end
         end
     end
-    -- The game's own list of flight points on the continent map, where the client has it.
+    -- The game's own list of flight points on the continent map: it can say you don't know one.
     if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
         for _, mapId in ipairs({1414, 1415}) do
             local ok, nodes = pcall(C_TaxiMap.GetTaxiNodesForMap, mapId)
@@ -79,9 +79,11 @@ function Flights.Knows(point)
                 local x, y = pos and pos.x, pos and pos.y
                 if x and y then
                     local p = ns.Source.MapToWorld(mapId, x, y)
-                    if p and p.inst == point.inst and ns.Geo.Straight(p, point) <= KNOWN_NEAR then
-                        -- Enum.FlightPathState: 0 current, 1 reachable (both known), 2 unreachable.
-                        return node.state ~= 2
+                    if p and p.inst == point.inst and ns.Geo.Straight(p, point) <= KNOWN_NEAR
+                        and node.state == 2 then
+                        -- Only "unreachable" is trusted: on Forever the map lists every flight point of
+                        -- your side as current or reachable whether you know it or not.
+                        return false
                     end
                 end
             end
