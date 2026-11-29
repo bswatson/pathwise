@@ -7,7 +7,8 @@ local _, ns = ...
 local Gathering = {}
 ns.Gathering = Gathering
 
-local MINING, HERBALISM = "Mining", "Herbalism"
+local MINING, HERBALISM, SKINNING, FISHING = "Mining", "Herbalism", "Skinning", "Fishing"
+Gathering.PROFESSIONS = {MINING, HERBALISM, SKINNING, FISHING}
 
 -- Node name -> {profession, skill needed}
 local NODES = {
@@ -35,10 +36,26 @@ function Gathering.NodeNeed(objectName)
     if not objectName then return nil end
     local n = NODES[objectName] or NODES[(objectName:gsub("^Ooze Covered ", ""))]
     if n then return n[1], n[2] end
+    -- Fishing pools and floating wreckage: you fish them, so you need Fishing (any skill gets a
+    -- catch eventually; the zone decides how often).
+    if objectName:find("School$") or objectName:find(" School of ") or objectName:find("^School of ")
+        or objectName:find("Floating Wreckage") or objectName:find("Pool$") or objectName:find("Oily Blackmouth") then
+        return FISHING, 1
+    end
 end
 
 -- Skill line ids, so the check works in every language.
-local SKILL_LINE = {[MINING] = 186, [HERBALISM] = 182}
+local SKILL_LINE = {[MINING] = 186, [HERBALISM] = 182, [SKINNING] = 393, [FISHING] = 356}
+
+---"Mining not learned, Herbalism 8, Skinning not learned, Fishing 1".
+function Gathering.Summary()
+    local parts = {}
+    for _, p in ipairs(Gathering.PROFESSIONS) do
+        local skill = Gathering.PlayerSkill(p)
+        parts[#parts + 1] = p .. " " .. (skill and tostring(skill) or "not learned")
+    end
+    return table.concat(parts, ", ")
+end
 
 ---Your skill in a profession, or nil if you don't have it.
 ---WoW Forever keeps professions in the modern profession book (GetProfessions); the classic skill list

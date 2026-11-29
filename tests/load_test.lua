@@ -480,9 +480,26 @@ C_TradeSkillUI = {
 }
 check(ns.Gathering.PlayerSkill("Mining") == 189 and ns.Gathering.PlayerSkill("Herbalism") == nil,
     "Mining 189 read from the profession book, no Herbalism")
+GetProfessions = function() return 1, 2, nil, 4, nil, nil end
+GetProfessionInfo = function(i)
+    if i == 1 then return "Blacksmithing", nil, 160, 225, nil, nil, 164 end
+    if i == 2 then return "Mining", nil, 189, 225, nil, nil, 186 end
+    if i == 4 then return "Fishing", nil, 75, 150, nil, nil, 356 end
+end
+check(ns.Gathering.Summary() == "Mining 189, Herbalism not learned, Skinning not learned, Fishing 75",
+    "every gathering profession is reported: " .. ns.Gathering.Summary())
+check(ns.Gathering.NodeNeed("School of Deviate Fish") == "Fishing" and ns.Gathering.NodeNeed("Floating Wreckage") == "Fishing",
+    "fishing pools need Fishing")
+local beforeRecipes = #chat
 onEvent(eventFrame, "TRADE_SKILL_SHOW")
 onEvent(eventFrame, "TRADE_SKILL_LIST_UPDATE")
 pump()
+check(table.concat(chat, "\n", beforeRecipes + 1):find("recorded 2 new Mining recipes", 1, true),
+    "newly learned recipes are announced in chat")
+beforeRecipes = #chat
+onEvent(eventFrame, "TRADE_SKILL_SHOW")
+pump()
+check(not table.concat(chat, "\n", beforeRecipes + 1):find("recorded", 1, true), "but only once")
 check(ns.Market.CraftedBy(2840) == "Mining" and ns.Market.CraftedBy(2842) == "Mining", "learned recipes read from the profession window")
 check(ns.Market.CraftedBy(3576) == nil, "a recipe you haven't learned is not counted")
 GetProfessions, GetProfessionInfo, C_TradeSkillUI = nil, nil, nil

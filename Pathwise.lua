@@ -504,7 +504,10 @@ events:SetScript("OnEvent", function(_, event, arg1)
             ns.state.recipeScanPending = true
             After(0.5, function()
                 ns.state.recipeScanPending = false
-                local n = ns.Market.RecordOpenProfession()
+                local n, profession, fresh = ns.Market.RecordOpenProfession()
+                if fresh and fresh > 0 then
+                    print(string.format("recorded %d new %s recipe%s.", fresh, tostring(profession), fresh == 1 and "" or "s"))
+                end
                 if n and n > 0 and n ~= ns.state.lastRecipeCount then
                     ns.state.lastRecipeCount = n
                     Rec.ClearCaches()
@@ -737,8 +740,7 @@ SlashCmdList.PATHWISE = function(msg)
             print(string.format("  %s: %s - %s", p[1], p[2] and "in use" or "not loaded", p[3]))
         end
     elseif cmd == "recipes" then
-        local mining, herbalism = ns.Gathering.PlayerSkill("Mining"), ns.Gathering.PlayerSkill("Herbalism")
-        print(string.format("gathering: Mining %s, Herbalism %s.", mining or "not learned", herbalism or "not learned"))
+        print("gathering: " .. ns.Gathering.Summary() .. ".")
         local n, professions = ns.Market.RecipeCount()
         print(string.format("%d recipe(s) known from: %s.", n, #professions > 0 and table.concat(professions, ", ") or "none yet"))
         if n == 0 then print("  open each profession window once so Pathwise can see what you can craft.") end

@@ -53,10 +53,11 @@ local function recordModern()
     if not ok or type(ids) ~= "table" or #ids == 0 then return nil end
     profession = profession or "a profession"
     local book = recipes()
+    local before = {}
     for itemId, p in pairs(book) do
-        if p == profession then book[itemId] = nil end
+        if p == profession then book[itemId] = nil; before[itemId] = true end
     end
-    local count = 0
+    local count, fresh = 0, 0
     for _, id in ipairs(ids) do
         local got, r = pcall(api.GetRecipeInfo, id)
         if got and type(r) == "table" and r.learned then
@@ -64,26 +65,28 @@ local function recordModern()
             if itemId then
                 book[itemId] = profession
                 count = count + 1
+                if not before[itemId] then fresh = fresh + 1 end
             end
         end
     end
-    return count
+    return count, profession, fresh
 end
 
 ---Reads the open profession window. Call on TRADE_SKILL_SHOW / TRADE_SKILL_LIST_UPDATE.
----@return integer count recipes recorded for this profession
+---@return integer count recipes recorded for this profession, string? profession, integer? new ones
 function Market.RecordOpenProfession()
-    local modern = recordModern()
-    if modern then return modern end
+    local modern, mp, mfresh = recordModern()
+    if modern then return modern, mp, mfresh end
     if not GetNumTradeSkills or not GetTradeSkillLine then return 0 end
     local profession = GetTradeSkillLine()
     if not profession or profession == "UNKNOWN" then return 0 end
     local book = recipes()
     -- Forget this profession's old list first, so unlearned recipes do not linger.
+    local before = {}
     for itemId, p in pairs(book) do
-        if p == profession then book[itemId] = nil end
+        if p == profession then book[itemId] = nil; before[itemId] = true end
     end
-    local count = 0
+    local count, fresh = 0, 0
     for i = 1, GetNumTradeSkills() do
         local _, kind = GetTradeSkillInfo(i)
         if kind and kind ~= "header" then
@@ -92,10 +95,11 @@ function Market.RecordOpenProfession()
             if itemId then
                 book[itemId] = profession
                 count = count + 1
+                if not before[itemId] then fresh = fresh + 1 end
             end
         end
     end
-    return count
+    return count, profession, fresh
 end
 
 ---The profession you can craft the item with, or nil.
