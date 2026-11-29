@@ -1397,5 +1397,18 @@ do
     check(est.levelUps[1] and est.levelUps[1].level == 38 and est.levelUps[1].stop == 1, "the estimate says where you level up")
 end
 
+print("New flight paths near the route are learned on the way")
+do
+    local function step(id, x) return {task = {id = id, kind = "pickup"}, loc = P(x, 0)} end
+    local plan = {player = P(0, 0), route = {step("a", 500), step("b", 1000)}}
+    local added = Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {
+        {id = 1, name = "Near", loc = P(700, 100)},
+        {id = 2, name = "Far", loc = P(700, 2000)},
+    })
+    check(added == 1 and plan.route[2].task.id == "fp:1" and plan.route[2].task.kind == "flightpath",
+        "the near flight master goes between the stops it sits between; the far one is skipped")
+    check(#plan.stops == 3, "and the stops are regrouped")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

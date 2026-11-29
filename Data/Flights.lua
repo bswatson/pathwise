@@ -57,6 +57,42 @@ function Flights.Count()
     return known, m
 end
 
+local KNOWN_NEAR = 150 -- yards between a flight master and the flight path node it serves
+
+---Do you know the flight path a flight master at `point` serves? true or false when Pathwise can
+---tell (from the flight map you opened, or the game's map of flight points), nil when it can't.
+function Flights.Knows(point)
+    local seenHere = false
+    for _, n in pairs(store()) do
+        local p = ns.Source.MapToWorld(n.map, n.x, n.y)
+        if p and p.inst == point.inst then
+            seenHere = true
+            if ns.Geo.Straight(p, point) <= KNOWN_NEAR then return n.known and true or false end
+        end
+    end
+    -- The game's own list of flight points on the continent map, where the client has it.
+    if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
+        for _, mapId in ipairs({1414, 1415}) do
+            local ok, nodes = pcall(C_TaxiMap.GetTaxiNodesForMap, mapId)
+            for _, node in ipairs(ok and type(nodes) == "table" and nodes or {}) do
+                local pos = node.position
+                local x, y = pos and pos.x, pos and pos.y
+                if x and y then
+                    local p = ns.Source.MapToWorld(mapId, x, y)
+                    if p and p.inst == point.inst and ns.Geo.Straight(p, point) <= KNOWN_NEAR then
+                        -- Enum.FlightPathState: 0 current, 1 reachable (both known), 2 unreachable.
+                        return node.state ~= 2
+                    end
+                end
+            end
+        end
+    end
+    -- You've opened the flight map on this continent and this one wasn't on it: you don't know it
+    -- (the map lists only paths you know, plus the ones you could fly to). Otherwise: can't tell.
+    if seenHere then return false end
+    return nil
+end
+
 function Flights.Forget()
     PathwiseDB.taxi = {}
 end

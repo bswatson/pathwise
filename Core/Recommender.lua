@@ -539,6 +539,48 @@ function Rec.GroupStops(plan, settings)
     plan.travel = Planner.RouteCost(plan.player, here)
 end
 
+Rec.FLIGHT_PATH_DETOUR = 300 -- yards: learn a new flight path when it costs at most this much extra walking
+
+---Adds a "learn the flight path" step for each flight master you don't know yet that's close to the
+---route (each one opens faster ways to every later quest). It goes where it adds the least walking.
+---@param masters table[] {id, name, loc} you don't know
+---@return integer added
+function Rec.AddFlightPaths(plan, settings, masters)
+    local route = plan.route
+    if not route or #masters == 0 then return 0 end
+    local limit = settings.flightPathDetour or Rec.FLIGHT_PATH_DETOUR
+    local function d(a, b)
+        if a.inst ~= b.inst then return Geo.CROSS_CONTINENT_COST end
+        return Geo.Straight(a, b)
+    end
+    local added = 0
+    for _, fm in ipairs(masters) do
+        local bestAt, bestCost
+        for i = 1, #route + 1 do
+            local prev = i == 1 and plan.player or route[i - 1].loc
+            local nextLoc = route[i] and route[i].loc
+            local cost = d(prev, fm.loc) + (nextLoc and (d(fm.loc, nextLoc) - d(prev, nextLoc)) or 0)
+            if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
+        end
+        if bestCost and bestCost <= limit then
+            table.insert(route, bestAt, {loc = fm.loc, task = {id = "fp:" .. fm.id, kind = "flightpath", name = fm.name,
+                who = fm.name}})
+            added = added + 1
+        end
+    end
+    if added > 0 then
+        local prev = plan.player
+        for i = 1, #route do
+            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+            route[i].travel = c
+            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+            prev = route[i].loc
+        end
+        Rec.GroupStops(plan, settings)
+    end
+    return added
+end
+
 ---Once the plan is final: if its route levels you up, order hand-ins for the most XP per hour
 ---(within a little more travel). Done once per re-plan, on the finished plan only: it's the costly part.
 function Rec.OrderForXP(plan, settings, me, perKill)

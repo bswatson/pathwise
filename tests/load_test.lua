@@ -113,6 +113,7 @@ local npcs = {
     [401] = {name = "Jinar'Zillen", spawns = {[12] = {{22, 73}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 3},
     [402] = {name = "Magrami Spectre", spawns = {[12] = {{64, 91}}}, zoneID = 12, friendlyToFaction = "AH"}, -- hostile, oddly marked
     [403] = {name = "Montarr", spawns = {[12] = {{30, 30}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 4},
+    [3310] = {name = "Doras", spawns = {[12] = {{44, 61}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 8},
     [8724] = {name = "Auctioneer Wabang", spawns = {[12] = {{70, 70}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 4096},
     [8719] = {name = "Auctioneer Fitch", spawns = {[12] = {{10, 10}}}, zoneID = 12, friendlyToFaction = "A", npcFlags = 4096},
 }
@@ -302,6 +303,12 @@ if MINIMAL then
 end
 
 local plan = ns.state.plan
+local function planHas(p, id)
+    for _, stop in ipairs(p.stops or {}) do
+        for _, step in ipairs(stop.steps) do if step.task.id == id then return step end end
+    end
+end
+check(planHas(plan, "fp:3310"), "a flight path you don't have, next to your route, is a stop: learn it")
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
 check(PathwiseDB.lastPlan and PathwiseDB.lastPlan.stops[1] and PathwiseDB.lastPlan.stops[1]:find("^1%. "), "the last plan is saved in words for checking later")
@@ -605,6 +612,13 @@ onEvent(eventFrame, "TAXIMAP_OPENED")
 pump()
 local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
+check(ns.Flights.Knows({x = 440, y = 610, inst = 0}) == true, "a flight master next to a path you know: known")
+check(ns.Flights.Knows({x = 100, y = 120, inst = 0}) == false, "next to one the flight map shows you don't have: not known")
+check(ns.Flights.Knows({x = 100, y = 120, inst = 1}) == nil, "on a continent whose flight map you haven't seen: can't tell")
+gameTime = gameTime + 10
+ns.Refresh()
+pump()
+check(not planHas(ns.state.plan, "fp:3310"), "once you've learned it, the stop goes away")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
 -- Rides: plan from where a flight, zeppelin or boat lands, not from where you are on the way.

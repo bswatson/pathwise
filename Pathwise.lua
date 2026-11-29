@@ -23,6 +23,8 @@ local DEFAULTS = {
     includeDungeons = false,
     includePvP = false,     -- PvP, arena and battleground quests
     allowGroup = false,     -- plan quests with elites as if you had a group
+    learnFlightPaths = true, -- add a stop to learn a new flight path near the route
+    flightPathDetour = 300,  -- yards: ... when it costs at most this much extra walking
     xpTravelSlack = 0.075,  -- extra travel (fraction) allowed when reordering hand-ins for XP per hour
     maxZones = 3,
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here
@@ -218,6 +220,14 @@ local function computePlan(force)
             {level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player")},
             pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL) then
             mark("XP order")
+        end
+        -- New flight paths near the route: learn them on the way (each makes later travel faster).
+        if not plan.error and settings.learnFlightPaths and Source.FlightMasters then
+            local unknown = {}
+            for _, fm in ipairs(Source.FlightMasters()) do
+                if fm.loc.inst == plan.player.inst and ns.Flights.Knows(fm.loc) ~= true then unknown[#unknown + 1] = fm end
+            end
+            if Rec.AddFlightPaths(plan, settings, unknown) > 0 then mark("flight paths") end
         end
         plan.suggestions = suggestions
         plan.questLogMax, plan.questLogRoom = logMax, logRoom

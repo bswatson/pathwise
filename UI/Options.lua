@@ -192,6 +192,10 @@ local function build()
     slider("xpTravelSlack", "Extra travel allowed to earn more XP an hour",
         "When the route levels you up, hand-ins are reordered for more XP per hour, as long as travel grows by no more than this.",
         0, 20, 1, "%", 100)
+    check("learnFlightPaths", "Learn new flight paths on the way",
+        "Adds a stop at a flight master you don't know yet when it's close to your route.")
+    slider("flightPathDetour", "Most extra walking to learn a flight path",
+        "How far out of the way Pathwise sends you for a new flight path.", 0, 1000, 50, " yd")
     check("tomtom", "Keep a TomTom arrow on your next stop",
         "Needs TomTom. Shortest Path Forever guidance (click a stop) works without it.",
         function() return type(TomTom) == "table" end)

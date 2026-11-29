@@ -374,6 +374,12 @@ local function stepTooltip(step)
         tip[#tip + 1] = "Use Find group when you're close. Click to open the map at the entrance."
         return tip
     end
+    if t.kind == "flightpath" then
+        tip[#tip + 1] = "A flight path you don't have yet, close to your route. Talk to " .. tostring(t.who)
+            .. " to learn it: later trips can fly from here."
+        tip[#tip + 1] = "Right-click to target " .. tostring(t.who) .. "."
+        return tip
+    end
     if t.kind == "turnin" then
         tip[#tip + 1] = (t.ready and "Ready to hand in" or "Hand in after the objectives") .. (t.who and (" to " .. t.who) or "")
         for _, need in ipairs(t.offRoute or {}) do tip[#tip + 1] = c("warn", "Before that: " .. need) end
@@ -408,6 +414,11 @@ local function addStep(step, stop)
         spec.icon, spec.iconSize = d.icon or ICON.dungeon, 14
         spec.text = c("orange", "Run " .. t.name) .. c("grey", string.format("  %d quest%s", n, n == 1 and "" or "s"))
         spec.actions = {{"Find group", openGroupFinder}}
+        spec.onClick = function() openMap(areaId) end
+    elseif t.kind == "flightpath" then
+        spec.icon = ICON.flight
+        spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
+        spec.target = t.who
         spec.onClick = function() openMap(areaId) end
     elseif t.kind == "pickup" then
         spec.icon = ICON.pickup

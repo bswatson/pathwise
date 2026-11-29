@@ -496,6 +496,27 @@ function Source.BagCount(itemId)
     return ok and tonumber(n) or 0
 end
 
+-- Every flight master in the quest database (QuestieDB npcs with the FLIGHT_MASTER flag), except
+-- Moonglade's druid-only ones. Their faction and place come from the database at run time.
+local FLIGHT_MASTERS = {352, 523, 931, 1387, 1571, 1572, 1573, 2226, 2299, 2389, 2409, 2432, 2835, 2851, 2858,
+    2859, 2861, 2941, 2995, 3305, 3310, 3615, 3838, 3841, 4267, 4312, 4314, 4317, 4319, 4321, 4407, 4551, 6026,
+    6706, 6726, 7823, 7824, 8018, 8019, 8020, 8609, 8610, 10378, 10583, 10897, 11138, 11139, 11899, 11900, 11901,
+    12577, 12578, 12596, 12616, 12617, 12636, 12740, 13177, 15177, 15178, 16227}
+local flightMasters
+---The flight masters of your side (and neutral ones): {id, name, loc} each.
+function Source.FlightMasters()
+    if flightMasters then return flightMasters end
+    flightMasters = {}
+    for _, id in ipairs(FLIGHT_MASTERS) do
+        local info = Source.NpcInfo(id)
+        if info and info.friendly then
+            local pts = npcPoints(id, {})
+            if pts[1] then flightMasters[#flightMasters + 1] = {id = id, name = info.name, loc = pts[1]} end
+        end
+    end
+    return flightMasters
+end
+
 ---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
 function Source.VendorPoints(need)
     local out = {}
