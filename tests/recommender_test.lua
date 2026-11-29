@@ -1078,5 +1078,60 @@ do
     check(info.notNow[1] and info.notNow[1].status == "dungeon", "it waits for the dungeon run")
 end
 
+---------------------------------------------------------------------------------------------------
+print("Pick up for later, and abandon what's outlevelled")
+---------------------------------------------------------------------------------------------------
+do
+    local function mob(lvl) return {name = "Mob", minLevel = lvl, maxLevel = lvl, elite = false} end
+    local function kill(lvl) return {{kind = "kill", mobs = {mob(lvl)}}} end
+    local world = {
+        player = P(0, 0), currentArea = ZONE_A, trivialBelow = 30,
+        quests = {
+            -- Giver at your stop; its mobs are level 41: too hard at 37, fine at 39.
+            [1701] = {name = "Later on", level = 39, req = 35, area = ZONE_A, starter = {P(510, 0)},
+                      finisher = {P(510, 0)}, objectives = {}, needs = kill(41), xp = 3000},
+            -- Same, but its giver is 2,000 yd from the route.
+            [1702] = {name = "Too far to grab", level = 39, req = 35, area = ZONE_A, starter = {P(2500, 0)},
+                      finisher = {P(2500, 0)}, objectives = {}, needs = kill(41)},
+            -- Mobs level 46: not within a few levels.
+            [1703] = {name = "Way later", level = 39, req = 35, area = ZONE_A, starter = {P(510, 0)},
+                      finisher = {P(510, 0)}, objectives = {}, needs = kill(46)},
+            -- Can't even accept it yet.
+            [1704] = {name = "Not offered", level = 42, req = 40, area = ZONE_A, starter = {P(510, 0)},
+                      finisher = {P(510, 0)}, objectives = {}, needs = kill(41)},
+        },
+    }
+    ns.Source = fakeSource(world)
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local plan = {player = world.player, level = 37, stops = {{loc = P(500, 0)}}, log = {}}
+    local out = Rec.Suggest(plan, settings({maxSuggestions = 6}))
+    local byQuest = {}
+    for _, s in ipairs(out) do byQuest[s.questId] = s end
+    check(byQuest[1701] and byQuest[1701].later and byQuest[1701].readyAt == 39,
+        "a quest on your route you can do at 39 is picked up for later")
+    check(not byQuest[1702], "not if its giver is off your route")
+    check(not byQuest[1703] and not byQuest[1704], "not if it's many levels off, or not offered to you yet")
+    plan.log = {}
+    for i = 1, 18 do plan.log[i] = {questId = 9000 + i} end
+    out = Rec.Suggest(plan, settings())
+    local any = false
+    for _, s in ipairs(out) do if s.later then any = true end end
+    check(not any, "no pickups for later when your quest log is nearly full")
+    local tasks = Rec.BuildTasks({}, world.player, 37, settings(), {byQuest[1701]})
+    local t = byId(tasks)
+    check(t["1701:pickup"] and not t["1701:turnin"], "a for-later quest is only picked up")
+
+    -- Abandon: a grey quest nothing needs; keep a grey attunement step.
+    world.quests[1801] = {name = "Old errand", finisher = {P(0, 0)}}
+    world.quests[1802] = {name = "Old attunement step", finisher = {P(0, 0)}}
+    local log = {logEntry(1801, "Old errand", 0), logEntry(1802, "Old attunement step", 0)}
+    log[1].level, log[2].level = 25, 25
+    Rec.protectedQuests = {[1802] = true}
+    local _, info = Rec.BuildTasks(log, world.player, 37, settings())
+    check(#info.abandon == 1 and info.abandon[1].questId == 1801, "an outlevelled quest nothing needs: abandon it")
+    Rec.protectedQuests = nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

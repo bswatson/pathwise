@@ -327,6 +327,7 @@ local function tags(t)
     local out = {}
     local dungeon = s and s.dungeon
     if dungeon then out[#out + 1] = c("orange", "[" .. dungeon .. "]") end
+    if s and s.later then out[#out + 1] = c("blue", "for later" .. (s.readyAt and (", at " .. s.readyAt) or "")) end
     if t.attunement then out[#out + 1] = c("orange", "[" .. t.attunement .. "]") end
     if t.isNew then out[#out + 1] = c("new", "NEW") end
     local gear = t.gear or (s and s.gear)
@@ -351,7 +352,13 @@ end
 
 ---Why Pathwise added a quest to your plan (see Rec.Suggest).
 local function suggestionLines(tip, s)
-    tip[#tip + 1] = c("blue", "Added to your plan: worth picking up on the way.")
+    if s.later then
+        tip[#tip + 1] = c("blue", "Pick it up now while you're here: you won't likely pass this way again.")
+        tip[#tip + 1] = s.readyAt and string.format("You'll be able to do it from about level %d.", s.readyAt)
+            or "You'll be able to do it in a few levels."
+    else
+        tip[#tip + 1] = c("blue", "Added to your plan: worth picking up on the way.")
+    end
     if s.giver then tip[#tip + 1] = "Given by " .. s.giver .. (s.areaId and (" in " .. ns.Source.ZoneName(s.areaId)) or "") end
     if s.attunement then tip[#tip + 1] = c("orange", "Next step toward " .. s.attunement .. ".") end
     if s.dungeon then tip[#tip + 1] = c("orange", "A " .. s.dungeon .. " quest: pick it up now, do it in the run.") end
@@ -535,6 +542,17 @@ local function renderPlan(plan)
             local questId = q.questId
             addRow({indent = 1, icon = ICON.objective, text = questName(q.name, q.level) .. c("grey", "  " .. (n.reasons[1] or label[n.status])),
                 tooltip = tip, onClick = function() showQuest(questId) end})
+        end
+    end
+    local abandon = info.abandon or {}
+    if #abandon > 0 and section("abandon", "Abandon", #abandon, "outlevelled, nothing needs them", true) then
+        for _, q in ipairs(abandon) do
+            local questId = q.questId
+            addRow({indent = 1, icon = ICON.objective, text = questName(q.name, q.level) .. c("grey", "  grey to you now"),
+                tooltip = {q.name, "You've outlevelled it: it gives next to no XP now.",
+                    "No attunement, dungeon or key chain needs it, so it's only taking a quest log slot.",
+                    "Click to open it in your quest log, where you can abandon it."},
+                onClick = function() showQuest(questId) end})
         end
     end
     if #info.unlocated > 0 then

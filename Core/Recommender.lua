@@ -216,7 +216,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     local src = S()
     local tasks = {}
     local ctx = {player = player, level = level, settings = settings, projected = {}}
-    local info = {failed = {}, unlocated = {}, noFinisher = {}, notNow = {}}
+    local info = {failed = {}, unlocated = {}, noFinisher = {}, notNow = {}, abandon = {}}
     for _, q in ipairs(log) do ctx.projected[q.questId] = true end
 
     for _, q in ipairs(log) do
@@ -232,8 +232,12 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
             end
             verdict = Rec.JudgeQuest(q.level, needs, level, settings)
         end
+        local outlevelled = q.complete ~= 1 and q.complete ~= -1 and q.level and q.level > 0 and src.IsTrivial(q.level)
         if q.complete == -1 then
             info.failed[#info.failed + 1] = q
+        elseif outlevelled and not (Rec.protectedQuests and Rec.protectedQuests[id]) then
+            -- Grey now, so it gives next to nothing, and no attunement or dungeon chain needs it.
+            info.abandon[#info.abandon + 1] = q
         elseif verdict.status == "hard" or verdict.status == "skill" or verdict.status == "group"
             or verdict.status == "unknown" then
             info.notNow[#info.notNow + 1] = {quest = q, status = verdict.status, reasons = verdict.reasons}
@@ -300,7 +304,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     for _, s in ipairs(extra or {}) do
         ns.Yield()
         local before = #tasks
-        local pickupOnly = s.dungeon ~= nil
+        local pickupOnly = s.dungeon ~= nil or s.later
             or (s.attunement ~= nil and not Rec.CanComplete(s.questId, level, settings))
         addProjected(tasks, ctx, s.questId, nil, nil, 1, pickupOnly)
         for i = before + 1, #tasks do
@@ -340,6 +344,7 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     mark("quest log")
     -- No pcall around anything that calls ns.Yield: the game's Lua cannot pause inside a pcall.
     local attunements = Rec.Attunements(level)
+    Rec.protectedQuests = Rec.ProtectedQuests()
     mark("attunements")
     local tasks, info = Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     for _, t in ipairs(tasks) do
@@ -379,6 +384,31 @@ function Rec.LogSignature(log)
     end
     table.sort(parts)
     return table.concat(parts, ";")
+end
+
+---Quests worth keeping however far you outlevel them: steps of an attunement or dungeon key chain
+---(Pathwise's and Attune's), and dungeon quests and the chains that unlock them (Dungeon Journal).
+function Rec.ProtectedQuests()
+    local set = {}
+    for questId in pairs(Rec.attunementQuests or {}) do set[questId] = true end
+    local providers = ns.Providers
+    local attune = providers and providers.AttuneProgress and providers.AttuneProgress()
+    for _, a in ipairs(attune or {}) do
+        for _, s in ipairs(a.steps) do
+            if s.target and (s.type == "Pick Up" or s.type == "Turn In" or s.type == "Quest") then set[s.target] = true end
+        end
+    end
+    local journal = providers and providers.JournalDungeons and providers.JournalDungeons()
+    for _, d in ipairs(journal or {}) do
+        for _, q in ipairs(d.quests) do
+            set[q.id] = true
+            for _, step in ipairs(q.chain or {}) do set[step.id] = true end
+        end
+    end
+    for _, ids in pairs(Rec.dungeonIndex or {}) do
+        for _, questId in ipairs(ids) do set[questId] = true end
+    end
+    return set
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -690,7 +720,59 @@ function Rec.Suggest(plan, settings)
             others = others + 1
         end
     end
+
+    -- Pick up for later: quests whose giver is right on your route, that you can take now but not yet
+    -- do, and will be able to within a few levels. You're unlikely to pass this way again, so grab them
+    -- while you're here, as long as your quest log has room.
+    local room = (settings.questLogSize or 20) - #(plan.log or {}) - #keep - (settings.questLogSpare or 2)
+    if room > 0 then
+        local later = {}
+        for area in pairs(zones) do
+            for _, questId in ipairs(Rec.zoneIndex[area] or {}) do
+                ns.Yield()
+                if not seen[questId] and Rec.IsLaterCandidate(questId, plan.level, settings) then
+                    local est = estimateDetour(questId, anchors, plan.player, 0) -- the pickup leg only
+                    if est and est.startDistance <= (settings.laterPickupRange or 200) then
+                        add(questId, est)
+                        out[#out].later = true
+                        out[#out].readyAt = Rec.ReadyLevel(questId, plan.level, settings)
+                        later[#later + 1] = out[#out]
+                    end
+                end
+            end
+        end
+        table.sort(later, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.questId < b.questId
+        end)
+        for i = 1, math.min(room, settings.maxLater or 3, #later) do keep[#keep + 1] = later[i] end
+    end
     return keep
+end
+
+Rec.LATER_LEVELS = 4   -- "for later" quests must be doable within this many levels
+
+---The level at which you could do this quest (its objectives and its own level), or nil if not within
+---LATER_LEVELS.
+function Rec.ReadyLevel(questId, level, settings)
+    for l = level, level + Rec.LATER_LEVELS do
+        if Rec.CanComplete(questId, l, settings) then return l end
+    end
+end
+
+---A quest you can accept now but can't do yet, and will be able to within a few levels.
+function Rec.IsLaterCandidate(questId, level, settings)
+    local src = S()
+    if src.InLog(questId) or src.IsCompleted(questId) then return false end
+    local qLevel, req = src.QuestLevels(questId)
+    if req > level or qLevel > level + Rec.LATER_LEVELS + settings.maxLevelAbove then return false end
+    if src.IsRepeatable(questId) or src.IsDungeonOrRaid(questId) then return false end
+    if not settings.includePvP and src.IsPvP(questId) then return false end
+    if not src.HasWorldStarter(questId) or not src.IsStarterFriendly(questId) then return false end
+    if Rec.CanComplete(questId, level, settings) then return false end -- doable now: a normal suggestion
+    local ready = Rec.ReadyLevel(questId, level, settings)
+    if not ready then return false end
+    return src.IsDoable(questId)
 end
 
 ---------------------------------------------------------------------------------------------------
