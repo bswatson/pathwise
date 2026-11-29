@@ -265,6 +265,16 @@ for _, file in ipairs({"Core/Geo.lua", "Core/Planner.lua", "Core/Recommender.lua
     check(not text:find("pcall%("), file .. " has no pcall (it would break pausing in the game)")
 end
 
+-- Writing one of the game's own globals (even to its own value) taints it: everything that reads it
+-- afterwards (popups, the Esc menu) is blocked as if Pathwise had run it.
+for _, file in ipairs(files) do
+    local text = io.open(file):read("*a"):gsub("%-%-[^\n]*", "")
+    for _, g in ipairs({"StaticPopupDialogs", "UISpecialFrames", "UIPanelWindows", "GameTooltip", "SlashCmdList",
+        "ChatFrame_AddMessageEventFilter"}) do
+        check(not text:find("\n%s*" .. g .. "%s*=[^=]"), file .. " doesn't overwrite the game's " .. g)
+    end
+end
+
 local eventFrame
 for _, f in ipairs(frames) do if f.events.ADDON_LOADED then eventFrame = f end end
 check(eventFrame ~= nil, "registered for ADDON_LOADED")

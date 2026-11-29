@@ -421,8 +421,9 @@ local function stepTooltip(step)
 end
 
 -- Shift-click a quest to leave it out of the plan: for now, or for good.
-StaticPopupDialogs = StaticPopupDialogs or {}
-StaticPopupDialogs.PATHWISE_SKIP = {
+-- Only a field of StaticPopupDialogs is set, never the global itself: writing the global (even to its
+-- own value) taints it, and every popup and the Esc menu after that are blocked as if Pathwise ran them.
+local skipDialog = {
     text = "Leave %s out of your plan?\n\nFor now: for " .. ns.Recommender.SKIP_MINUTES
         .. " minutes (say, an escort whose NPC isn't there yet).\nNever show: until you bring it back from the Plan tab or the settings.",
     button1 = "For now", button3 = "Never show", button2 = CANCEL or "Cancel",
@@ -430,6 +431,7 @@ StaticPopupDialogs.PATHWISE_SKIP = {
     OnAlt = function(_, data) if data then ns.SkipQuest(data.questId, data.name, true) end end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
+if type(StaticPopupDialogs) == "table" then StaticPopupDialogs.PATHWISE_SKIP = skipDialog end
 
 ---Asks whether to skip a quest for now or for good.
 function UI.AskSkip(questId, name)

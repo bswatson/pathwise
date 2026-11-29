@@ -73,8 +73,17 @@ local function create()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function(self) if not inCombat() then self:StartMoving() end end)
+    -- It holds a secure button, so it can't be moved during a fight: a drag that runs into one ends
+    -- when the fight does.
+    frame:SetScript("OnDragStart", function(self)
+        if inCombat() then return end
+        self.moving = true
+        self:StartMoving()
+    end)
     frame:SetScript("OnDragStop", function(self)
+        if not self.moving then return end
+        if inCombat() then self.stopPending = true return end
+        self.moving, self.stopPending = nil, nil
         self:StopMovingOrSizing()
         local point, _, rel, x, y = self:GetPoint()
         ns.settings.targetPoint = {point, rel, x, y}
@@ -118,13 +127,14 @@ local function create()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
     button:RegisterForDrag("LeftButton")
-    button:SetScript("OnDragStart", function() if not inCombat() then frame:StartMoving() end end)
+    button:SetScript("OnDragStart", function() frame:GetScript("OnDragStart")(frame) end)
     button:SetScript("OnDragStop", function() frame:GetScript("OnDragStop")(frame) end)
 
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     frame:SetScript("OnEvent", ns.Safe("target", function()
         if pendingNames then apply(pendingNames) end
         if frame.wantShown ~= nil then Target.Show(frame.wantShown) end
+        if frame.stopPending then frame:GetScript("OnDragStop")(frame) end
     end))
     apply({})
 end
