@@ -7,7 +7,7 @@ local Options = {}
 ns.Options = Options
 
 local WIDTH = 600
-local panel, category
+local outer, panel, category -- outer: what the Options window shows; panel: the scrolling content
 local controls = {} -- {refresh = fn} for each control, so the panel shows current values when opened
 
 -- Settings that change which quests can be suggested at all: the cached answers must go.
@@ -153,9 +153,16 @@ local function button(label, width, onClick, x)
 end
 
 local function build()
-    panel = CreateFrame("Frame", "PathwiseOptionsPanel")
-    panel.name = "Pathwise"
+    outer = CreateFrame("Frame", "PathwiseOptionsPanel")
+    outer.name = "Pathwise"
+    -- The settings are taller than the Options window: they scroll.
+    local scroll = CreateFrame("ScrollFrame", nil, outer, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 0, -4)
+    scroll:SetPoint("BOTTOMRIGHT", -28, 4)
+    panel = CreateFrame("Frame", nil, scroll)
     panel:SetSize(WIDTH, 760)
+    scroll:SetScrollChild(panel)
+    outer:SetScript("OnSizeChanged", function(_, w) if w and w > 100 then panel:SetWidth(w - 32) end end)
 
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetText("Pathwise")
@@ -211,7 +218,8 @@ local function build()
         end
     end}
 
-    panel:SetScript("OnShow", ns.Safe("options", function()
+    panel:SetHeight(y + 20) -- everything placed: scroll exactly that far
+    outer:SetScript("OnShow", ns.Safe("options", function()
         for _, c in ipairs(controls) do c.refresh() end
     end))
 end
@@ -221,10 +229,10 @@ function Options.Register()
     if panel then return end
     build()
     if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-        category = Settings.RegisterCanvasLayoutCategory(panel, "Pathwise")
+        category = Settings.RegisterCanvasLayoutCategory(outer, "Pathwise")
         Settings.RegisterAddOnCategory(category)
     elseif InterfaceOptions_AddCategory then
-        InterfaceOptions_AddCategory(panel)
+        InterfaceOptions_AddCategory(outer)
     end
 end
 
@@ -236,8 +244,8 @@ function Options.Open()
         Settings.OpenToCategory(id)
     elseif InterfaceOptionsFrame_OpenToCategory then
         -- Called twice: the first call only opens the frame the first time.
-        InterfaceOptionsFrame_OpenToCategory(panel)
-        InterfaceOptionsFrame_OpenToCategory(panel)
+        InterfaceOptionsFrame_OpenToCategory(outer)
+        InterfaceOptionsFrame_OpenToCategory(outer)
     end
 end
 
