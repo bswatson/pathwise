@@ -9,8 +9,7 @@
 --   Auctionator                       Auction House prices (read in Data/Market.lua)
 -- Each one is read only here, and only through its public data or API, so a change in one of them
 -- means fixing this file. All of them are optional (only Questie is required): when an addon is missing
--- or has changed, Pathwise
--- falls back to its own data (Data/Attunements.lua, its own travel model) instead of breaking.
+-- or has changed, Pathwise falls back to its own data (Data/Attunements.lua, its own travel model) instead of breaking.
 -- tests/run.sh checks this by running the load test again with only Questie installed.
 local _, ns = ...
 
