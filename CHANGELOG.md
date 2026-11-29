@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0
+
+First public release.
+
+- Plans the quests in your log that you can actually finish, in the order that saves the most travel
+  (flight paths, boats and zeppelins included), and suggests quests worth picking up on the way.
+- Judges every objective: mob level and elites, drop rates, gathering skills, vendors, crafting, the
+  Auction House, and items in your bags, bank and mailbox.
+- Plans quests that provide items for other quests (including turn-in-only repeatable quests) and
+  counts what you already carry.
+- Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
+- Quest log room tracked along the whole route; dungeon quests only use room once you get there.
+- Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.
+- Pick up for later, abandon advice, `/pw why`, `/pw debug`, and a settings panel.
+- Only Questie is required; Shortest Path Forever, Forever Dungeon Journal, Attune, Auctionator,
+  Syndicator, Pawn, GearQuest Forever and TomTom are optional enhancements.

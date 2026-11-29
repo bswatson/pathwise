@@ -112,7 +112,7 @@ function Providers.AttuneProgress()
     end
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     -- Attune keys each character the way its own (private) Attune_CharacterKey does: on Forever the
-    -- name and surname ("Lunar Petunar"), elsewhere name-realm.
+    -- name and surname ("Name Surname"), elsewhere name-realm.
     local toons = type(Attune_DB) == "table" and type(Attune_DB.toons) == "table" and Attune_DB.toons or {}
     local name, extra = UnitName("player")
     local toon = (extra and extra ~= "" and toons[name .. " " .. extra]) or toons[name]

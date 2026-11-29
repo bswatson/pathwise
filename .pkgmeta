@@ -1,0 +1,11 @@
+package-as: Pathwise
+
+ignore:
+  - tests
+  - docs
+  - README.md
+  - .impeccable
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

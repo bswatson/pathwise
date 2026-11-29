@@ -2,7 +2,7 @@
 ## Title: Pathwise
 ## Notes: Plans the quests you can actually do in the order that saves the most travel, suggests quests, dungeons and attunements that fit. Guides you only when you click a stop.
 ## Author: Brian
-## Version: 0.1.0
+## Version: @project-version@
 ## Category: Quests
 ## X-License: GPL-3.0
 ## Dependencies: Questie

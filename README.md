@@ -1,0 +1,73 @@
+# Pathwise
+
+A quest route planner for **WoW Forever**. Pathwise looks at your quest log and the quests around you,
+keeps only the ones you can actually finish, and orders them so you travel as little as possible and
+earn the most XP an hour. It suggests quests worth picking up along the way, steers you toward the
+dungeons and attunements at your level, and hands the route to Shortest Path Forever to guide you.
+
+Only **Questie** is required. Every other addon below adds something when it's installed.
+
+## What it does
+
+- **A route you can finish.** Each quest is judged before it's planned: mob levels and elites, where
+  items drop (and how often), objects you can gather with your professions, vendors, crafting, the
+  Auction House, and your bags, bank and mailbox. Quests you can't do yet wait under *Not now*, with
+  the reason.
+- **Shortest travel.** Stops are ordered with flight paths, boats and zeppelins counted, and planned
+  from where a flight or zeppelin lands while you ride it.
+- **More XP an hour.** Quest XP is counted at the level you'll be when you hand each quest in, and
+  hand-ins are reordered around a level-up when that pays off for a little extra travel.
+- **Quests worth picking up.** Suggestions near your route, ranked by XP per minute (new Forever
+  content and gear upgrades count extra), as many as your quest log has room for at its fullest point
+  along the route. Quests picked up and done right next to your stops are always included.
+- **Quests that need other quests.** When an item comes from another quest (Bloodbelly Fish from
+  Fish in a Bucket, Essence of the Exile from Bath'rah's Cauldron), that quest is planned first, as
+  many times as needed, and turn-in-only quests never take a log slot.
+- **Dungeons and attunements.** The dungeon to run now and its quests, every dungeon near your level,
+  and your key and raid attunement chains, step by step.
+- **Housekeeping.** Quests to pick up now for later, and outlevelled quests to abandon.
+
+## Optional addons
+
+| Addon | Adds |
+| --- | --- |
+| Shortest Path Forever | Real travel times, and guidance through the whole route when you click a stop |
+| Forever Dungeon Journal | Dungeon levels, quests, pickup spots and quest chains |
+| Attune | Key and raid attunement chains, and item counts for chain quests |
+| Auctionator | Auction House prices: buy what's listed instead of farming it |
+| Syndicator | Quest items in your bank and mailbox |
+| Pawn | Quest rewards that are upgrades for your build |
+| GearQuest Forever | Quest rewards that are leveling gear picks for your spec |
+| TomTom | An arrow to your next stop |
+
+`/pw sources` shows which ones Pathwise is using.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| `/pw` | Show or hide the window |
+| `/pw options` | Settings (also under Options > AddOns > Pathwise) |
+| `/pw refresh` | Plan again now |
+| `/pw why <quest>` | Why a quest is or isn't in your plan |
+| `/pw debug` | Everything behind the current plan, ready to copy |
+| `/pw dg` | The Dungeons tab |
+| `/pw detour <yards>`, `/pw spare 0-10`, `/pw depth 0-3` | Suggestion limits |
+| `/pw dungeons`, `/pw pvp`, `/pw arrow` | Toggles |
+| `/pw errors` | The error log, ready to copy |
+
+## Development
+
+The planning code is plain Lua with no game calls, tested with LuaJIT (the same Lua 5.1 as the game):
+
+```sh
+./tests/run.sh
+```
+
+The tests load every file against stubbed WoW and Questie APIs, run the planner and recommender
+scenarios (including routes replayed from real play), check performance budgets, and run again with
+only Questie installed.
+
+## License
+
+GPL-3.0. See `LICENSE` and `CREDITS.md`.
