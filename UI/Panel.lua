@@ -501,6 +501,7 @@ local legFolded = {}
 local LEG_GAP = 400 -- yards between stops that start a new area
 
 local function stopSeconds(stop)
+    if stop.travelSeconds then return stop.travelSeconds end
     if stop.eta then return stop.eta end
     if (stop.travel or 0) >= ns.Geo.CROSS_CONTINENT_COST then return 0 end
     return (stop.travel or 0) / ns.Geo.groundSpeed
@@ -517,12 +518,18 @@ function UI.Legs(stops)
         if not leg or not near then
             local _, name = placeText(stop.loc)
             local x, y_ = ns.Source.ToZone(stop.loc)
-            leg = {first = i, name = x and string.format("%s (%.0f, %.0f)", name, x, y_) or name, seconds = 0, quests = {}, seen = {},
+            leg = {first = i, name = x and string.format("%s (%.0f, %.0f)", name, x, y_) or name, seconds = 0,
+                travel = 0, work = 0, kills = 0, quests = {}, seen = {},
                 key = string.format("%s:%d:%d", tostring(stop.loc.inst), math.floor(stop.loc.x / 200), math.floor(stop.loc.y / 200))}
             legs[#legs + 1] = leg
         end
         leg.last = i
-        leg.seconds = leg.seconds + stopSeconds(stop)
+        -- Getting there, plus the time there: talking, and killing or collecting what the quests ask
+        -- (at your measured kill speed, see Rec.EstimateXP).
+        leg.travel = leg.travel + stopSeconds(stop)
+        leg.work = leg.work + (stop.workSeconds or 0)
+        leg.kills = leg.kills + (stop.kills or 0)
+        leg.seconds = leg.travel + leg.work
         for _, step in ipairs(stop.steps) do
             local t = step.task
             local key = t.questId or t.name
@@ -553,6 +560,10 @@ local function renderStop(stops, i)
     -- Shortest Path Forever's time (every way of travelling) when there is one, else Pathwise's own.
     local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel)
     local tip = {place, "Travel from the previous stop: " .. legTime}
+    if (stop.workSeconds or 0) > 0 then
+        tip[#tip + 1] = "Time here: about " .. duration(stop.workSeconds)
+            .. ((stop.kills or 0) > 0 and string.format(" (about %d kills at your pace)", stop.kills) or "")
+    end
     if ns.Providers.HasTravel() then
         tip[#tip + 1] = "Click to be guided from here through the rest of the plan (Shortest Path Forever)."
     elseif TomTom then
@@ -560,7 +571,8 @@ local function renderStop(stops, i)
     end
     gap(3)
     addRow({
-        text = c("gold", i .. ".  " .. place), font = "GameFontNormalSmall", right = c("grey", legTime),
+        text = c("gold", i .. ".  " .. place), font = "GameFontNormalSmall",
+        right = c("grey", legTime .. ((stop.workSeconds or 0) >= 60 and (" + " .. duration(stop.workSeconds) .. " there") or "")),
         tooltip = tip, height = 17,
         onClick = function()
             if guideFrom(stops, i) then return end
@@ -605,6 +617,8 @@ local function renderPlan(plan)
                 or string.format("  stops %d-%d", leg.first, leg.last)),
             right = c("grey", duration(leg.seconds)),
             tooltip = {leg.name, string.format("%d quest%s: %s", #quests, #quests == 1 and "" or "s", table.concat(quests, ", ")),
+                string.format("About %s: %s getting there and between stops, %s there%s.", duration(leg.seconds),
+                    duration(leg.travel), duration(leg.work), leg.kills > 0 and string.format(" (about %d kills)", leg.kills) or ""),
                 open and "Click to fold." or "Click to show its stops."},
             onClick = function()
                 legFolded[leg.key] = open

@@ -880,6 +880,9 @@ do
     check(est.reachesLevel, "a plan worth more than what's left to level says so")
     local paced = Rec.EstimateXP(plan, {level = 36, xp = 0, xpMax = 1, pace = {secondsPerKill = 40}})
     check(math.abs(paced.seconds - (120 + 60 + 18 * 40 + 2 * 15)) < 0.01, "your measured kill time replaces the default")
+    check(plan.stops[1].workSeconds == 8 * 40 and plan.stops[1].kills == 8 and plan.stops[1].travelSeconds == 120
+        and plan.stops[2].workSeconds == 10 * 40 + 2 * 15,
+        "each stop keeps its own time there (kills at your pace, hand-ins) apart from the walk")
 end
 
 ---------------------------------------------------------------------------------------------------

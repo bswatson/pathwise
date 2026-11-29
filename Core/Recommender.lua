@@ -1019,34 +1019,42 @@ function Rec.EstimateXP(plan, player)
     local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0, pace = player.pace}
     local perKill = player.pace and player.pace.secondsPerKill or Rec.SECONDS_PER_KILL
     for _, stop in ipairs(plan.stops or {}) do
-        est.seconds = est.seconds + (stop.eta or (stop.travel or 0) / Geo.groundSpeed)
+        local travel = stop.eta or (stop.travel or 0) / Geo.groundSpeed
+        if (stop.travel or 0) >= Geo.CROSS_CONTINENT_COST and not stop.eta then travel = 0 end
+        est.seconds = est.seconds + travel
+        -- The time spent at the stop itself: talking, killing, collecting. Kept on the stop so the
+        -- window can show how long each area of the route takes, not just the walk there.
+        local work, kills = 0, 0
         for _, step in ipairs(stop.steps) do
             local t = step.task
             if t.kind == "turnin" then
                 est.questXP = est.questXP + questXP(t.questId)
-                est.seconds = est.seconds + Rec.SECONDS_PER_TALK
+                work = work + Rec.SECONDS_PER_TALK
             elseif t.kind == "pickup" then
-                est.seconds = est.seconds + Rec.SECONDS_PER_TALK
+                work = work + Rec.SECONDS_PER_TALK
             elseif t.kind == "dungeon" then
                 -- The run itself is not part of the plan's time or XP: it depends on the group.
             else
                 local need, n = t.need, t.remaining or 1
                 if need and need.kind == "kill" then
                     local mob = lowestLevelMob(need.mobs, level)
-                    est.kills = est.kills + n
-                    est.seconds = est.seconds + n * perKill
+                    kills = kills + n
+                    work = work + n * perKill
                     if mob then est.mobXP = est.mobXP + n * Rec.MobXP(mob.maxLevel, level, mob.elite) end
                 elseif need and need.kind == "item" and #need.drops > 0 then
                     local mob = lowestLevelMob(need.drops, level)
-                    local kills = math.ceil(n * Rec.DROP_KILLS_PER_ITEM)
-                    est.kills = est.kills + kills
-                    est.seconds = est.seconds + kills * perKill
-                    if mob then est.mobXP = est.mobXP + kills * Rec.MobXP(mob.maxLevel, level, mob.elite) end
+                    local k = math.ceil(n * Rec.DROP_KILLS_PER_ITEM)
+                    kills = kills + k
+                    work = work + k * perKill
+                    if mob then est.mobXP = est.mobXP + k * Rec.MobXP(mob.maxLevel, level, mob.elite) end
                 else
-                    est.seconds = est.seconds + n * Rec.SECONDS_PER_PICKUP
+                    work = work + n * Rec.SECONDS_PER_PICKUP
                 end
             end
         end
+        stop.travelSeconds, stop.workSeconds, stop.kills = travel, work, kills
+        est.seconds = est.seconds + work
+        est.kills = est.kills + kills
     end
     -- Rested XP doubles kill XP until it runs out; quest XP is not affected.
     est.restedBonus = math.min(player.rested or 0, est.mobXP)
