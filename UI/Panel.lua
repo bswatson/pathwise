@@ -414,6 +414,36 @@ local function stepTooltip(step)
     return tip
 end
 
+-- Shift-click a quest to leave it out of the plan: for now, or for good.
+StaticPopupDialogs = StaticPopupDialogs or {}
+StaticPopupDialogs.PATHWISE_SKIP = {
+    text = "Leave %s out of your plan?\n\nFor now: for " .. ns.Recommender.SKIP_MINUTES
+        .. " minutes (say, an escort whose NPC isn't there yet).\nNever show: until you bring it back from the Plan tab or the settings.",
+    button1 = "For now", button3 = "Never show", button2 = CANCEL or "Cancel",
+    OnAccept = function(_, data) if data then ns.SkipQuest(data.questId, data.name, false) end end,
+    OnAlt = function(_, data) if data then ns.SkipQuest(data.questId, data.name, true) end end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
+---Asks whether to skip a quest for now or for good.
+function UI.AskSkip(questId, name)
+    if not questId then return end
+    name = name or ns.Source.QuestName(questId) or ("quest " .. questId)
+    if StaticPopup_Show then
+        StaticPopup_Show("PATHWISE_SKIP", name, nil, {questId = questId, name = name})
+    else
+        ns.SkipQuest(questId, name, false)
+    end
+end
+
+-- A click that opens the quest, or with Shift held asks whether to skip it.
+local function orSkip(questId, name, open)
+    return function()
+        if IsShiftKeyDown and IsShiftKeyDown() then UI.AskSkip(questId, name) else open() end
+    end
+end
+UI.OrSkip = orSkip
+
 local function addStep(step, stop)
     local t = step.task
     local questId, areaId = t.questId, stop.loc.areaId
@@ -444,6 +474,10 @@ local function addStep(step, stop)
         spec.icon = ICON.objective
         spec.text = questName(t.text or "Objective", t.level) .. tags(t)
         spec.right = t.progress
+    end
+    if questId and t.kind ~= "dungeon" and t.kind ~= "flightpath" then
+        spec.onClick = orSkip(questId, t.name, spec.onClick)
+        spec.tooltip[#spec.tooltip + 1] = c("grey", "Shift-click to skip this quest, for now or for good.")
     end
     addRow(spec)
 end
@@ -695,9 +729,10 @@ local function renderPlan(plan)
             local tip = {q.name, "Left out of the plan: " .. label[n.status] .. "."}
             for _, r in ipairs(n.reasons) do tip[#tip + 1] = c("warn", r) end
             tip[#tip + 1] = "It comes back once you can do it. Click to open it in your quest log."
+            tip[#tip + 1] = c("grey", "Shift-click to skip it, for now or for good.")
             local questId = q.questId
             addRow({indent = 1, icon = ICON.objective, text = questName(q.name, q.level) .. c("grey", "  " .. (n.reasons[1] or label[n.status])),
-                tooltip = tip, onClick = function() showQuest(questId) end})
+                tooltip = tip, onClick = orSkip(questId, q.name, function() showQuest(questId) end)})
         end
     end
     local abandon = info.abandon or {}
@@ -709,6 +744,19 @@ local function renderPlan(plan)
                     "No attunement, dungeon or key chain needs it, so it's only taking a quest log slot.",
                     "Click to open it in your quest log, where you can abandon it."},
                 onClick = function() showQuest(questId) end})
+        end
+    end
+    local skipped = ns.Recommender.SkippedList()
+    if #skipped > 0 and section("skipped", "Skipped", #skipped, "left out by you", false) then
+        local clockNow = time and time() or 0
+        for _, sk in ipairs(skipped) do
+            local questId = sk.questId
+            local when = sk.state == "excluded" and "never shown"
+                or string.format("back in %d min", math.max(1, math.ceil(((sk.untilTime or clockNow) - clockNow) / 60)))
+            addRow({indent = 1, icon = ICON.objective, text = c("white", tostring(sk.name)) .. c("grey", "  " .. when),
+                tooltip = {tostring(sk.name), sk.state == "excluded" and "You chose never to see this quest."
+                    or "You skipped it for now.", "Bring it back to plan it again."},
+                actions = {{"Bring back", function() ns.UnskipQuest(questId) end}}})
         end
     end
     if #info.unlocated > 0 then

@@ -101,6 +101,10 @@ function Debug.Text(plan, compact)
         return string.format("%s [%s] %s: %s", tostring(n.quest.name), tostring(n.quest.questId), tostring(n.status),
             table.concat(n.reasons or {}, "; "))
     end)
+    list("Skipped by you", ns.Recommender.SkippedList(), function(sk)
+        return string.format("%s [%s] %s", tostring(sk.name), tostring(sk.questId),
+            sk.state == "excluded" and "never shown" or "for now")
+    end)
     list("Abandon suggestions", info.abandon, function(q)
         return string.format("%s [%s] level %s", tostring(q.name), tostring(q.questId), tostring(q.level))
     end)

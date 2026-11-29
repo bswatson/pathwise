@@ -284,6 +284,7 @@ end
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
+    if Rec.SkipState(questId) then return end
     -- Only plan follow-ups you could actually finish now.
     if not pickupOnly and not Rec.CanComplete(questId, ctx.level, ctx.settings) then return end
     local src = S()
@@ -373,10 +374,20 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     local src = S()
     local tasks = {}
     local ctx = {player = player, level = level, settings = settings, projected = {}}
-    local info = {failed = {}, unlocated = {}, noFinisher = {}, notNow = {}, abandon = {}}
-    for _, q in ipairs(log) do ctx.projected[q.questId] = true end
-
+    local info = {failed = {}, unlocated = {}, noFinisher = {}, notNow = {}, abandon = {}, skipped = {}}
+    local planned = {}
     for _, q in ipairs(log) do
+        ctx.projected[q.questId] = true
+        -- Quests you skipped stay out of the route (their follow-ups too).
+        local skipState, skipUntil = Rec.SkipState(q.questId)
+        if skipState then
+            info.skipped[#info.skipped + 1] = {quest = q, state = skipState, untilTime = skipUntil}
+        else
+            planned[#planned + 1] = q
+        end
+    end
+
+    for _, q in ipairs(planned) do
         ns.Yield()
         local id = q.questId
         -- Can you finish what is left of it? A quest that is too hard, needs a group, or needs
@@ -1054,6 +1065,85 @@ function Rec.ClearCaches()
     Rec.cacheGeneration = Rec.cacheGeneration + 1 -- what you can do may have changed: plan again
 end
 
+---------------------------------------------------------------------------------------------------
+-- Quests you skip
+---------------------------------------------------------------------------------------------------
+-- "Skip for now" leaves a quest out for SKIP_MINUTES (an escort whose NPC isn't there yet comes back
+-- once it has respawned); "Never show" leaves it out for good, until you bring it back from the
+-- Plan tab or clear the list in the settings. Kept per character in the saved settings.
+
+Rec.SKIP_MINUTES = 30
+
+local function clock() return (time and time()) or os.time() end
+
+local function skipStore()
+    local s = ns.settings
+    if not s then return nil end
+    s.skipped = s.skipped or {}
+    s.excluded = s.excluded or {}
+    return s
+end
+
+---"skipped" (for now), "excluded" (for good) or nil.
+function Rec.SkipState(questId)
+    local s = ns.settings
+    if not s or not questId then return nil end
+    if s.excluded and s.excluded[questId] then return "excluded" end
+    local sk = s.skipped and s.skipped[questId]
+    if sk then
+        if sk.untilTime and sk.untilTime > clock() then return "skipped", sk.untilTime end
+        s.skipped[questId] = nil
+    end
+    return nil
+end
+
+---Leaves a quest out: `forGood` for good, otherwise for SKIP_MINUTES.
+function Rec.Skip(questId, name, forGood)
+    local s = skipStore()
+    if not s or not questId then return end
+    name = name or (S() and S().QuestName and S().QuestName(questId)) or ("quest " .. questId)
+    if forGood then
+        s.excluded[questId] = name
+        s.skipped[questId] = nil
+    else
+        s.skipped[questId] = {name = name, untilTime = clock() + Rec.SKIP_MINUTES * 60}
+    end
+end
+
+---Brings a skipped or excluded quest back.
+function Rec.Unskip(questId)
+    local s = skipStore()
+    if not s then return end
+    s.skipped[questId], s.excluded[questId] = nil, nil
+end
+
+---Every quest left out now: {questId, name, state, untilTime?}, skipped ones first.
+function Rec.SkippedList()
+    local s = skipStore()
+    local out = {}
+    if not s then return out end
+    for id in pairs(s.skipped) do
+        local state, untilTime = Rec.SkipState(id)
+        if state == "skipped" then out[#out + 1] = {questId = id, name = s.skipped[id].name, state = state, untilTime = untilTime} end
+    end
+    for id, name in pairs(s.excluded) do out[#out + 1] = {questId = id, name = name, state = "excluded"} end
+    table.sort(out, function(a, b)
+        if a.state ~= b.state then return a.state == "skipped" end
+        return tostring(a.name) < tostring(b.name)
+    end)
+    return out
+end
+
+---Forgets every quest you chose never to see. Returns how many there were.
+function Rec.ClearExcluded()
+    local s = skipStore()
+    if not s then return 0 end
+    local n = 0
+    for _ in pairs(s.excluded) do n = n + 1 end
+    s.excluded = {}
+    return n
+end
+
 local function checkCandidate(questId, level, settings)
     local src = S()
     if src.InLog(questId) or src.IsCompleted(questId) then return false end
@@ -1071,6 +1161,7 @@ end
 
 ---Is this a quest the player could and would sensibly pick up now?
 function Rec.IsCandidate(questId, level, settings)
+    if Rec.SkipState(questId) then return false end
     local sig = level .. ":" .. tostring(settings.includeDungeons) .. ":" .. tostring(settings.includePvP)
         .. ":" .. settings.maxLevelAbove .. ":" .. tostring(settings.allowGroup)
     local cache = candidateCache[sig]
@@ -1505,6 +1596,7 @@ end
 
 ---A quest you can accept now but can't do yet, and will be able to within a few levels.
 function Rec.IsLaterCandidate(questId, level, settings)
+    if Rec.SkipState(questId) then return false end
     local src = S()
     if src.InLog(questId) or src.IsCompleted(questId) then return false end
     local qLevel, req = src.QuestLevels(questId)
@@ -1554,6 +1646,11 @@ function Rec.Explain(questId, plan, settings)
         tostring(src.QuestName(questId)), questId, qLevel or 0, req or 0, level))
     local function no(text) say("Not suggested: " .. text); return lines end
     if src.IsCompleted(questId) then return no("you've done it") end
+    local skip, skipUntil = Rec.SkipState(questId)
+    if skip == "excluded" then return no("you chose never to see it (bring it back from the Plan tab or the settings)") end
+    if skip then
+        return no(string.format("you skipped it for now (back in %d min)", math.ceil((skipUntil - clock()) / 60)))
+    end
     local inLog = src.InLog(questId)
     if inLog then say("It's in your quest log, so it's planned as one of your quests. Checks as if it weren't:") end
     if req > level then return no("you can't take it until level " .. req) end

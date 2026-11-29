@@ -225,6 +225,28 @@ local function build()
         "Needs TomTom. Shortest Path Forever guidance (click a stop) works without it.",
         function() return type(TomTom) == "table" end)
 
+    header("Skipped quests")
+    local skipNote = note("")
+    controls[#controls + 1] = {refresh = function()
+        local now, never = 0, 0
+        for _, sk in ipairs(ns.Recommender.SkippedList()) do
+            if sk.state == "excluded" then never = never + 1 else now = now + 1 end
+        end
+        skipNote:SetText(string.format("Never shown: %d. Skipped for now: %d. Shift-click a quest in the window to skip it.",
+            never, now))
+    end}
+    button("Clear the never-show list", 190, function()
+        local n = ns.Recommender.ClearExcluded()
+        ns.Print(n == 1 and "1 quest is back in the plan." or (n .. " quests are back in the plan."))
+        if ns.RebuildZoneSummary then ns.RebuildZoneSummary() end
+        ns.Refresh()
+        Options.Refresh()
+    end)
+    button("Bring back quests skipped for now", 230, function()
+        ns.UnskipQuest(nil)
+        Options.Refresh()
+    end, 220)
+
     header("Window")
     button("Show / hide the window", 180, function() if ns.UI then ns.UI.Toggle() end end)
     button("Reset its position", 140, function() if ns.UI then ns.UI.ResetPosition() end end, 210)

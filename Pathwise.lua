@@ -674,6 +674,40 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 end)
 
 ---------------------------------------------------------------------------------------------------
+-- Skipping quests
+---------------------------------------------------------------------------------------------------
+
+---Leaves a quest out of the plan: for Rec.SKIP_MINUTES, or `forGood`.
+function ns.SkipQuest(questId, name, forGood)
+    if not questId then return end
+    Rec.Skip(questId, name, forGood)
+    name = name or Source.QuestName(questId) or ("quest " .. questId)
+    if forGood then
+        ns.Print(name .. " won't be planned or suggested again. Bring it back from the Plan tab (Skipped) or /pw unskip.")
+    else
+        ns.Print(string.format("%s skipped for %d minutes.", name, Rec.SKIP_MINUTES))
+        -- Plan it again once the skip runs out.
+        After(Rec.SKIP_MINUTES * 60 + 1, function() ns.ScheduleRefresh(0) end)
+    end
+    rebuildZoneSummary()
+    ns.Refresh()
+end
+
+---Brings a skipped quest back (`questId` nil: every quest skipped for now; "all": those never shown too).
+function ns.UnskipQuest(questId)
+    if questId == "all" or questId == nil then
+        for _, sk in ipairs(Rec.SkippedList()) do
+            if questId == "all" or sk.state == "skipped" then Rec.Unskip(sk.questId) end
+        end
+    else
+        Rec.Unskip(questId)
+        ns.Print((Source.QuestName(questId) or ("quest " .. questId)) .. " is back in the plan.")
+    end
+    rebuildZoneSummary()
+    ns.Refresh()
+end
+
+---------------------------------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------------------------------
 
@@ -741,6 +775,38 @@ SlashCmdList.PATHWISE = function(msg)
             for _, line in ipairs(Rec.Explain(found[i], ns.state.plan, s)) do print("  " .. line) end
         end
         if #found > 3 then print(string.format("  ...and %d more. Use the quest's id to pick one.", #found - 3)) end
+    elseif cmd == "skip" or cmd == "never" or cmd == "unskip" then
+        local text = arg or ""
+        if cmd == "unskip" and (text == "" or text == "all") then
+            ns.UnskipQuest(text == "all" and "all" or nil)
+            print(text == "all" and "every skipped quest is back." or "quests skipped for now are back.")
+            return
+        end
+        if text == "" then
+            local list = Rec.SkippedList()
+            print(#list == 0 and "no quests skipped." or "skipped:")
+            for _, sk in ipairs(list) do
+                print(string.format("  %s [%d] %s", tostring(sk.name), sk.questId,
+                    sk.state == "excluded" and "never shown" or "for now"))
+            end
+            print("  /pw skip <quest>, /pw never <quest>, /pw unskip <quest|all>. Or shift-click a quest in the window.")
+            return
+        end
+        local found = Rec.FindQuests(text, ns.state.plan)
+        if cmd == "unskip" then
+            local list = {}
+            for _, sk in ipairs(Rec.SkippedList()) do
+                if tostring(sk.questId) == text or tostring(sk.name):lower():find(text, 1, true) then list[#list + 1] = sk.questId end
+            end
+            found = list
+        end
+        if #found == 0 then print("Pathwise: no quest matches \"" .. text .. "\".") return end
+        if #found > 1 then
+            print(string.format("Pathwise: %d quests match \"%s\". Use the quest's id:", #found, text))
+            for i = 1, math.min(#found, 5) do print(string.format("  %s [%d]", tostring(Source.QuestName(found[i])), found[i])) end
+            return
+        end
+        if cmd == "unskip" then ns.UnskipQuest(found[1]) else ns.SkipQuest(found[1], nil, cmd == "never") end
     elseif cmd == "arrow" or cmd == "tomtom" then
         s.tomtom = not s.tomtom
         if not (TomTom and TomTom.AddWaypoint) then
@@ -853,6 +919,8 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw why <quest>  - why a quest is or isn't suggested")
+        print("  /pw skip <quest>  - leave a quest out for " .. Rec.SKIP_MINUTES .. " minutes (or shift-click it)")
+        print("  /pw never <quest>  - never plan or suggest a quest; /pw unskip <quest|all> brings it back")
         print("  /pw options  - the settings panel (also under Options > AddOns > Pathwise)")
         print("  /pw log on|off|clear  - keep a log of plans and what happened, for review")
         print("  /pw debug snapshot [note]  - save the debug text now, with an optional note, for review")

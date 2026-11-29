@@ -1499,6 +1499,37 @@ do
     check(n == 0 and ids:find("^1435:obj1, 1435:turnin"), "no stop near its mobs: farmed in one go as before (" .. ids .. ")")
 end
 
+print("Quests you skip stay out of the plan: for now, or for good")
+do
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [7001] = {name = "Escort", level = 10, finisher = {P(100, 0)}},
+        [7002] = {name = "Disliked", level = 10, finisher = {P(200, 0)}},
+    }}
+    world.log = {logEntry(7001, "Escort", 1, {}), logEntry(7002, "Disliked", 1, {})}
+    ns.Source = fakeSource(world)
+    local saved = ns.settings
+    ns.settings = {}
+    Rec.Skip(7001, "Escort", false)
+    Rec.Skip(7002, "Disliked", true)
+    local tasks, info = Rec.BuildTasks(world.log, world.player, 10, settings({followUpDepth = 0}))
+    local t = byId(tasks)
+    check(t["7001:turnin"] == nil and t["7002:turnin"] == nil and #info.skipped == 2, "neither is planned; both are listed as skipped")
+    check(Rec.SkipState(7001) == "skipped" and Rec.SkipState(7002) == "excluded", "one for now, one for good")
+    check(Rec.IsCandidate(7002, 10, settings()) == false, "a quest you never want to see isn't suggested")
+    local list = Rec.SkippedList()
+    check(#list == 2 and list[1].state == "skipped" and list[2].state == "excluded", "the skipped list, for-now ones first")
+    -- For now runs out.
+    ns.settings.skipped[7001].untilTime = os.time() - 1
+    check(Rec.SkipState(7001) == nil, "a skip for now runs out")
+    tasks = Rec.BuildTasks(world.log, world.player, 10, settings({followUpDepth = 0}))
+    check(byId(tasks)["7001:turnin"] ~= nil, "and the quest is planned again")
+    check(Rec.ClearExcluded() == 1 and Rec.SkipState(7002) == nil, "clearing the never-show list brings it back")
+    Rec.Skip(7002, "Disliked", true)
+    Rec.Unskip(7002)
+    check(Rec.SkipState(7002) == nil, "or bring back just the one")
+    ns.settings = saved
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

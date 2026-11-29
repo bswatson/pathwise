@@ -50,6 +50,8 @@ Only **Questie** is required. Every other addon below adds something when it's i
 | `/pw options` | Settings (also under Options > AddOns > Pathwise) |
 | `/pw refresh` | Plan again now |
 | `/pw why <quest>` | Why a quest is or isn't in your plan |
+| `/pw skip <quest>` | Leave a quest out for 30 minutes (or shift-click it in the window) |
+| `/pw never <quest>` | Never plan or suggest a quest; `/pw unskip <quest\|all>` brings it back |
 | `/pw debug` | Everything behind the current plan, ready to copy |
 | `/pw dg` | The Dungeons tab |
 | `/pw detour <yards>`, `/pw spare 0-10`, `/pw depth 0-3` | Suggestion limits |

@@ -12,6 +12,8 @@ First public release.
   counts what you already carry.
 - Rare drops (like Infused Burning Gems) are farmed a share at a time at the stops near their mobs,
   finished at the last of them, instead of in one long grind.
+- Shift-click a quest to skip it for 30 minutes (an escort whose NPC isn't there) or never see it
+  again; bring it back from the Plan tab, `/pw unskip`, or the settings.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.
