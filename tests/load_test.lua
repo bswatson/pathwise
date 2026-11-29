@@ -607,6 +607,25 @@ do
         "/pw debug lists the route, the suggestions weighed and the quests left out")
 end
 
+-- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
+do
+    local base = ns.state.plan
+    local long = {}
+    for k, v in pairs(base) do long[k] = v end
+    long.stops = {}
+    local spots = {{0, 0}, {100, 0}, {2000, 0}, {2100, 50}, {4000, 0}, {4050, 0}, {6000, 0}}
+    for i, p in ipairs(spots) do
+        local src = base.stops[1]
+        local loc = {x = src.loc.x + p[1], y = src.loc.y + p[2], inst = src.loc.inst, areaId = src.loc.areaId}
+        long.stops[i] = {loc = loc, travel = 300, steps = src.steps}
+    end
+    local legs = ns.UI.Legs(long.stops)
+    check(#legs == 4 and legs[1].first == 1 and legs[1].last == 2 and legs[2].first == 3 and legs[4].first == 7,
+        "a long route is cut into areas where the stops are far apart")
+    check(pcall(ns.UI.Render, long), "a route of several areas draws")
+    ns.UI.Render(base)
+end
+
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.
 local logged = ns.ErrorText()
 check(logged:find("No Pathwise errors"), "no errors were logged during the whole run" ..

@@ -495,38 +495,127 @@ local function summary(plan)
     gap(6)
 end
 
+-- Areas of the route ("legs"), folded or not for this session. The key is where the leg starts, so
+-- the choice survives re-plans that keep the same areas.
+local legFolded = {}
+local LEG_GAP = 400 -- yards between stops that start a new area
+
+local function stopSeconds(stop)
+    if stop.eta then return stop.eta end
+    if (stop.travel or 0) >= ns.Geo.CROSS_CONTINENT_COST then return 0 end
+    return (stop.travel or 0) / ns.Geo.groundSpeed
+end
+
+---The route cut into areas: consecutive stops less than LEG_GAP apart.
+---@return table[] {first, last, name, key, seconds, quests = {names}}
+function UI.Legs(stops)
+    local legs = {}
+    for i, stop in ipairs(stops) do
+        local leg = legs[#legs]
+        local prev = stops[i - 1]
+        local near = prev and prev.loc.inst == stop.loc.inst and ns.Geo.Straight(prev.loc, stop.loc) < LEG_GAP
+        if not leg or not near then
+            local _, name = placeText(stop.loc)
+            local x, y_ = ns.Source.ToZone(stop.loc)
+            leg = {first = i, name = x and string.format("%s (%.0f, %.0f)", name, x, y_) or name, seconds = 0, quests = {}, seen = {},
+                key = string.format("%s:%d:%d", tostring(stop.loc.inst), math.floor(stop.loc.x / 200), math.floor(stop.loc.y / 200))}
+            legs[#legs + 1] = leg
+        end
+        leg.last = i
+        leg.seconds = leg.seconds + stopSeconds(stop)
+        for _, step in ipairs(stop.steps) do
+            local t = step.task
+            local key = t.questId or t.name
+            if key and not leg.seen[key] then
+                leg.seen[key] = true
+                leg.quests[#leg.quests + 1] = tostring(t.name)
+            end
+        end
+    end
+    return legs
+end
+
+function UI.LegsSeconds(legs)
+    local total = 0
+    for _, leg in ipairs(legs) do total = total + leg.seconds end
+    return total
+end
+
+local function legOpen(leg, index)
+    local folded = legFolded[leg.key]
+    if folded == nil then return index <= 2 end
+    return not folded
+end
+
+local function renderStop(stops, i)
+    local stop = stops[i]
+    local place = placeText(stop.loc)
+    -- Shortest Path Forever's time (every way of travelling) when there is one, else Pathwise's own.
+    local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel)
+    local tip = {place, "Travel from the previous stop: " .. legTime}
+    if ns.Providers.HasTravel() then
+        tip[#tip + 1] = "Click to be guided from here through the rest of the plan (Shortest Path Forever)."
+    elseif TomTom then
+        tip[#tip + 1] = "Click to set a TomTom waypoint."
+    end
+    gap(3)
+    addRow({
+        text = c("gold", i .. ".  " .. place), font = "GameFontNormalSmall", right = c("grey", legTime),
+        tooltip = tip, height = 17,
+        onClick = function()
+            if guideFrom(stops, i) then return end
+            setWaypoint(stop.loc, "Pathwise stop " .. i)
+        end,
+    })
+    if stop.flight and not stop.eta then
+        addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name)})
+    end
+    for _, step in ipairs(stop.steps) do addStep(step, stop) end
+end
+
 local function renderPlan(plan)
     summary(plan)
     local stops = plan.stops
     if #stops == 0 then
         addRow({text = c("grey", "Nothing left to do nearby in your quest log."), indent = 1})
     end
-    -- Every stop of the route. Shortest Path Forever times the first maxStops (asking it is costly);
-    -- later stops show Pathwise's own estimate.
-    for i = 1, #stops do
-        local stop = stops[i]
-        local place = placeText(stop.loc)
-        -- Shortest Path Forever's time (every way of travelling) when there is one, else Pathwise's own.
-        local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel)
-        local tip = {place, "Travel from the previous stop: " .. legTime}
-        if ns.Providers.HasTravel() then
-            tip[#tip + 1] = "Click to be guided from here through the rest of the plan (Shortest Path Forever)."
-        elseif TomTom then
-            tip[#tip + 1] = "Click to set a TomTom waypoint."
-        end
-        gap(3)
-        addRow({
-            text = c("gold", i .. ".  " .. place), font = "GameFontNormalSmall", right = c("grey", legTime),
-            tooltip = tip, height = 17,
+    -- Every stop of the route, in legs: stops close together are one area, under a header saying
+    -- where it is, how many stops and quests, and how long. Fold an area to see the whole route at a
+    -- glance; the first two are open.
+    local legs = UI.Legs(stops)
+    if #legs > 2 then
+        local allOpen = true
+        for li = 1, #legs do if not legOpen(legs[li], li) then allOpen = false end end
+        addRow({text = c("grey", string.format("Route: %d stops in %d areas, about %s.", #stops, #legs,
+            duration(UI.LegsSeconds(legs)))), right = c("blue", allOpen and "Fold all" or "Show all"), height = 16,
+            tooltip = {"The whole route", allOpen and "Click to fold every area." or "Click to open every area."},
             onClick = function()
-                if guideFrom(stops, i) then return end
-                setWaypoint(stop.loc, "Pathwise stop " .. i)
+                for li = 1, #legs do legFolded[legs[li].key] = allOpen end
+                UI.Render(lastPlan)
+            end})
+    end
+    for li, leg in ipairs(legs) do
+        local open = legOpen(leg, li)
+        local quests = {}
+        for _, name in ipairs(leg.quests) do quests[#quests + 1] = name end
+        gap(4)
+        addRow({
+            icon = open and ICON.minus or ICON.plus, iconSize = 12, font = "GameFontNormalSmall",
+            text = c("orange", leg.name) .. c("grey", leg.first == leg.last and string.format("  stop %d", leg.first)
+                or string.format("  stops %d-%d", leg.first, leg.last)),
+            right = c("grey", duration(leg.seconds)),
+            tooltip = {leg.name, string.format("%d quest%s: %s", #quests, #quests == 1 and "" or "s", table.concat(quests, ", ")),
+                open and "Click to fold." or "Click to show its stops."},
+            onClick = function()
+                legFolded[leg.key] = open
+                UI.Render(lastPlan)
             end,
         })
-        if stop.flight and not stop.eta then
-            addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name)})
+        if open then
+            for i = leg.first, leg.last do renderStop(stops, i) end
+        else
+            addRow({indent = 1, text = c("grey", table.concat(quests, ", ")), height = 15 * math.max(1, math.ceil(#table.concat(quests, ", ") / 60))})
         end
-        for _, step in ipairs(stop.steps) do addStep(step, stop) end
     end
     if #plan.elsewhere > 0 then
         local zones, seen = {}, {}
@@ -1012,7 +1101,29 @@ local function part(v) return type(v) == "table" and v or nil end
 function UI.Create()
     if frame then return end
     frame = createWindow()
-    frame:SetSize(WIDTH, HEIGHT)
+    frame:SetSize(WIDTH, ns.settings.height or HEIGHT)
+    -- Taller or shorter by dragging the bottom-right corner, for long routes.
+    if frame.SetResizable then
+        frame:SetResizable(true)
+        if frame.SetResizeBounds then frame:SetResizeBounds(WIDTH, 360, WIDTH, 1400)
+        elseif frame.SetMinResize then frame:SetMinResize(WIDTH, 360); frame:SetMaxResize(WIDTH, 1400) end
+        local grip = CreateFrame("Button", nil, frame)
+        grip:SetSize(16, 16)
+        grip:SetPoint("BOTTOMRIGHT", -4, 4)
+        grip:SetFrameLevel((frame:GetFrameLevel() or 0) + 10)
+        if grip.SetNormalTexture then
+            grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+            grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+            grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+        end
+        grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+        grip:SetScript("OnMouseUp", function()
+            frame:StopMovingOrSizing()
+            ns.settings.height = math.floor(frame:GetHeight() + 0.5)
+            local point, _, relPoint, x, y_ = frame:GetPoint()
+            ns.settings.point = {point, relPoint, x, y_}
+        end)
+    end
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
