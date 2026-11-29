@@ -145,5 +145,27 @@ Geo.SetFlightNetwork(nil)
 cost, from = Geo.Leg(P(0, 0), P(6000, 0))
 check(from == nil and cost == 6000, "with no known flight paths everything is walked")
 
+print("Scenario 9: a whole area's work isn't left for the end of the route")
+-- Near the start, to the east: a quest's 4 steps in order. To the west: another quest's 4 steps.
+-- Then far east, one last thing. Nearest-first does east, then west, then walks all the way back
+-- east; doing the west first and passing back through the east on the way is shorter.
+do
+    local function chain(prefix, xs)
+        local out = {}
+        for i, x in ipairs(xs) do
+            out[i] = {id = prefix .. i, candidates = {P(x, 0)}, after = i > 1 and {prefix .. (i - 1)} or nil}
+        end
+        return out
+    end
+    local tasks9 = chain("E", {50, 60, 70, 80})
+    for _, t in ipairs(chain("W", {-100, -200, -300, -400})) do tasks9[#tasks9 + 1] = t end
+    tasks9[#tasks9 + 1] = {id = "far", candidates = {P(1000, 0)}}
+    local r9 = Planner.Plan(P(0, 0), tasks9)
+    local c9 = Planner.RouteCost(P(0, 0), r9)
+    local _, t9 = order(r9)
+    print("  plan: " .. t9 .. string.format("  (%.0f yd)", c9))
+    check(c9 <= 1800 + 1, "west first, then east on the way out: 1800 yd (nearest-first: 1960)")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

@@ -109,14 +109,17 @@ local function reselectCandidates(start, route)
     return improved
 end
 
--- Or-opt: lift out a run of 1-3 consecutive steps and put it back where it costs least.
+-- Or-opt: lift out a run of 1 to MAX_SEGMENT consecutive steps and put it back where it costs least.
+-- Runs this long matter: one area's work (pick up, kill, collect, hand in) is often 4-6 steps that
+-- must stay in order, and the greedy start can leave the whole area for the end of the route.
 -- Costs are computed as deltas, so a pass is O(n^2) instead of O(n^3). Every improving move found
 -- in a pass is applied (not just the first), so few passes are needed.
+local MAX_SEGMENT = 6
 local function relocate(start, route, present)
     local n = #route
     local improved = false
     local function loc(k) if k == 0 then return start end return route[k] and route[k].loc end
-    for len = 1, 3 do
+    for len = 1, MAX_SEGMENT do
         for i = 1, n - len + 1 do
             ns.Yield()
             local e = i + len - 1
@@ -148,6 +151,36 @@ local function relocate(start, route, present)
     return improved
 end
 
+-- 2-opt: reverse a stretch of the route when that uncrosses it. This is what fixes a route that
+-- heads off one way first and has to come all the way back for something it passed at the start
+-- (Or-opt alone can't, when the skipped work is more than a few steps long). A reversal that would
+-- put a step before something it needs is skipped.
+local function reverse(start, route, present)
+    local n = #route
+    local improved = false
+    local function loc(k) if k == 0 then return start end return route[k] and route[k].loc end
+    for i = 1, n - 1 do
+        ns.Yield()
+        for e = i + 1, n do
+            local a, first, last, b = loc(i - 1), loc(i), loc(e), loc(e + 1)
+            local delta = dist(a, last) - dist(a, first)
+            if b then delta = delta + dist(first, b) - dist(last, b) end
+            if delta < -1 then
+                local candidate = {}
+                for k = 1, n do
+                    if k >= i and k <= e then candidate[k] = route[e - (k - i)] else candidate[k] = route[k] end
+                end
+                -- Costs can differ by direction (flight paths), so check the whole route really is shorter.
+                if isValid(candidate, present) and routeCost(start, candidate) < routeCost(start, route) - 1 then
+                    for k = 1, n do route[k] = candidate[k] end
+                    improved = true
+                end
+            end
+        end
+    end
+    return improved
+end
+
 ---@param start table point where the player is now
 ---@param tasks table[] tasks (see top of file); tasks without candidates are ignored
 ---@return table[] route
@@ -168,7 +201,8 @@ function Planner.Plan(start, tasks)
         ns.Yield()
         local a = reselectCandidates(start, route)
         local b = relocate(start, route, present)
-        if not a and not b then break end
+        local c = reverse(start, route, present)
+        if not a and not b and not c then break end
     end
     dist = Geo.Distance
 

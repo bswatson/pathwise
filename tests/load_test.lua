@@ -267,6 +267,7 @@ check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index bui
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
+check(PathwiseDB.lastPlan and PathwiseDB.lastPlan.stops[1] and PathwiseDB.lastPlan.stops[1]:find("^1%. "), "the last plan is saved in words for checking later")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
 check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
 check(plan.nextLevelIn and plan.nextLevelIn > 0, "time to the next level is worked out")

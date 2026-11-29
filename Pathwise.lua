@@ -251,6 +251,32 @@ end
 
 local startRefresh
 
+-- The last plan in words, kept in the saved variables (written on /reload or logout), so a route
+-- that looks wrong can be looked at afterwards: every stop and step in order, and what was left out.
+local function snapshot(plan)
+    if plan.error then return end
+    local stops = {}
+    for i, stop in ipairs(plan.stops or {}) do
+        local x, y = Source.ToZone(stop.loc)
+        local steps = {}
+        for _, step in ipairs(stop.steps) do
+            local t = step.task
+            steps[#steps + 1] = string.format("%s %s [%s]%s", t.kind, tostring(t.name), tostring(t.questId),
+                t.text and (" " .. t.text) or "")
+        end
+        stops[i] = string.format("%d. %s (%.0f, %.0f) %.0f yd: %s", i, tostring(Source.ZoneName(stop.loc.areaId)),
+            x or -1, y or -1, stop.travel or 0, table.concat(steps, "; "))
+    end
+    local left = {}
+    for _, n in ipairs(plan.info and plan.info.notNow or {}) do
+        left[#left + 1] = string.format("not now: %s [%s] %s: %s", tostring(n.quest.name), tostring(n.quest.questId),
+            tostring(n.status), table.concat(n.reasons or {}, "; "))
+    end
+    local p = plan.player
+    PathwiseDB.lastPlan = {at = date and date("%Y-%m-%d %H:%M:%S") or nil, level = plan.level,
+        from = p and string.format("%.0f, %.0f, %s", p.x, p.y, tostring(p.inst)) or nil, stops = stops, left = left}
+end
+
 local function finishRefresh(job, plan)
     lastRefreshAt = now()
     local s = ns.stats
@@ -263,6 +289,7 @@ local function finishRefresh(job, plan)
     while s.refreshes[1] and s.refreshes[1].at < lastRefreshAt - 300 do table.remove(s.refreshes, 1) end
     if not plan.error then lastPlanPos = plan.player end
     ns.state.plan = plan
+    ns.Safe("snapshot", snapshot)(plan)
     if ns.UI then ns.UI.Render(plan) end
     if ns.DungeonsUI then ns.DungeonsUI.Render(plan) end
     if ns.Waypoint then ns.Safe("waypoint", ns.Waypoint.Update)(plan) end
