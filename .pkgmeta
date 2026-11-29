@@ -5,6 +5,7 @@ ignore:
   - docs
   - README.md
   - .impeccable
+  - tools
 
 manual-changelog:
   filename: CHANGELOG.md

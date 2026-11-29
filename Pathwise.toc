@@ -10,6 +10,8 @@
 ## SavedVariables: PathwisePlaces
 ## SavedVariablesPerCharacter: PathwiseDB
 
+Core\DevBuild.lua
+Core\Version.lua
 UI\ErrorLog.lua
 Core\Geo.lua
 Core\Planner.lua

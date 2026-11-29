@@ -51,7 +51,7 @@ function Debug.Text(plan, compact)
     local Rec, Source, s = ns.Recommender, ns.Source, ns.settings
     local out = {}
     local function add(line) out[#out + 1] = line end
-    add("Pathwise debug " .. (date and date("%Y-%m-%d %H:%M:%S") or ""))
+    add("Pathwise debug " .. (date and date("%Y-%m-%d %H:%M:%S") or "") .. ", version " .. tostring(ns.VERSION))
     if not plan then add("No plan yet."); return table.concat(out, "\n") end
     if plan.error then add("Plan error: " .. plan.error) end
     local here = Source.PlayerPosition()
@@ -216,7 +216,13 @@ Debug.SNAPSHOT_EVERY = 10 * 60 -- seconds
 local function log(always)
     if not always and not (ns.settings and ns.settings.debugLog) then return nil end
     PathwiseDB.debugRecord = PathwiseDB.debugRecord or {snapshots = {}, events = {}}
-    return PathwiseDB.debugRecord
+    local l = PathwiseDB.debugRecord
+    -- A new version starts a line in the log, so what follows can be matched to the code behind it.
+    if l.version ~= ns.VERSION then
+        l.version = ns.VERSION
+        l.events[#l.events + 1] = (date and date("%Y-%m-%d %H:%M:%S") or "") .. " | version " .. tostring(ns.VERSION)
+    end
+    return l
 end
 
 local function stamp()
@@ -250,7 +256,7 @@ function Debug.Snapshot(reason, full, always)
     local l = log(always)
     local plan = ns.state.plan
     if not l or not plan then return false end
-    l.snapshots[#l.snapshots + 1] = {at = stamp(), reason = reason, text = Debug.Text(plan, not full)}
+    l.snapshots[#l.snapshots + 1] = {at = stamp(), version = ns.VERSION, reason = reason, text = Debug.Text(plan, not full)}
     trim(l.snapshots, Debug.MAX_SNAPSHOTS)
     l.lastSnapshot = GetTime and GetTime() or 0
     return true

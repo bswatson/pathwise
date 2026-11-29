@@ -29,7 +29,7 @@ function ns.LogError(where, message, stack)
             found.count = found.count + 1
             found.last = date and date("%Y-%m-%d %H:%M:%S") or ""
         else
-            table.insert(list, 1, {where = where, message = message, stack = stack or "", count = 1,
+            table.insert(list, 1, {where = where, message = message, stack = stack or "", count = 1, version = ns.VERSION,
                 first = date and date("%Y-%m-%d %H:%M:%S") or "", last = date and date("%Y-%m-%d %H:%M:%S") or ""})
             while #list > MAX_ERRORS do table.remove(list) end
         end
@@ -62,7 +62,8 @@ function ns.ErrorText()
     if #list == 0 then return "No Pathwise errors logged." end
     local lines = {}
     for _, e in ipairs(list) do
-        lines[#lines + 1] = string.format("[%s] x%d in %s (first %s)", e.last, e.count, e.where, e.first)
+        lines[#lines + 1] = string.format("[%s] x%d in %s (first %s, version %s)", e.last, e.count, e.where, e.first,
+            tostring(e.version or "before versions were logged"))
         lines[#lines + 1] = e.message
         lines[#lines + 1] = e.stack
         lines[#lines + 1] = ""

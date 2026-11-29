@@ -189,6 +189,7 @@ local function build()
     title:SetText("Pathwise")
     place(title, 24)
     note("Plans the quests you can actually do, in the order that saves the most travel. Every change re-plans.")
+    note("|cff808080Version " .. tostring(ns.VERSION) .. "|r")
 
     header("Suggestions")
     slider("maxDetour", "Most extra travel for one suggested quest",

@@ -909,7 +909,7 @@ SlashCmdList.PATHWISE = function(msg)
         s.point = nil
         if ns.UI then ns.UI.ResetPosition() end
     else
-        print("commands:")
+        print("version " .. tostring(ns.VERSION) .. ". commands:")
         print("  /pw  - show or hide the planner")
         print("  /pw refresh  - plan again now")
         print("  /pw depth 0-3  - follow-up quests to plan ahead (now " .. s.followUpDepth .. ")")
