@@ -564,6 +564,8 @@ SlashCmdList.PATHWISE = function(msg)
         Rec.ClearCaches()
         rebuildZoneSummary()
         ns.Refresh()
+    elseif cmd == "debug" then
+        ns.Debug.Show()
     elseif cmd == "why" then
         local text = arg or ""
         if text == "" then print("Pathwise: /pw why <quest name or id>"); return end
@@ -685,6 +687,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw why <quest>  - why a quest is or isn't suggested")
+        print("  /pw debug  - everything behind the current plan, ready to copy")
         print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")

@@ -587,7 +587,7 @@ do
     UnitOnTaxi = nil
 end
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "why", "why 1", "why nothing like this", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "why", "why 1", "why nothing like this", "debug", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()
@@ -597,6 +597,14 @@ for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", 
         check(out:find("game:     40.00, 60.00", 1, true) and out:find("pathwise: 40.00, 60.00", 1, true),
             "/pw check shows matching game and Pathwise positions")
     end
+end
+
+do
+    local text = ns.Debug.Text(ns.state.plan)
+    if os.getenv("SHOW_DEBUG") then print(text) end
+    check(text:find("== Route", 1, true) and text:find("== Suggestions weighed", 1, true)
+        and text:find("== Other quests near your route", 1, true) and text:find("1. ", 1, true),
+        "/pw debug lists the route, the suggestions weighed and the quests left out")
 end
 
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.

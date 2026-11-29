@@ -25,4 +25,5 @@ Data\Providers.lua
 Core\Recommender.lua
 UI\Panel.lua
 UI\Waypoint.lua
+UI\Debug.lua
 Pathwise.lua

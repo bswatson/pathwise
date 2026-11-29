@@ -74,11 +74,11 @@ function ns.ClearErrors()
     if type(PathwiseDB) == "table" then PathwiseDB.errors = {} end
 end
 
----Opens a window with the log, all text selected for Ctrl+C.
-function ns.ShowErrors()
+---Opens a window holding `text`, all of it selected, ready for Ctrl+C.
+function ns.ShowCopyWindow(titleText, text)
     if not box then
         local f = CreateFrame("Frame", "PathwiseErrorLog", UIParent, "BackdropTemplate")
-        f:SetSize(560, 360)
+        f:SetSize(640, 420)
         f:SetPoint("CENTER")
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
@@ -95,7 +95,7 @@ function ns.ShowErrors()
         f:SetBackdropColor(0.05, 0.05, 0.08, 0.95)
         local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 10, -9)
-        title:SetText("Pathwise errors - press Ctrl+C to copy")
+        f.title = title
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 2, 2)
         local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
@@ -104,15 +104,21 @@ function ns.ShowErrors()
         local edit = CreateFrame("EditBox", nil, scroll)
         edit:SetMultiLine(true)
         edit:SetFontObject("ChatFontNormal")
-        edit:SetWidth(510)
+        edit:SetWidth(590)
         edit:SetAutoFocus(true)
         edit:SetScript("OnEscapePressed", function() f:Hide() end)
         scroll:SetScrollChild(edit)
         f.edit = edit
         box = f
     end
-    box.edit:SetText(ns.ErrorText())
+    box.title:SetText(titleText .. " - press Ctrl+C to copy")
+    box.edit:SetText(text)
     box:Show()
     box.edit:SetFocus()
     box.edit:HighlightText()
+end
+
+---Opens a window with the error log, ready to copy.
+function ns.ShowErrors()
+    ns.ShowCopyWindow("Pathwise errors", ns.ErrorText())
 end
