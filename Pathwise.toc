@@ -23,4 +23,5 @@ Data\Bank.lua
 Data\Providers.lua
 Core\Recommender.lua
 UI\Panel.lua
+UI\Waypoint.lua
 Pathwise.lua

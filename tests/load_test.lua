@@ -269,6 +269,28 @@ check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Fo
 check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
 check(plan.nextLevelIn and plan.nextLevelIn > 0, "time to the next level is worked out")
 check(plan.dungeonTarget and plan.dungeonTarget.name == "Wailing Caverns", "the dungeon at your level is the one to run")
+-- TomTom: a waypoint on the next stop, moved on (and the old one removed) when the stop changes.
+check(pcall(ns.Waypoint.Update, plan), "no TomTom installed: the waypoint step is skipped quietly")
+do
+    local added, removed, nextUid = {}, {}, 0
+    TomTom = {
+        AddWaypoint = function(_, map, x, y, opts) nextUid = nextUid + 1; added[#added + 1] = {map = map, x = x, y = y, opts = opts, uid = nextUid}; return nextUid end,
+        RemoveWaypoint = function(_, uid) removed[#removed + 1] = uid end,
+    }
+    ns.Waypoint.Update(plan)
+    ns.Waypoint.Update(plan)
+    check(#added == 1 and added[1].map and added[1].x and added[1].opts.title:find("Pathwise", 1, true),
+        "TomTom gets one waypoint on your next stop, not a new one every re-plan")
+    local moved = {stops = {{loc = plan.stops[1].loc, map = 1414, x = 0.5, y = 0.25, steps = {{task = {kind = "turnin", name = "Other"}}}}}}
+    ns.Waypoint.Update(moved)
+    check(#added == 2 and removed[1] == 1 and added[2].opts.title:find("Hand in: Other", 1, true),
+        "when the next stop changes, the old waypoint goes and a new one is set")
+    ns.settings.tomtom = false
+    ns.Waypoint.Update(moved)
+    check(removed[2] == 2, "turning it off removes Pathwise's waypoint")
+    ns.settings.tomtom = true
+    TomTom = nil
+end
 local runStop, pickedUp
 for _, stop in ipairs(plan.stops) do
     for _, step in ipairs(stop.steps) do
@@ -497,7 +519,7 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()

@@ -15,6 +15,7 @@ local DEFAULTS = {
     questLogSize = 20,       -- the game's quest log limit
     questLogSpare = 2,       -- slots "for later" pickups leave free
     maxLater = 3,            -- "for later" pickups at most in one plan
+    tomtom = true,           -- keep a TomTom waypoint on your next stop (when TomTom is installed)
     laterPickupRange = 200,  -- yards: a "for later" quest's giver must be this close to your route
     lowLevelMaxDetour = 150, -- yards: reduced-XP quests only when pickup and hand-in are this close to your route
     lowLevelMaxSeconds = 120, -- seconds: ... and their objectives take no longer than this
@@ -253,6 +254,7 @@ local function finishRefresh(job, plan)
     ns.state.plan = plan
     if ns.UI then ns.UI.Render(plan) end
     if ns.DungeonsUI then ns.DungeonsUI.Render(plan) end
+    if ns.Waypoint then ns.Safe("waypoint", ns.Waypoint.Update)(plan) end
     if refreshAgain then
         refreshAgain = false
         ns.ScheduleRefresh(0)
@@ -520,6 +522,14 @@ SlashCmdList.PATHWISE = function(msg)
         Rec.ClearCaches()
         rebuildZoneSummary()
         ns.Refresh()
+    elseif cmd == "arrow" or cmd == "tomtom" then
+        s.tomtom = not s.tomtom
+        if not (TomTom and TomTom.AddWaypoint) then
+            print("Pathwise: TomTom isn't installed, so there's no waypoint to set.")
+        else
+            print("TomTom waypoint on your next stop: " .. onOff(s.tomtom))
+            ns.Waypoint.Update(ns.state.plan)
+        end
     elseif cmd == "pvp" then
         s.includePvP = not s.includePvP
         print("PvP and battleground quests: " .. onOff(s.includePvP))
@@ -623,6 +633,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dg  - the Dungeons window: every dungeon at or near your level, and its quests")
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
+        print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")
         print("  /pw sources  - which data addons Pathwise is using")
