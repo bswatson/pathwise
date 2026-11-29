@@ -212,6 +212,7 @@ local function computePlan(force)
         end
         plan.suggestions = suggestions
         plan.questLogMax, plan.questLogRoom = logMax, logRoom
+        plan.logPeak = Rec.LogPeak(plan)
         plan.dungeons = dungeons
         plan.dungeonTarget = target
         plan.zones = Rec.ZoneAdvice(plan, settings)

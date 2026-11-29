@@ -126,11 +126,22 @@ end
 
 ---Where an objective is done: at a vendor or an auction house when that's how you'll get it
 ---(JudgeObjective's `via`), else where its mobs and objects are.
-function Rec.ObjectivePoints(verdict, o)
+---`questId`: buy it on the continent where the quest is handed in, when you can (Liferoot for
+---Cyclonian from Undercity's auction house, not a trip to Thunder Bluff while you're in Desolace).
+function Rec.ObjectivePoints(verdict, o, questId)
     local src = S()
-    if verdict.via == "vendor" and src.VendorPoints then return src.VendorPoints(o.need) end
-    if verdict.via == "auction" and src.AuctionHouses then return src.AuctionHouses() end
-    return o.points
+    local points
+    if verdict.via == "vendor" and src.VendorPoints then points = src.VendorPoints(o.need)
+    elseif verdict.via == "auction" and src.AuctionHouses then points = src.AuctionHouses()
+    else return o.points end
+    local finish = questId and src.FinisherPoints(questId)
+    local inst = finish and finish[1] and finish[1].inst
+    if inst then
+        local same = {}
+        for _, p in ipairs(points) do if p.inst == inst then same[#same + 1] = p end end
+        if #same > 0 then return same end
+    end
+    return points
 end
 
 local sourceDepth = 0
@@ -269,7 +280,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     local viaDeps = {}
     for i, o in ipairs(objectives) do
         local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
-        local c = candidatesFor(jv and Rec.ObjectivePoints(jv, o) or o.points, anchor)
+        local c = candidatesFor(jv and Rec.ObjectivePoints(jv, o, questId) or o.points, anchor)
         if jv and jv.viaQuest then
             local units = Rec.ObjectiveCount(questId, o, #objectives)
             -- Not chained to this quest's pickup: Fish in a Bucket can be done before you have Catch of
@@ -361,7 +372,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                     if not o.done then
                         local jv = Rec.JudgeObjective(o.need, level, settings, o.remaining)
                         local judged = jv.status
-                        local c = candidatesFor(Rec.ObjectivePoints(jv, o), player)
+                        local c = candidatesFor(Rec.ObjectivePoints(jv, o, id), player)
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end
@@ -1151,6 +1162,11 @@ function Rec.Explain(questId, plan, settings)
             return lines
         end
     end
+    if not inLog and plan.logPeak and plan.questLogMax
+        and plan.logPeak >= plan.questLogMax - (settings.questLogSpare or 2) then
+        return no(string.format("your quest log is full at the busiest point of this route (%d of %d)",
+            plan.logPeak, plan.questLogMax))
+    end
     if not inLog then say("The last plan didn't consider it (Refresh to plan again).") end
     return lines
 end
@@ -1289,8 +1305,9 @@ function Rec.RouteXP(start, route, player, perKill, dist)
     local level, xp, xpMax = player.level, player.xp or 0, player.xpMax
     local total, seconds, prev = 0, 0, start
     for _, step in ipairs(route) do
-        local d = dist(prev, step.loc)
-        if d < Geo.CROSS_CONTINENT_COST then seconds = seconds + d / Geo.groundSpeed end
+        -- A change of continent counts in full (CROSS_CONTINENT_COST): a reorder that adds one is
+        -- never worth it, and one that keeps the same crossings is judged on the rest.
+        seconds = seconds + dist(prev, step.loc) / Geo.groundSpeed
         prev = step.loc
         local q, m, secs = Rec.StepXP(step.task, level, perKill)
         total, seconds, xp = total + q + m, seconds + secs, xp + q + m
@@ -1329,8 +1346,7 @@ function Rec.PolishForXP(start, route, player, perKill, slack)
     local function cost(r)
         local c, prev = 0, start
         for _, step in ipairs(r) do
-            local d = dist(prev, step.loc)
-            if d < Geo.CROSS_CONTINENT_COST then c = c + d end
+            c = c + dist(prev, step.loc)
             prev = step.loc
         end
         return c
@@ -1340,8 +1356,16 @@ function Rec.PolishForXP(start, route, player, perKill, slack)
     local limit = cost(route) * (1 + (slack or Rec.XP_TRAVEL_SLACK))
     local bestRate = xp / seconds
     local moved = false
+    local movable = {}
     for i = 1, n do
-        if route[i].task.kind == "turnin" then
+        local t = route[i].task
+        if t.kind == "turnin" and t.questId
+            and Rec.QuestXPAt(t.questId, player.level) ~= Rec.QuestXPAt(t.questId, endLevel) then
+            movable[t.id] = true
+        end
+    end
+    for i = 1, n do
+        if movable[route[i].task.id] then
             ns.Yield()
             local step = route[i]
             local bestR, bestOrder

@@ -832,6 +832,10 @@ do
     check(v.status == "ok" and v.via == "auction" and v.reason:find("Auction House", 1, true),
         "listed on the Auction House: buy it there first, before a vendor (" .. tostring(v.reason) .. ")")
     check(Rec.ObjectivePoints(v, {need = listed, points = {P(1, 1)}})[1].x == 5000, "the stop is the auction house")
+    ns.Source.AuctionHouses = function() return {P(5000, 0), P(7000, 0, nil, 1)} end
+    ns.Source.FinisherPoints = function() return {P(10, 10, nil, 1)} end
+    check(Rec.ObjectivePoints(v, {need = listed}, 1)[1].x == 7000,
+        "bought on the continent where the quest is handed in")
     ns.Source = savedSource
     ns.Market, ns.Gathering, GetNumSkillLines, GetSkillLineInfo = nil, nil, nil, nil
 end
@@ -1356,7 +1360,7 @@ do
     local dist = function(a, b) return ns.Geo.Straight(a, b) end
     local xp1 = Rec.RouteXP(P(0, 0), route, me, 20, dist)
     check(xp1 == 2000 + 800, "the low quest handed in after the level-up pays 80%")
-    route[3] = {task = {id = "x", kind = "pickup"}, loc = P(106, 0)}
+    route[3] = {task = {id = "x", kind = "pickup"}, loc = P(200, 0)}
     local _, moved = Rec.PolishForXP(P(0, 0), route, me, 20, 0.075)
     check(moved and route[1].task.questId == 2401, "handed in first instead: a little more walking, more XP an hour")
     check(Rec.RouteXP(P(0, 0), route, me, 20, dist) == 3000, "the full 1,000 for the low quest")
@@ -1364,6 +1368,11 @@ do
     local far = {turnin(2402, 100), turnin(2401, 300), {task = {id = "y", kind = "pickup"}, loc = P(301, 0)}}
     local _, moved2 = Rec.PolishForXP(P(0, 0), far, me, 20, 0.075)
     check(not moved2, "not when it costs much more travel")
+    -- The low quest's hand-in is on the other continent: never pulled into the middle of this one.
+    local split = {turnin(2402, 100), {task = {id = "z", kind = "pickup"}, loc = P(200, 0)},
+        {task = {id = "2401:turnin", kind = "turnin", questId = 2401}, loc = P(100, 0, nil, 1)}}
+    local _, moved3 = Rec.PolishForXP(P(0, 0), split, me, 20, 0.075)
+    check(not moved3 and split[3].task.questId == 2401, "a hand-in on another continent stays at the end")
     local est = Rec.EstimateXP({stops = {{travel = 100, steps = {route[1]}}, {travel = 5, steps = {route[2]}}}}, me)
     check(est.levelUps[1] and est.levelUps[1].level == 38 and est.levelUps[1].stop == 1, "the estimate says where you level up")
 end
