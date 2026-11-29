@@ -426,6 +426,16 @@ local function addStep(step, stop)
 end
 
 ---The top of the Plan tab: your level and XP bar, time to the next level, the dungeon to run.
+---Is the dungeon's entrance one of the route's stops?
+function UI.RouteHasDungeon(plan)
+    for _, stop in ipairs(plan.stops or {}) do
+        for _, step in ipairs(stop.steps) do
+            if step.task.kind == "dungeon" then return true end
+        end
+    end
+    return false
+end
+
 local function summary(plan)
     local level = plan.level or 0
     local xp, xpMax = UnitXP and UnitXP("player") or 0, UnitXPMax and UnitXPMax("player") or 1
@@ -452,6 +462,10 @@ local function summary(plan)
         tooltip = tip,
     })
     addRow({bar = {value = xp, max = xpMax, extra = rested}, height = 12, tooltip = tip})
+    if plan.questLogRoom and plan.questLogRoom <= 0 then
+        addRow({text = c("warn", string.format("Quest log full (%d of %d): no new quests suggested. See Abandon and Not now.",
+            #(plan.log or {}), plan.questLogMax or 0)), height = 16})
+    end
     local trip = ns.Transit and ns.Transit.Trip()
     if trip then
         local what = trip.kind == "flight" and "flight" or trip.kind
@@ -461,7 +475,8 @@ local function summary(plan)
     if target then
         addRow({
             icon = target.icon or ICON.dungeon, iconSize = 14,
-            text = c("orange", "Run now: ") .. c("white", target.name) .. c("grey", "  (in your plan)"),
+            text = c("orange", "Run now: ") .. c("white", target.name) .. c("grey", UI.RouteHasDungeon(plan)
+                and "  (in your plan)" or "  (entrance not known: see Dungeons)"),
             tooltip = {target.name, "A dungeon at your level: the plan picks up its quests and takes you to the entrance.",
                 "See the Dungeons tab for every dungeon at your level."},
             onClick = function() UI.ShowTab("dungeons") end,

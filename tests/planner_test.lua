@@ -167,5 +167,32 @@ do
     check(c9 <= 1800 + 1, "west first, then east on the way out: 1800 yd (nearest-first: 1960)")
 end
 
+print("Scenario 10: Desolace, as played (2026-11-29): don't leave the far side of the zone for last")
+-- The real route: coast first, Thunder Axe Fortress, then south, and only at the end back up to
+-- the Hatefury camp beside the fortress (11,100 yd). Ghost Walker Post first, then the Hatefury
+-- camp and the fortress together, then the coast, is about 9,800 yd.
+do
+    local W, H = 4300, 3000
+    local function Z(x, y) return P(x / 100 * W, y / 100 * H) end
+    local T = {}
+    local function t(id, x, y, after) T[#T + 1] = {id = id, candidates = {Z(x, y)}, after = after} end
+    t("clam", 30.1, 34.5); t("clam:in", 23.3, 72.9, {"clam"})
+    t("myrm", 32.5, 22.8); t("naga", 35.5, 27.2); t("sorc", 35.5, 27.2); t("fish:in", 23.3, 72.9, {"myrm", "naga", "sorc"})
+    t("box", 55.0, 26.6); t("hand:in", 25.8, 68.2, {"box"}); t("portals:pick", 25.8, 68.2, {"hand:in"})
+    t("portals", 50.7, 70.7, {"portals:pick"}); t("portals:in", 25.3, 67.0, {"portals"})
+    t("ar:in", 52.6, 54.4); t("ar2:pick", 52.6, 54.4, {"ar:in"}); t("ar2:in", 52.6, 54.4, {"ar2:pick"})
+    t("bef:pick", 52.6, 54.4, {"ar:in"}); t("burn:pick", 52.6, 54.4, {"ar2:in"})
+    t("gem", 54.9, 71.7, {"burn:pick"}); t("burn:in", 52.2, 53.4, {"gem"})
+    t("bef1", 74.7, 12.9, {"bef:pick"}); t("bef2", 73.2, 17.6, {"bef:pick"}); t("bef:in", 52.2, 53.4, {"bef1", "bef2"})
+    t("kolkar:in", 56.2, 59.6); t("family:in", 55.4, 55.8)
+    t("hf1", 74.7, 26.4); t("hf2", 76.3, 24.5); t("hf3", 74.7, 12.9); t("hf4", 73.2, 17.6); t("hf5", 73.3, 23.4)
+    t("hf:in", 25.3, 67.0, {"hf1", "hf2", "hf3", "hf4", "hf5"})
+    local start = Z(26.2, 76.1)
+    local r10 = Planner.Plan(start, T)
+    local c10 = Planner.RouteCost(start, r10)
+    print(string.format("  %.0f yd, first: %s", c10, r10[1].task.id))
+    check(c10 < 10000, "the whole zone in under 10,000 yd (it was 11,100)")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

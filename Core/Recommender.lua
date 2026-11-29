@@ -715,11 +715,23 @@ function Rec.Suggest(plan, settings)
     -- and done next to stops you already go to: they cost almost nothing), as long as your quest log
     -- has room. The rest fill up to maxSuggestions.
     local keep, others = {}, 0
-    local logRoom = (settings.questLogSize or 20) - #(plan.log or {})
+    local logMax = Rec.QuestLogSize(settings)
+    local logRoom = logMax - #(plan.log or {})
+    plan.questLogMax, plan.questLogRoom = logMax, logRoom
+    -- Attunement and dungeon steps take the room first.
     for _, s in ipairs(out) do
         s.onTheWay = Rec.IsOnTheWay(s, settings)
-        if s.attunement or s.dungeon then
+        if not s.startDistance then
+            s.cut, s.unknownGiver = true, true -- nobody knows where to pick it up: it can't be routed
+        elseif (s.attunement or s.dungeon) and #keep < logRoom then
             keep[#keep + 1] = s
+            s.priority = true
+        end
+    end
+    for _, s in ipairs(out) do
+        if s.priority or s.unknownGiver then -- placed above
+        elseif s.attunement or s.dungeon then
+            s.cut = true
         elseif s.onTheWay and #keep < logRoom then
             keep[#keep + 1] = s
         elseif others < settings.maxSuggestions and #keep < logRoom then
@@ -729,12 +741,16 @@ function Rec.Suggest(plan, settings)
             s.cut = true
         end
     end
+    -- Back in ranked order: attunement steps get room first, but aren't forced to the top.
+    local rank = {}
+    for i, x in ipairs(out) do rank[x] = i end
+    table.sort(keep, function(x, y) return rank[x] < rank[y] end)
     Rec.lastSuggestions = out
 
     -- Pick up for later: quests whose giver is right on your route, that you can take now but not yet
     -- do, and will be able to within a few levels. You're unlikely to pass this way again, so grab them
     -- while you're here, as long as your quest log has room.
-    local room = (settings.questLogSize or 20) - #(plan.log or {}) - #keep - (settings.questLogSpare or 2)
+    local room = logRoom - #keep - (settings.questLogSpare or 2)
     if room > 0 then
         local later = {}
         for area in pairs(zones) do
@@ -761,6 +777,13 @@ function Rec.Suggest(plan, settings)
 end
 
 Rec.LATER_LEVELS = 4   -- "for later" quests must be doable within this many levels
+
+---How many quests your log holds: the game's own limit when it says, else the setting.
+function Rec.QuestLogSize(settings)
+    local src = S()
+    local max = src.QuestLogMax and src.QuestLogMax()
+    return (type(max) == "number" and max > 0) and max or settings.questLogSize or 20
+end
 
 ---Picked up and done right next to where the route already goes: the giver within onTheWay yards
 ---of you or a stop, and every objective within onTheWay yards of a stop (or of the giver).
@@ -869,7 +892,10 @@ function Rec.Explain(questId, plan, settings)
     for _, s in ipairs(Rec.lastSuggestions or {}) do
         if s.questId == questId then
             if s.cut then
-                return no(string.format("better quests filled the %d suggestion slots, or your quest log is full", settings.maxSuggestions))
+                if plan.questLogRoom and plan.questLogRoom <= 0 then
+                    return no(string.format("your quest log is full (%d of %d)", #(plan.log or {}), plan.questLogMax))
+                end
+                return no(string.format("better quests filled the %d suggestion slots", settings.maxSuggestions))
             end
             say("It's suggested in the current plan.")
             return lines

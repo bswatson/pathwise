@@ -95,10 +95,13 @@ function Debug.Text(plan)
     local weighed = Rec.lastSuggestions or {}
     local seen = {}
     add("")
+    add(string.format("Quest log: %d of %s quests (room for %s more).", #(plan.log or {}), tostring(plan.questLogMax),
+        tostring(plan.questLogRoom)))
     add("== Suggestions weighed (" .. #weighed .. "), best first. detour = extra yd: giver + objectives + hand-in")
     for _, x in ipairs(weighed) do
         seen[x.questId] = true
-        local why = x.cut and "CUT (slots or log full)" or "KEPT"
+        local why = x.unknownGiver and "CUT (giver's place unknown)"
+            or x.cut and ((plan.questLogRoom or 1) <= 0 and "CUT (log full)" or "CUT (slots)") or "KEPT"
         local tags = {}
         if x.onTheWay then tags[#tags + 1] = "on the way" end
         if x.later then tags[#tags + 1] = "for later, at " .. tostring(x.readyAt) end

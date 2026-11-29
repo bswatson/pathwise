@@ -12,7 +12,7 @@ local DEFAULTS = {
     maxSuggestions = 6,
     maxDetour = 900,        -- yards: suggestions costing more extra travel than this are not shown
     maxLevelAbove = 3,      -- suggest quests up to this many levels above you
-    questLogSize = 20,       -- the game's quest log limit
+    questLogSize = 20,       -- the quest log limit, when the game doesn't say (it usually does)
     questLogSpare = 2,       -- slots "for later" pickups leave free
     maxLater = 3,            -- "for later" pickups at most in one plan
     tomtom = true,           -- keep a TomTom waypoint on your next stop (when TomTom is installed)
@@ -183,10 +183,12 @@ local function computePlan(force)
         plan.dungeonTarget = target
         local suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
+        local logMax, logRoom = plan.questLogMax, plan.questLogRoom
         if #suggestions > 0 or target then
             plan = Rec.Plan(settings, mark, log, suggestions, target)
         end
         plan.suggestions = suggestions
+        plan.questLogMax, plan.questLogRoom = logMax, logRoom
         plan.dungeons = dungeons
         plan.dungeonTarget = target
         plan.zones = Rec.ZoneAdvice(plan, settings)

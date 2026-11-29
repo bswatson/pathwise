@@ -112,7 +112,8 @@ check(calls.doable - doableFirst == 0, "the second re-plan asks Questie nothing 
 check(second < first, "the second re-plan is cheaper than the first")
 local ms, n, cost = routeOnly()
 print(string.format("  route for %d steps with flight paths: %.0f ms, %.0f yd", n, ms, cost))
-check(ms < 60, "routing a busy log with flight paths stays cheap")
+-- Two full passes (nearest-first, and one other starting place), so allow for both.
+check(ms < 100, "routing a busy log with flight paths stays cheap")
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

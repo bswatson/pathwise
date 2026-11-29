@@ -1171,5 +1171,26 @@ do
     check(#Rec.FindQuests("hand of", plan) == 1 and Rec.FindQuests("hand of", plan)[1] == 1910, "quests are found by part of their name")
 end
 
+print("The quest log's size comes from the game")
+do
+    local quests = {[1950] = {name = "Close by", level = 37, req = 30, area = ZONE_A, starter = {P(0, 0)},
+        finisher = {P(0, 0)}, objectives = {}, xp = 2000}}
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
+    ns.Source = fakeSource(world)
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local log = {}
+    for i = 1, 25 do log[i] = {questId = 8000 + i} end
+    local plan = {player = world.player, level = 37, stops = {{loc = P(100, 0)}}, log = log}
+    ns.Source.QuestLogMax = function() return 35 end
+    local out = Rec.Suggest(plan, settings({questLogSize = 20}))
+    check(#out == 1 and plan.questLogMax == 35, "a log of 25 with room for 35: still suggesting (the setting's 20 is ignored)")
+    ns.Source.QuestLogMax = function() return 25 end
+    out = Rec.Suggest(plan, settings())
+    check(#out == 0 and plan.questLogRoom == 0, "a full log: nothing new suggested")
+    local text = table.concat(Rec.Explain(1950, plan, settings()), "\n")
+    check(text:find("quest log is full (25 of 25)", 1, true), "/pw why says the log is full")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

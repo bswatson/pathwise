@@ -138,6 +138,16 @@ function Source.WorldToMap(point)
     return uiMapId, x, y
 end
 
+---The most quests your log can hold, from the game (nil if it doesn't say).
+function Source.QuestLogMax()
+    if C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept then
+        local n = C_QuestLog.GetMaxNumQuestsCanAccept()
+        if type(n) == "number" and n > 0 then return n end
+    end
+    if type(MAX_QUESTLOG_QUESTS) == "number" then return MAX_QUESTLOG_QUESTS end
+    return nil
+end
+
 function Source.PlayerPosition()
     local x, y, inst = HBD:GetPlayerWorldPosition()
     if not x then return nil end

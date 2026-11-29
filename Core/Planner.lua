@@ -60,10 +60,16 @@ local function isValid(route, present)
     return true
 end
 
-local function greedy(start, tasks, present)
+local function greedy(start, tasks, present, first)
     local done, route = {}, {}
     local current = start
     local remaining = #tasks
+    if first then
+        route[1] = {task = first.task, loc = first.loc}
+        done[first.task.id] = true
+        current = first.loc
+        remaining = remaining - 1
+    end
     while remaining > 0 do
         local bestTask, bestLoc, bestD
         for _, task in ipairs(tasks) do
@@ -89,6 +95,42 @@ local function greedy(start, tasks, present)
     return route
 end
 
+-- Other places to begin the route: one task for each distinct place where something can be done
+-- straight away (nothing it waits for), nearest first. Each costs a full improvement pass, so a
+-- long route gets fewer.
+local MAX_STARTS, MAX_STARTS_LONG, LONG_ROUTE = 3, 1, 50
+local SAME_PLACE = 150
+local function firstChoices(start, tasks, present)
+    local limit = #tasks > LONG_ROUTE and MAX_STARTS_LONG or MAX_STARTS
+    local options = {}
+    for _, task in ipairs(tasks) do
+        local ready = true
+        for _, dep in ipairs(task.after or {}) do
+            if present[dep] then ready = false break end
+        end
+        if ready then
+            for _, loc in ipairs(task.candidates) do
+                options[#options + 1] = {task = task, loc = loc, d = dist(start, loc)}
+            end
+        end
+    end
+    table.sort(options, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        return a.task.id < b.task.id
+    end)
+    local chosen = {}
+    for _, o in ipairs(options) do
+        local fresh = true
+        for _, c in ipairs(chosen) do
+            if c.loc.inst == o.loc.inst and Geo.Straight(c.loc, o.loc) < SAME_PLACE then fresh = false break end
+        end
+        if fresh then chosen[#chosen + 1] = o end
+        if #chosen >= limit + 1 then break end
+    end
+    table.remove(chosen, 1) -- the nearest is where nearest-first starts anyway
+    return chosen
+end
+
 -- For each step, pick the candidate that best fits between its neighbours.
 local function reselectCandidates(start, route)
     local improved = false
@@ -110,11 +152,10 @@ local function reselectCandidates(start, route)
 end
 
 -- Or-opt: lift out a run of 1 to MAX_SEGMENT consecutive steps and put it back where it costs least.
--- Runs this long matter: one area's work (pick up, kill, collect, hand in) is often 4-6 steps that
--- must stay in order, and the greedy start can leave the whole area for the end of the route.
+-- (Whole areas left to the end of the route are fixed by trying other first stops, in Planner.Plan.)
 -- Costs are computed as deltas, so a pass is O(n^2) instead of O(n^3). Every improving move found
 -- in a pass is applied (not just the first), so few passes are needed.
-local MAX_SEGMENT = 6
+local MAX_SEGMENT = 3
 local function relocate(start, route, present)
     local n = #route
     local improved = false
@@ -196,13 +237,25 @@ function Planner.Plan(start, tasks)
     table.sort(usable, function(a, b) return a.id < b.id end)
 
     dist = memoDistance()
-    local route = greedy(start, usable, present)
-    for _ = 1, 25 do
-        ns.Yield()
-        local a = reselectCandidates(start, route)
-        local b = relocate(start, route, present)
-        local c = reverse(start, route, present)
-        if not a and not b and not c then break end
+    local function improve(route)
+        for _ = 1, 25 do
+            ns.Yield()
+            local a = reselectCandidates(start, route)
+            local b = relocate(start, route, present)
+            local c = reverse(start, route, present)
+            if not a and not b and not c then break end
+        end
+        return route
+    end
+    -- Nearest-first, then improved. That can settle on a route that starts in the wrong place (the
+    -- nearest work first, leaving a far area to cross back to later), so also try starting with
+    -- work in each of the other places you could go first, and keep the shortest.
+    local route = improve(greedy(start, usable, present))
+    local best = routeCost(start, route)
+    for _, first in ipairs(firstChoices(start, usable, present)) do
+        local other = improve(greedy(start, usable, present, first))
+        local c = routeCost(start, other)
+        if c < best - 1 then route, best = other, c end
     end
     dist = Geo.Distance
 
