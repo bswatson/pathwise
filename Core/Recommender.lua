@@ -2037,7 +2037,24 @@ function Rec.BuildZoneSummaryAsync(level, settings)
     Rec.zoneSummary = {level = level, zones = summary}
 end
 
-Rec.OTHER_CONTINENT_SECONDS = 15 * 60 -- a boat or zeppelin and the ride out from the dock, roughly
+-- Without Shortest Path Forever: a boat or zeppelin leaves about every 5 minutes (half that waiting on
+-- average), a couple of minutes' ride, and getting to and from the docks.
+Rec.OTHER_CONTINENT_SECONDS = 6 * 60
+
+local zoneTravel = {} -- areaId -> {seconds, at}: asked at most once a minute per zone
+---Seconds from where you are to the middle of a zone, from Shortest Path Forever, or nil.
+function Rec.ZoneTravelSeconds(areaId)
+    local P = ns.Providers
+    if not (P and P.HasTravel and P.HasTravel()) then return nil end
+    local now = GetTime and GetTime() or 0
+    local cached = zoneTravel[areaId]
+    if cached and now - cached.at < 60 then return cached.seconds end
+    local src = S()
+    local uiMap = src.UiMapFor and src.UiMapFor(areaId)
+    local seconds = uiMap and P.TravelSeconds(uiMap, 0.5, 0.5) or nil
+    zoneTravel[areaId] = {seconds = seconds, at = now}
+    return seconds
+end
 
 ---@return table {current = entry?, best = {entries}, moveOn = boolean}
 function Rec.ZoneAdvice(plan, settings)
@@ -2065,7 +2082,9 @@ function Rec.ZoneAdvice(plan, settings)
         if z.areaId ~= current then
             local centre = src.ToWorld(z.areaId, 50, 50)
             local otherContinent = centre and centre.inst ~= plan.player.inst or false
-            local travel = otherContinent and Rec.OTHER_CONTINENT_SECONDS
+            -- Shortest Path Forever knows the real way (flights, boats and zeppelins on their timetables).
+            local travel = Rec.ZoneTravelSeconds(z.areaId)
+                or (otherContinent and Rec.OTHER_CONTINENT_SECONDS)
                 or (centre and Geo.Distance(from, centre) / Geo.groundSpeed) or 0
             local seconds = (z.seconds or 0) + travel
             local rate = (z.xp and z.xp > 0 and seconds > 0) and z.xp / seconds * 3600 or nil
