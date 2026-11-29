@@ -1319,6 +1319,16 @@ do
         "the source quest can be done before you have the quest that needs it: keep the fish for it")
     local route = ns.Planner.Plan(world.player, Rec.BuildTasks({}, world.player, 37, s, {{questId = 2101}}))
     check(route[1].task.id == "src2102:pickup", "passing by first, it's done first (" .. route[1].task.id .. ")")
+    -- Already caught both fish (Fish in a Bucket done twice): Catch of the Day is just pick up and hand in.
+    ns.Source.BagCount = function(itemId) return itemId == 13546 and 2 or 0 end
+    t = byId(Rec.BuildTasks({}, world.player, 37, s, {{questId = 2101}}))
+    check(not t["src2102:pickup"] and not t["src2102:turnin"] and t["2101:pickup"] and t["2101:turnin"],
+        "with the fish in your bags, no more Fish in a Bucket")
+    ns.Source.BagCount = function(itemId) return itemId == 13546 and 1 or 0 end
+    t = byId(Rec.BuildTasks({}, world.player, 37, s, {{questId = 2101}}))
+    check(t["src2102:turnin"] and not t["src2102:turnin"].times and t["src2102:obj1"].remaining == 5,
+        "one fish in your bags: one more run")
+    ns.Source.BagCount = nil
     -- The same with Catch of the Day already in your log, one fish still to get.
     world.quests[2101].inLog = true
     local log = {logEntry(2101, "Catch of the Day", 0, {{index = 1, text = "Bloodbelly Fish", done = false,

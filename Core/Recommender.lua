@@ -124,6 +124,14 @@ function Rec.JudgeObjective(need, level, settings, remaining)
     return {status = "ok"}
 end
 
+---How many of an item you have: in your bags, plus the bank and mailbox as last seen.
+function Rec.ItemsOwned(itemId)
+    local src = S()
+    local bags = src.BagCount and src.BagCount(itemId) or 0
+    local stored = ns.Providers and ns.Providers.StoredCount and ns.Providers.StoredCount(itemId) or 0
+    return bags + stored
+end
+
 ---Where an objective is done: at a vendor or an auction house when that's how you'll get it
 ---(JudgeObjective's `via`), else where its mobs and objects are.
 ---`questId`: buy it on the continent where the quest is handed in, when you can (Liferoot for
@@ -279,10 +287,17 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     local objTasks, far = {}, false
     local viaDeps = {}
     for i, o in ipairs(objectives) do
+        -- Items you already carry (or have put away) count before you even have the quest: two
+        -- Bloodbelly Fish in your bags mean Catch of the Day needs no more fishing.
+        local itemId = o.need and o.need.kind == "item" and o.need.itemId
+        local have = itemId and Rec.ItemsOwned(itemId) or 0
+        local wanted = Rec.ObjectiveCount(questId, o, #objectives)
         local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
         local c = candidatesFor(jv and Rec.ObjectivePoints(jv, o, questId) or o.points, anchor)
-        if jv and jv.viaQuest then
-            local units = Rec.ObjectiveCount(questId, o, #objectives)
+        if have >= wanted then
+            -- Nothing left to get for this one.
+        elseif jv and jv.viaQuest then
+            local units = wanted - have
             -- Not chained to this quest's pickup: Fish in a Bucket can be done before you have Catch of
             -- the Day, so the route does it whenever it passes by, and you keep the fish.
             viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name)
@@ -300,7 +315,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
                 text = o.text, projected = true, candidates = c, after = after, need = o.need,
                 source = jv and jv.via and (jv.reason .. ", keep it for " .. name) or nil, bought = bought or nil,
-                remaining = Rec.ObjectiveCount(questId, o, #objectives),
+                remaining = wanted - have,
             }
         end
     end

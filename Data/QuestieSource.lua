@@ -475,6 +475,14 @@ function Source.AuctionHouses()
     return auctionHouses
 end
 
+---How many of an item are in your bags.
+function Source.BagCount(itemId)
+    local f = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if not f or not itemId then return 0 end
+    local ok, n = pcall(f, itemId)
+    return ok and tonumber(n) or 0
+end
+
 ---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
 function Source.VendorPoints(need)
     local out = {}
