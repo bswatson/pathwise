@@ -205,8 +205,8 @@ Debug.MAX_SNAPSHOTS = 60
 Debug.MAX_EVENTS = 1500
 Debug.SNAPSHOT_EVERY = 10 * 60 -- seconds
 
-local function log()
-    if not (ns.settings and ns.settings.debugLog) then return nil end
+local function log(always)
+    if not always and not (ns.settings and ns.settings.debugLog) then return nil end
     PathwiseDB.debugRecord = PathwiseDB.debugRecord or {snapshots = {}, events = {}}
     return PathwiseDB.debugRecord
 end
@@ -236,13 +236,16 @@ function Debug.LogEvent(kind, detail)
 end
 
 ---A copy of the whole plan as /pw debug shows it (the short version).
-function Debug.Snapshot(reason)
-    local l = log()
+---`full`: the whole /pw debug text, with the long lists (a snapshot you asked for).
+---`always`: saved even with the log off.
+function Debug.Snapshot(reason, full, always)
+    local l = log(always)
     local plan = ns.state.plan
-    if not l or not plan then return end
-    l.snapshots[#l.snapshots + 1] = {at = stamp(), reason = reason, text = Debug.Text(plan, true)}
+    if not l or not plan then return false end
+    l.snapshots[#l.snapshots + 1] = {at = stamp(), reason = reason, text = Debug.Text(plan, not full)}
     trim(l.snapshots, Debug.MAX_SNAPSHOTS)
     l.lastSnapshot = GetTime and GetTime() or 0
+    return true
 end
 
 ---After each plan: note when the plan's first stop changes (what it told you to do next), and take a

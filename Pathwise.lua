@@ -719,7 +719,17 @@ SlashCmdList.PATHWISE = function(msg)
                 .. ". /pw log on, /pw log off, /pw log clear.")
         end
     elseif cmd == "debug" then
-        ns.Debug.Show()
+        local note = arg:match("^snapshot") and ((msg or ""):match("^%s*%S+%s+%S+%s*(.-)%s*$") or "")
+        if note then
+            -- The full debug text, saved now (log on or not), with what you typed as its note.
+            if ns.Debug.Snapshot(note ~= "" and ("you: " .. note) or "you asked", true, true) then
+                print("snapshot saved (" .. ns.Debug.LogSummary() .. "). It's written to disk on /reload or logout.")
+            else
+                print("no plan yet to take a snapshot of.")
+            end
+        else
+            ns.Debug.Show()
+        end
     elseif cmd == "why" then
         local text = arg or ""
         if text == "" then print("Pathwise: /pw why <quest name or id>"); return end
@@ -843,6 +853,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw why <quest>  - why a quest is or isn't suggested")
         print("  /pw options  - the settings panel (also under Options > AddOns > Pathwise)")
         print("  /pw log on|off|clear  - keep a log of plans and what happened, for review")
+        print("  /pw debug snapshot [note]  - save the debug text now, with an optional note, for review")
         print("  /pw debug  - everything behind the current plan, ready to copy")
         print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")

@@ -784,7 +784,11 @@ do
     pump()
     check(#PathwiseDB.debugRecord.events == n, "with the log off, nothing more is written")
     SlashCmdList.PATHWISE("log clear")
-    check(PathwiseDB.debugRecord == nil, "/pw log clear empties it")
+    check(PathwiseDB.debugRecord == nil, "/pw log clear empties it")    SlashCmdList.PATHWISE("debug snapshot Route sends me over the Hill")
+    local snap = PathwiseDB.debugRecord and PathwiseDB.debugRecord.snapshots[1]
+    check(snap and snap.reason == "you: Route sends me over the Hill" and snap.text:find("Other quests near your route", 1, true),
+        "/pw debug snapshot saves the full debug text now, with your note, even with the log off")
+    SlashCmdList.PATHWISE("log clear")
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
