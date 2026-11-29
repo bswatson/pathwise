@@ -548,6 +548,44 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
+-- Rides: plan from where a flight, zeppelin or boat lands, not from where you are on the way.
+do
+    local T = ns.Transit
+    local onTaxi = false
+    UnitOnTaxi = function() return onTaxi end
+    T.Clear()
+    onTaxi = true
+    T.TookFlight(1) -- Camp A at (0.4, 0.6) on map 1414 -> world (400, 600)
+    local to = T.Destination()
+    check(to and to.x == 400 and to.y == 600 and T.Trip().kind == "flight", "taking a flight: the plan starts where it lands")
+    local ridePlan = ns.Recommender.Plan(ns.settings, nil, {})
+    check(ridePlan.player and ridePlan.player.x == 400, "the route is planned from the landing spot")
+    gameTime = gameTime + 4
+    check(not T.Sample({x = 50, y = 50, inst = 0}) and T.Destination(), "mid-flight, your position doesn't change the plan")
+    onTaxi = false
+    gameTime = gameTime + 4
+    check(T.Sample({x = 400, y = 600, inst = 0}) and not T.Destination(), "landing ends the trip, and re-plans")
+
+    -- Orgrimmar's Undercity zeppelin tower: standing there, then moving at zeppelin speed.
+    local dock = T.ROUTES[2].docks[1]
+    T.Sample({x = dock.x + 10, y = dock.y, inst = dock.inst})
+    gameTime = gameTime + 4
+    check(T.Sample({x = dock.x + 130, y = dock.y, inst = dock.inst}) and T.Trip() and T.Trip().kind == "zeppelin"
+        and T.Destination().inst == 0 and T.Destination().y == 2062.4, "boarding the Undercity zeppelin: plan from Undercity's tower")
+    gameTime = gameTime + 4
+    local far = T.ROUTES[2].docks[2]
+    T.Sample({x = far.x + 150, y = far.y, inst = 0})
+    gameTime = gameTime + 4
+    check(not T.Sample({x = far.x + 30, y = far.y, inst = 0}) and T.Destination(), "still on board while it pulls in")
+    gameTime = gameTime + 4
+    check(T.Sample({x = far.x + 32, y = far.y, inst = 0}) and not T.Destination(), "stopped at the far tower: arrived")
+    T.Sample({x = 5000, y = 5000, inst = 1})
+    gameTime = gameTime + 4
+    check(not T.Sample({x = 5200, y = 5000, inst = 1}) and not T.Destination(), "moving fast away from any dock isn't a ride")
+    T.Clear()
+    UnitOnTaxi = nil
+end
+
 for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)

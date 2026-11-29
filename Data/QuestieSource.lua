@@ -127,6 +127,17 @@ function Source.ToZone(point)
     return x * 100, y * 100
 end
 
+local CONTINENT_MAP = {[0] = 1415, [1] = 1414} -- Eastern Kingdoms, Kalimdor
+
+---A world point as a continent map id and 0-1 coordinates (for Shortest Path Forever), or nil.
+function Source.WorldToMap(point)
+    local uiMapId = point and CONTINENT_MAP[point.inst]
+    if not uiMapId or not HBD.GetZoneCoordinatesFromWorld then return nil end
+    local x, y = HBD:GetZoneCoordinatesFromWorld(point.x, point.y, uiMapId, true)
+    if not x then return nil end
+    return uiMapId, x, y
+end
+
 function Source.PlayerPosition()
     local x, y, inst = HBD:GetPlayerWorldPosition()
     if not x then return nil end

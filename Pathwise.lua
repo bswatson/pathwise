@@ -164,7 +164,8 @@ local function computePlan(force)
     end
     local log = Source.QuestLog()
     local sig = inputSignature(log)
-    local pos = Source.PlayerPosition()
+    -- On a flight, zeppelin or boat, plan from where it lands (Data/Transit.lua).
+    local pos = ns.Transit.Destination() or Source.PlayerPosition()
     if not force and lastInputs and sig == lastInputs and pos and lastPlanPos and pos.inst == lastPlanPos.inst
         and ns.Geo.Straight(pos, lastPlanPos) <= settings.replanDistance then
         return nil -- nothing changed
@@ -192,6 +193,15 @@ local function computePlan(force)
         -- Real travel times for the stops on show, from Shortest Path Forever (roads, flight paths, boats).
         if ns.Providers.HasTravel() then
             local fromMap, fx, fy
+            local trip = ns.Transit.Trip()
+            if trip then
+                -- Times are from where your ride lands. A dock gets its continent's map.
+                if trip.map then
+                    fromMap, fx, fy = trip.map, trip.x, trip.y
+                elseif Source.WorldToMap then
+                    fromMap, fx, fy = Source.WorldToMap(trip.to)
+                end
+            end
             for i, stop in ipairs(plan.stops) do
                 if i > settings.maxStops then break end
                 local map = Source.UiMapFor(stop.loc.areaId)
@@ -335,9 +345,13 @@ end
 NewTicker(4, function()
     if not ns.state.ready or inCombat() then return end
     sampleGroundSpeed()
-    if not (UnitOnTaxi and UnitOnTaxi("player")) then ns.Places.Record(Source.PlayerPosition()) end
+    local here = Source.PlayerPosition()
+    if ns.Transit.Sample(here) then ns.ScheduleRefresh(0.1) end
+    local riding = ns.Transit.Destination() or (UnitOnTaxi and UnitOnTaxi("player"))
+    if not riding then ns.Places.Record(here) end
     ns.Pace.Tick()
-    if not ns.settings.shown or not lastPlanPos or (UnitOnTaxi and UnitOnTaxi("player")) then return end
+    -- While riding, the plan already starts where the ride lands: don't chase your position.
+    if not ns.settings.shown or not lastPlanPos or riding then return end
     local pos = Source.PlayerPosition()
     if pos and (pos.inst ~= lastPlanPos.inst or ns.Geo.Straight(pos, lastPlanPos) > ns.settings.replanDistance) then
         ns.ScheduleRefresh(0.1)

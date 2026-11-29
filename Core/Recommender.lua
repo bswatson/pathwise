@@ -337,7 +337,8 @@ end
 function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     mark = mark or function() end
     local src = S()
-    local player = src.PlayerPosition()
+    -- On a flight, zeppelin or boat: plan from where it lands.
+    local player = (ns.Transit and ns.Transit.Destination()) or src.PlayerPosition()
     if not player then return {error = "Your position is unknown here (instance or unmapped area)."} end
     local level = UnitLevel and UnitLevel("player") or 1
     log = log or src.QuestLog()

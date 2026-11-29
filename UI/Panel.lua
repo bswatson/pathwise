@@ -452,6 +452,11 @@ local function summary(plan)
         tooltip = tip,
     })
     addRow({bar = {value = xp, max = xpMax, extra = rested}, height = 12, tooltip = tip})
+    local trip = ns.Transit and ns.Transit.Trip()
+    if trip then
+        local what = trip.kind == "flight" and "flight" or trip.kind
+        addRow({icon = ICON.flight, text = c("blue", "Planned from where your " .. what .. " lands: " .. tostring(trip.name)), height = 16})
+    end
     local d, target = plan.nextDungeon, plan.dungeonTarget
     if target then
         addRow({
