@@ -1436,6 +1436,17 @@ do
     check(added == 1 and ids[1] == "3002:turnin" and ids[2] == "3001:obj1" and ids[3] == "3001:turnin",
         "too high at 8, fine at 10: planned right after you get there (" .. table.concat(ids, ", ") .. ")")
     check(#plan.info.notNow == 0 and plan.route[2].task.unlockedAt == 10, "it leaves Not now and says from which level")
+    -- Doable at 10, but too far from the route by then: it stays under Not now and says why.
+    local q2 = logEntry(3001, "Dark Storms", 0, {{index = 1, text = "Fizzle Darkstorm slain", done = false,
+        need = {kind = "kill", mobs = {{name = "Fizzle Darkstorm", minLevel = 12, maxLevel = 12}}}, remaining = 1,
+        points = {P(500, 3000)}}})
+    q2.level = 12
+    local far = {player = P(0, 0), level = 8, info = {notNow = {{quest = q2, status = "hard", reasons = {}}}},
+        route = {{task = {id = "3002:turnin", kind = "turnin", questId = 3002}, loc = P(100, 0)},
+                 {task = {id = "x", kind = "pickup"}, loc = P(1000, 0)}}}
+    check(Rec.AddLevelUnlocked(far, settings({stopRadius = 90}), me, 20) == 0 and #far.info.notNow == 1
+        and far.info.notNow[1].reasons[1]:find("you'll be level 10 on this route", 1, true),
+        "too far by the time you can do it: stays under Not now, saying so")
     -- A quest nearby you can only take from level 9: picked up once you're there.
     world.quests[3003] = {name = "Opens at 9", level = 10, req = 9, area = ZONE_A, starter = {P(150, 0)},
         finisher = {P(150, 0)}, objectives = {}, xp = 900}

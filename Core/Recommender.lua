@@ -637,6 +637,13 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
                             for i, step in ipairs(newRoute) do route[i] = step end
                             levels = Rec.LevelsAlong(plan.player, route, player, perKill)
                             added, done = added + 1, true
+                        else
+                            -- Say why it still waits: doable from that level, but too far from the route then.
+                            n.reasons = n.reasons or {}
+                            table.insert(n.reasons, 1, string.format(
+                                "you'll be level %d on this route, but by then it's about %d yd out of the way (the limit is %d)",
+                                l, math.floor(cost or 0), limit))
+                            n.unlockLevel = l
                         end
                     end
                     break
