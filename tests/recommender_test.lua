@@ -883,6 +883,14 @@ do
     check(plan.stops[1].workSeconds == 8 * 40 and plan.stops[1].kills == 8 and plan.stops[1].travelSeconds == 120
         and plan.stops[2].workSeconds == 10 * 40 + 2 * 15,
         "each stop keeps its own time there (kills at your pace, hand-ins) apart from the walk")
+    local weak = {id = 1, name = "Weak dropper", minLevel = 34, maxLevel = 34}
+    local good = {id = 2, name = "Good dropper", minLevel = 36, maxLevel = 36}
+    local m, per = Rec.DropSource({drops = {weak, good}, dropRates = {[1] = 10, [2] = 50}}, 36)
+    check(m == good and per == 2, "items: farm the mob with the best drop rate, 100 / 50% = 2 kills each")
+    m, per = Rec.DropSource({drops = {weak}, dropRates = {[1] = 1}}, 36)
+    check(per == Rec.MAX_KILLS_PER_ITEM, "a tiny recorded drop rate is capped")
+    m, per = Rec.DropSource({drops = {weak, good}}, 36)
+    check(m == weak and per == Rec.DROP_KILLS_PER_ITEM, "no drop rates: the lowest-level mob at the default")
 end
 
 ---------------------------------------------------------------------------------------------------

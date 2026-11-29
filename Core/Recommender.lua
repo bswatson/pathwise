@@ -1010,6 +1010,26 @@ local function lowestLevelMob(mobs, level)
     return best
 end
 
+---Which mob to farm for a quest item, and how many kills each item takes: the mob with the best
+---known drop rate (Questie's drop tables), else the lowest-level one at DROP_KILLS_PER_ITEM.
+---@return table? mob, number killsPerItem
+function Rec.DropSource(need, level)
+    local best, bestRate
+    for _, m in ipairs(need.drops or {}) do
+        local rate = need.dropRates and need.dropRates[m.id]
+        if rate and (not bestRate or rate > bestRate or (rate == bestRate and m.maxLevel < best.maxLevel)) then
+            best, bestRate = m, rate
+        end
+    end
+    if best then
+        -- Very low rates (Wowhead counts loot from players not on the quest) would claim hundreds of
+        -- kills; cap it.
+        return best, math.min(Rec.MAX_KILLS_PER_ITEM, math.max(1, 100 / bestRate))
+    end
+    return lowestLevelMob(need.drops, level), Rec.DROP_KILLS_PER_ITEM
+end
+Rec.MAX_KILLS_PER_ITEM = 10
+
 ---@param plan table with stops (Rec.Plan)
 ---@param player table {level, xp, xpMax, rested} from the game
 ---@return table {questXP, mobXP, restedBonus, totalXP, seconds, xpPerHour, toLevel, secondsToLevel?, levelsInPlan}
@@ -1042,8 +1062,8 @@ function Rec.EstimateXP(plan, player)
                     work = work + n * perKill
                     if mob then est.mobXP = est.mobXP + n * Rec.MobXP(mob.maxLevel, level, mob.elite) end
                 elseif need and need.kind == "item" and #need.drops > 0 then
-                    local mob = lowestLevelMob(need.drops, level)
-                    local k = math.ceil(n * Rec.DROP_KILLS_PER_ITEM)
+                    local mob, perItem = Rec.DropSource(need, level)
+                    local k = math.ceil(n * perItem)
                     kills = kills + k
                     work = work + k * perKill
                     if mob then est.mobXP = est.mobXP + k * Rec.MobXP(mob.maxLevel, level, mob.elite) end

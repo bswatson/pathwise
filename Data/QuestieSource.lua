@@ -428,6 +428,15 @@ local function npcList(ids)
     return out
 end
 
+---Percent chance that `npcId` drops `itemId`, or nil when Questie has no number.
+function Source.DropRate(itemId, npcId)
+    if not QDB or not QDB.GetItemDroprate then return nil end
+    local ok, r = pcall(QDB.GetItemDroprate, itemId, npcId)
+    local rate = ok and type(r) == "table" and tonumber(r[1]) or nil
+    if rate and rate > 0 then return math.min(rate, 100) end
+    return nil
+end
+
 local requirementCache = {}
 ---What one objective needs, from the quest database:
 ---  {kind = "kill", mobs = {npcInfo...}}            monster / kill credit
@@ -453,7 +462,12 @@ function Source.Requirement(objType, id)
             local name = DB.Object.Get(objectId, "name")
             if name then objectNames[#objectNames + 1] = name end
         end
-        v = {kind = "item", itemId = id, name = DB.Item.Get(id, "name"), drops = npcList(DB.Item.Get(id, "npcDrops")),
+        local drops = npcList(DB.Item.Get(id, "npcDrops"))
+        -- How often each mob drops it, in percent (Questie's drop tables: its own corrections, then
+        -- private-server data for quest-only drops, then Wowhead's).
+        local dropRates = {}
+        for _, npc in ipairs(drops) do dropRates[npc.id] = Source.DropRate(id, npc.id) end
+        v = {kind = "item", itemId = id, name = DB.Item.Get(id, "name"), drops = drops, dropRates = dropRates,
             objects = #(DB.Item.Get(id, "objectDrops") or {}), objectNames = objectNames, vendors = vendors,
             containers = #(DB.Item.Get(id, "itemDrops") or {})}
     elseif objType == "reputation" then
