@@ -208,7 +208,7 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
     local name = src.QuestName(rq)
     local turninId = "src" .. rq .. ":turnin"
     ctx.sources[rq] = turninId
-    local note = string.format("for %s%s", tostring(itemName or "an item"), forName and (" (" .. forName .. ")") or "")
+    local note = string.format("keep the %s for %s", tostring(itemName or "item"), forName or "a later quest")
     local deps = {}
     if not src.InLog(rq) then
         local pickupId = "src" .. rq .. ":pickup"
@@ -272,16 +272,23 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
         local c = candidatesFor(jv and Rec.ObjectivePoints(jv, o) or o.points, anchor)
         if jv and jv.viaQuest then
             local units = Rec.ObjectiveCount(questId, o, #objectives)
-            viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name, pickupId)
+            -- Not chained to this quest's pickup: Fish in a Bucket can be done before you have Catch of
+            -- the Day, so the route does it whenever it passes by, and you keep the fish.
+            viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name)
         elseif #c > 0 then
             local _, d = Geo.Nearest(anchor, c)
             -- A follow-up whose work is far away is only noted. A suggestion already passed the
             -- detour test, so its work is always planned.
             if d > ctx.settings.followUpRange and fromQuestName then far = true end
+            -- Something you buy can be bought before you have the quest (keep it for later); what
+            -- you farm usually only drops once you're on it.
+            local bought = jv and (jv.via == "vendor" or jv.via == "auction")
+            local after = {pickupId}
+            if bought then after = nil end
             objTasks[#objTasks + 1] = {
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
-                text = o.text, projected = true, candidates = c, after = {pickupId}, need = o.need,
-                source = jv and jv.via and jv.reason or nil, bought = jv and (jv.via == "vendor" or jv.via == "auction") or nil,
+                text = o.text, projected = true, candidates = c, after = after, need = o.need,
+                source = jv and jv.via and (jv.reason .. ", keep it for " .. name) or nil, bought = bought or nil,
                 remaining = Rec.ObjectiveCount(questId, o, #objectives),
             }
         end

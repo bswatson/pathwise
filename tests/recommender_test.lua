@@ -1311,6 +1311,10 @@ do
     check(waits, "the quest that needs the fish waits for the source quest's hand-in")
     check(t["src2102:turnin"].times == 2 and t["src2102:turnin"].source:find("Bloodbelly Fish", 1, true),
         "the steps say what they're for and how many times")
+    check(not t["src2102:pickup"].after and t["src2102:turnin"].source:find("keep the Bloodbelly Fish for Catch of the Day", 1, true),
+        "the source quest can be done before you have the quest that needs it: keep the fish for it")
+    local route = ns.Planner.Plan(world.player, Rec.BuildTasks({}, world.player, 37, s, {{questId = 2101}}))
+    check(route[1].task.id == "src2102:pickup", "passing by first, it's done first (" .. route[1].task.id .. ")")
     -- The same with Catch of the Day already in your log, one fish still to get.
     world.quests[2101].inLog = true
     local log = {logEntry(2101, "Catch of the Day", 0, {{index = 1, text = "Bloodbelly Fish", done = false,
