@@ -109,6 +109,8 @@ local npcs = {
     [101] = {name = "Farmer", spawns = {[12] = {{45, 60}}}, zoneID = 12, questStarts = {2}},
     [200] = {name = "Wolf", spawns = {[12] = {{50, 62}, {51, 62}, {50, 63}}}, zoneID = 12},
     [300] = {name = "Deadmire", spawns = {[12] = {{60, 70}}}, zoneID = 12, minLevel = 45, maxLevel = 45, rank = 1},
+    [400] = {name = "Demon Spirit", spawns = {[12] = {{55, 26}}}, zoneID = 12, minLevel = 9, maxLevel = 9}, -- no faction
+    [401] = {name = "Jinar'Zillen", spawns = {[12] = {{22, 73}}}, zoneID = 12, friendlyToFaction = "H"},
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
 LibQuestieDB = {
@@ -117,7 +119,8 @@ LibQuestieDB = {
     Object = {Get = function() end},
     Item = {
         Get = function(id, key)
-            local items = {[9001] = {name = "Sturdy Shield", questRewards = {2}}}
+            local items = {[9001] = {name = "Sturdy Shield", questRewards = {2}},
+                [13542] = {name = "Demon Box", npcDrops = {400}}, [13546] = {name = "Bloodbelly Fish", npcDrops = {401}}}
             return items[id] and items[id][key]
         end,
         GetAllIds = function() return {9001} end,
@@ -136,7 +139,8 @@ local modules = {
         IsDoable = function() return true end,
         IsComplete = function(id) return id == 1 and 1 or 0 end,
         IsTrivial = function() return false end,
-        IsFriendlyToPlayer = function() return true end,
+        -- As Questie: no faction at all counts as friendly; "A" is the other side.
+        IsFriendlyToPlayer = function(f) return f ~= "A" end,
         IsRepeatable = function() return false end,
         IsDungeonQuest = function(id) return id == 3 end,
         IsRaidQuest = function() return false end,
@@ -619,6 +623,13 @@ do
     check(out:find("plan updated:", 1, true), "/pw detour re-plans and says so when it's done")
     SlashCmdList.PATHWISE("detour 500")
     pump()
+end
+
+do
+    local box = ns.Source.Requirement("item", 13542)
+    check(#box.drops == 1 and box.drops[1].name == "Demon Spirit", "a hostile mob with no faction still drops the item")
+    local fish = ns.Source.Requirement("item", 13546)
+    check(#fish.drops == 0, "a friendly quest giver isn't a mob that drops it")
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.

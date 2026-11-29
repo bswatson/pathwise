@@ -409,7 +409,11 @@ function Source.NpcInfo(npcId)
             local minL, maxL = DB.Npc.Get(npcId, "minLevel") or 0, DB.Npc.Get(npcId, "maxLevel") or 0
             v = {id = npcId, name = name, minLevel = minL, maxLevel = math.max(minL, maxL),
                 elite = ELITE_RANKS[DB.Npc.Get(npcId, "rank") or 0] or false,
-                friendly = QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction"))}
+                friendly = QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction")),
+                -- Questie calls an NPC with no faction at all "friendly" (most hostile mobs have none);
+                -- only one marked friendly to your side is a quest giver rather than something to fight.
+                friendlyNpc = (function(ftf) return ftf ~= nil and QDB.IsFriendlyToPlayer(ftf) end)(
+                    DB.Npc.Get(npcId, "friendlyToFaction"))}
         else
             v = false
         end
@@ -466,7 +470,7 @@ function Source.Requirement(objType, id)
         -- hand the item out, like Jinar'Zillen's Bloodbelly Fish).
         local drops = {}
         for _, npc in ipairs(npcList(DB.Item.Get(id, "npcDrops"))) do
-            if not npc.friendly then drops[#drops + 1] = npc end
+            if not npc.friendlyNpc then drops[#drops + 1] = npc end
         end
         -- How often each mob drops it, in percent (Questie's drop tables: its own corrections, then
         -- private-server data for quest-only drops, then Wowhead's).
