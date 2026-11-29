@@ -380,6 +380,23 @@ do
     advice = Rec.ZoneAdvice({player = world.player, stops = {}}, settings({maxZones = 1}))
     check(#advice.best == 1, "best zones capped at maxZones")
 end
+do
+    -- At level 11: three low quests pay less than two at your level. Ranked by XP, not count.
+    local quests = {
+        [11] = {level = 6, req = 4, area = ZONE_B, xp = 400}, [12] = {level = 6, req = 4, area = ZONE_B, xp = 400},
+        [13] = {level = 7, req = 4, area = ZONE_B, xp = 450},
+        [14] = {level = 11, req = 8, area = ZONE_FAR, xp = 1100}, [15] = {level = 12, req = 8, area = ZONE_FAR, xp = 1250},
+    }
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
+    ns.Source = fakeSource(world)
+    ns.Source.QuestXPAt = function(id) return quests[id].xp end
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    runCoroutine(Rec.BuildZoneSummaryAsync, 11, settings())
+    check(Rec.zoneSummary.zones[1].areaId == ZONE_FAR and Rec.zoneSummary.zones[1].xp == 2350,
+        "where next ranks zones by the XP their quests pay at that level, not how many there are")
+    Rec.zoneIndex = nil
+end
 
 ---------------------------------------------------------------------------------------------------
 print("Dungeons for your level")

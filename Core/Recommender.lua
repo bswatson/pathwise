@@ -1950,7 +1950,7 @@ function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
     local summary, n = {}, 0
     for area, ids in pairs(Rec.zoneIndex or {}) do
-        local count, newCount, minL, maxL = 0, 0, nil, nil
+        local count, newCount, minL, maxL, xp, weight = 0, 0, nil, nil, 0, 0
         for _, questId in ipairs(ids) do
             n = n + 1
             ns.Yield()
@@ -1958,16 +1958,23 @@ function Rec.BuildZoneSummaryAsync(level, settings)
                 local qLevel = src.QuestLevels(questId)
                 if not src.IsReducedXP(qLevel, level) then
                     count = count + 1
-                    if src.IsNewContent(questId) then newCount = newCount + 1 end
+                    local isNew = src.IsNewContent(questId)
+                    if isNew then newCount = newCount + 1 end
                     minL = math.min(minL or qLevel, qLevel)
                     maxL = math.max(maxL or qLevel, qLevel)
+                    -- What it pays at that level: low quests pay little even at full XP.
+                    local q = Rec.QuestXPAt(questId, level)
+                    xp = xp + q
+                    weight = weight + q * (isNew and Rec.NEW_CONTENT_BONUS or 1)
                 end
             end
         end
         if count > 0 then
             summary[#summary + 1] = {
-                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
-                weight = count + (Rec.NEW_CONTENT_BONUS - 1) * newCount,
+                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL, xp = xp,
+                -- Ranked by the XP its quests pay at that level (new content counts extra). With no XP data,
+                -- by how many quests.
+                weight = weight > 0 and weight or (count + (Rec.NEW_CONTENT_BONUS - 1) * newCount),
             }
         end
     end
@@ -1999,7 +2006,7 @@ function Rec.ZoneAdvice(plan, settings)
             local centre = src.ToWorld(z.areaId, 50, 50)
             best[#best + 1] = {
                 areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
-                minLevel = z.minLevel, maxLevel = z.maxLevel,
+                minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp,
                 otherContinent = centre and centre.inst ~= plan.player.inst or false,
                 onRoute = onRoute[z.areaId] or false,
             }

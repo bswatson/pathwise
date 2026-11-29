@@ -727,8 +727,12 @@ local function renderPlan(plan)
                 local areaId = best.areaId
                 addRow({indent = 1, icon = ICON.zone, iconSize = 14,
                     text = c("white", best.name) .. c("grey", string.format("  %d quests, %s", best.count, range))
+                        .. ((best.xp or 0) > 0 and c("gold", "  " .. thousands(best.xp) .. " XP") or "")
                         .. (#extra > 0 and ("  " .. table.concat(extra, ", ")) or ""),
-                    tooltip = {best.name, best.count .. " quests you can pick up", "Quest levels " .. range, "Click to open its map."},
+                    tooltip = {best.name, best.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
+                        "Quest levels " .. range,
+                        "Worth about " .. thousands(best.xp or 0) .. " XP from hand-ins at that level",
+                        "Click to open its map."},
                     onClick = function() openMap(areaId) end})
             end
         end
