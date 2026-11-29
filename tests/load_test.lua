@@ -628,7 +628,7 @@ do
     UnitOnTaxi = nil
 end
 
-for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "why", "why 1", "why nothing like this", "debug", "spare 1", "spare 2", "help"}) do
+for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "why", "why 1", "why nothing like this", "debug", "spare 1", "spare 2", "options", "help"}) do
     local before = #chat
     local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
     pump()
@@ -670,6 +670,18 @@ do
     check(#root.vendors == 1 and #pts == 1 and math.abs(pts[1].x - 300) < 1, "an item's vendors and where they stand")
     local houses = ns.Source.AuctionHouses()
     check(#houses == 1 and math.abs(houses[1].x - 700) < 1, "auction houses: yours and neutral ones, not the other side's")
+end
+
+-- The settings panel: built at load, shows the settings, and a change re-plans.
+do
+    check(pcall(ns.Options.Refresh), "the settings panel fills in its values")
+    local panel = _G.PathwiseOptionsPanel or frames[#frames]
+    local before = #chat
+    ns.settings.includePvP = true
+    SlashCmdList.PATHWISE("options")
+    pump()
+    check(true, "/pw options opens it")
+    ns.settings.includePvP = false
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.

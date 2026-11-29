@@ -1,0 +1,247 @@
+-- Pathwise: the settings panel under Options > AddOns > Pathwise (and /pw options).
+-- Everything here is also a slash command; the panel is the easy way to see and change it. A change
+-- re-plans right away (a slider waits until you stop dragging).
+local _, ns = ...
+
+local Options = {}
+ns.Options = Options
+
+local WIDTH = 600
+local panel, category
+local controls = {} -- {refresh = fn} for each control, so the panel shows current values when opened
+
+-- Settings that change which quests can be suggested at all: the cached answers must go.
+local AFFECTS_CANDIDATES = {maxLevelAbove = true, includeDungeons = true, includePvP = true, allowGroup = true}
+
+local replanPending = false
+local function changed(key)
+    if AFFECTS_CANDIDATES[key] then
+        ns.Recommender.ClearCaches()
+        if ns.RebuildZoneSummary then ns.RebuildZoneSummary() end
+    end
+    if replanPending then return end
+    replanPending = true
+    C_Timer.After(0.6, ns.Safe("options", function()
+        replanPending = false
+        if ns.state.ready then ns.Refresh(true) end
+    end))
+end
+
+-- A template's child region, when the template has one (a table); nil otherwise.
+local function part(...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "table" then return v end
+    end
+end
+
+local function tooltip(frame, title, text)
+    frame:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(title, 1, 0.82, 0)
+        if text then GameTooltip:AddLine(text, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end)
+    frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+local y = 0
+local function place(frame, height, x)
+    frame:SetPoint("TOPLEFT", panel, "TOPLEFT", x or 16, -y)
+    y = y + height
+end
+
+local function header(text)
+    y = y + 10
+    local fs = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    fs:SetText(text)
+    place(fs, 22)
+end
+
+local function note(text)
+    local fs = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    fs:SetWidth(WIDTH - 60)
+    fs:SetJustifyH("LEFT")
+    fs:SetText(text)
+    place(fs, 18, 20)
+    return fs
+end
+
+---A checkbox for a true/false setting.
+local function check(key, label, tip, available)
+    local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    cb:SetSize(26, 26)
+    place(cb, 28, 14)
+    local text = part(cb.Text, cb.text) or panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    text:ClearAllPoints()
+    text:SetPoint("LEFT", cb, "RIGHT", 4, 1)
+    text:SetText(label)
+    tooltip(cb, label, tip)
+    cb:SetScript("OnClick", function(self)
+        ns.settings[key] = self:GetChecked() and true or false
+        changed(key)
+    end)
+    controls[#controls + 1] = {refresh = function()
+        cb:SetChecked(ns.settings[key] and true or false)
+        local on = available == nil or available()
+        if cb.SetEnabled then cb:SetEnabled(on) end
+        if text.SetTextColor then
+            if on then text:SetTextColor(1, 1, 1) else text:SetTextColor(0.5, 0.5, 0.5) end
+        end
+    end}
+end
+
+---A slider for a number setting. `scale`: what the stored value is multiplied by to show (100 for %).
+local function slider(key, label, tip, min, max, step, unit, scale)
+    scale = scale or 1
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    title:SetText(label)
+    place(title, 18, 20)
+    -- The classic options slider when the client still has it, else a plain one dressed the same way.
+    local ok, s = pcall(CreateFrame, "Slider", nil, panel, "OptionsSliderTemplate")
+    if not ok or not s then
+        s = CreateFrame("Slider", nil, panel, "BackdropTemplate")
+        s:SetOrientation("HORIZONTAL")
+        if s.SetBackdrop then
+            s:SetBackdrop({bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
+                edgeFile = "Interface\\Buttons\\UI-SliderBar-Border", tile = true, tileSize = 8, edgeSize = 8,
+                insets = {left = 3, right = 3, top = 6, bottom = 6}})
+        end
+        s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+        s:EnableMouse(true)
+    end
+    s:SetWidth(260)
+    s:SetHeight(16)
+    place(s, 34, 24)
+    s:SetMinMaxValues(min, max)
+    s:SetValueStep(step)
+    if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+    local low, high = part(s.Low, s.LowText), part(s.High, s.HighText)
+    if low and low.SetText then low:SetText(min .. (unit or "")) end
+    if high and high.SetText then high:SetText(max .. (unit or "")) end
+    local value = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    value:SetPoint("LEFT", s, "RIGHT", 12, 0)
+    tooltip(s, label, tip)
+    local updating = false
+    s:SetScript("OnValueChanged", function(self, v)
+        v = math.floor(v / step + 0.5) * step
+        value:SetText(v .. (unit or ""))
+        if updating then return end
+        ns.settings[key] = v / scale
+        changed(key)
+    end)
+    controls[#controls + 1] = {refresh = function()
+        updating = true
+        local v = (ns.settings[key] or min / scale) * scale
+        s:SetValue(v)
+        value:SetText(math.floor(v / step + 0.5) * step .. (unit or ""))
+        updating = false
+    end}
+end
+
+local function button(label, width, onClick, x)
+    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(width, 22)
+    b:SetText(label)
+    b:SetScript("OnClick", onClick)
+    if x then
+        b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -(y - 26))
+    else
+        place(b, 26, 20)
+    end
+    return b
+end
+
+local function build()
+    panel = CreateFrame("Frame", "PathwiseOptionsPanel")
+    panel.name = "Pathwise"
+    panel:SetSize(WIDTH, 760)
+
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetText("Pathwise")
+    place(title, 24)
+    note("Plans the quests you can actually do, in the order that saves the most travel. Every change re-plans.")
+
+    header("Suggestions")
+    slider("maxDetour", "Most extra travel for one suggested quest",
+        "A quest is only suggested if picking it up, doing it and handing it in adds at most this much travel to your route.",
+        300, 2500, 100, " yd")
+    slider("maxLevelAbove", "Suggest quests up to this many levels above you",
+        "Quests further above you are left out, and so are mobs more than this many levels up.", 0, 5, 1)
+    slider("questLogSpare", "Quest log slots to keep free",
+        "Suggestions stop when your quest log, at its fullest point along the route, would leave fewer free slots than this.",
+        0, 10, 1)
+    slider("followUpDepth", "Follow-up quests to plan ahead",
+        "When a quest leads to another, plan the next one (or more) into the route too.", 0, 3, 1)
+
+    header("What to include")
+    check("includeDungeons", "Dungeon quests in suggestions",
+        "Suggest quests whose work is inside a dungeon. The Dungeons tab lists them either way.")
+    check("allowGroup", "Quests that need a group (elites)",
+        "Plan quests with elite mobs or bosses as if you had a group with you.")
+    check("includePvP", "PvP and battleground quests", "Off by default.")
+
+    header("Route")
+    slider("xpTravelSlack", "Extra travel allowed to earn more XP an hour",
+        "When the route levels you up, hand-ins are reordered for more XP per hour, as long as travel grows by no more than this.",
+        0, 20, 1, "%", 100)
+    check("tomtom", "Keep a TomTom arrow on your next stop",
+        "Needs TomTom. Shortest Path Forever guidance (click a stop) works without it.",
+        function() return type(TomTom) == "table" end)
+
+    header("Window")
+    button("Show / hide the window", 180, function() if ns.UI then ns.UI.Toggle() end end)
+    button("Reset its position", 140, function() if ns.UI then ns.UI.ResetPosition() end end, 210)
+    button("Copy debug info", 140, function() if ns.Debug then ns.Debug.Show() end end, 360)
+
+    header("Optional addons")
+    note("Pathwise only needs Questie. Each of these adds something when installed:")
+    local status = {}
+    for i = 1, 8 do status[i] = note("") end
+    controls[#controls + 1] = {refresh = function()
+        local list = ns.Providers.Status()
+        list[#list + 1] = {"TomTom", type(TomTom) == "table", "an arrow to your next stop"}
+        for i, line in ipairs(status) do
+            local s = list[i]
+            if s then
+                line:SetText((s[2] and "|cff40ff40Installed|r  " or "|cff808080Not installed|r  ") .. s[1] .. ": " .. s[3])
+            else
+                line:SetText("")
+            end
+        end
+    end}
+
+    panel:SetScript("OnShow", ns.Safe("options", function()
+        for _, c in ipairs(controls) do c.refresh() end
+    end))
+end
+
+---Adds the panel to Options > AddOns. Call once the saved settings are loaded.
+function Options.Register()
+    if panel then return end
+    build()
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+        category = Settings.RegisterCanvasLayoutCategory(panel, "Pathwise")
+        Settings.RegisterAddOnCategory(category)
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(panel)
+    end
+end
+
+---Opens the panel (/pw options).
+function Options.Open()
+    Options.Register()
+    if Settings and Settings.OpenToCategory and category then
+        local id = category.GetID and category:GetID() or category.ID
+        Settings.OpenToCategory(id)
+    elseif InterfaceOptionsFrame_OpenToCategory then
+        -- Called twice: the first call only opens the frame the first time.
+        InterfaceOptionsFrame_OpenToCategory(panel)
+        InterfaceOptionsFrame_OpenToCategory(panel)
+    end
+end
+
+---Values on the panel, for tests.
+function Options.Refresh()
+    for _, c in ipairs(controls) do c.refresh() end
+end

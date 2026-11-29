@@ -22,6 +22,8 @@ local DEFAULTS = {
     lowLevelMaxSeconds = 120, -- seconds: ... and their objectives take no longer than this
     includeDungeons = false,
     includePvP = false,     -- PvP, arena and battleground quests
+    allowGroup = false,     -- plan quests with elites as if you had a group
+    xpTravelSlack = 0.075,  -- extra travel (fraction) allowed when reordering hand-ins for XP per hour
     maxZones = 3,
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here
     replanDistance = 200,   -- yards moved before the plan is redone
@@ -485,6 +487,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
             if PathwiseDB[k] == nil then PathwiseDB[k] = v end
         end
         ns.settings = PathwiseDB
+        if ns.Options then ns.Safe("options", ns.Options.Register)() end
     elseif event == "PLAYER_LOGIN" then
         waitForQuestie()
         for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
@@ -628,6 +631,8 @@ SlashCmdList.PATHWISE = function(msg)
         Rec.ClearCaches()
         rebuildZoneSummary()
         ns.Refresh(true)
+    elseif cmd == "options" or cmd == "config" or cmd == "settings" then
+        ns.Options.Open()
     elseif cmd == "debug" then
         ns.Debug.Show()
     elseif cmd == "why" then
@@ -752,6 +757,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw why <quest>  - why a quest is or isn't suggested")
+        print("  /pw options  - the settings panel (also under Options > AddOns > Pathwise)")
         print("  /pw debug  - everything behind the current plan, ready to copy")
         print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
