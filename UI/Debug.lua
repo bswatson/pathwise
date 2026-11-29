@@ -35,6 +35,10 @@ local function stepText(step)
     if t.from then bits[#bits + 1] = "(follow-up of " .. tostring(t.from) .. ")" end
     if t.unlockedAt then bits[#bits + 1] = "(once you're level " .. t.unlockedAt .. ")" end
     if t.source then bits[#bits + 1] = "(" .. t.source .. (t.times and (", x" .. t.times) or "") .. ")" end
+    if t.farmPart then
+        bits[#bits + 1] = string.format("(farm along: share %d of %d, about %d of %d%s)", t.farmPart.index,
+            t.farmPart.of, t.remaining or 0, t.farmPart.total, t.farmPart.finish and ", finish here" or "")
+    end
     if t.candidates then bits[#bits + 1] = "{" .. #t.candidates .. " places}" end
     if t.offRoute then bits[#bits + 1] = "{off route: " .. table.concat(t.offRoute, "; ") .. "}" end
     if t.leadsAway then bits[#bits + 1] = "{leads away}" end

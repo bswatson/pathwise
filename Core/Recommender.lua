@@ -406,7 +406,8 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                     if not o.done then
                         local jv = Rec.JudgeObjective(o.need, level, settings, o.remaining)
                         local judged = jv.status
-                        local c = candidatesFor(Rec.ObjectivePoints(jv, o, id), player)
+                        local points = Rec.ObjectivePoints(jv, o, id)
+                        local c = candidatesFor(points, player)
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end
@@ -430,6 +431,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                                 source = jv.via and jv.reason or nil, -- "buy Liferoot from Kixxle"
                                 bought = (jv.via == "vendor" or jv.via == "auction") or nil,
                             }
+                            tasks[#tasks].farm = Rec.FarmInfo(o.need, o.remaining, level, points, tasks[#tasks].bought)
                             deps[#deps + 1] = tid
                         else
                             info.unlocated[#info.unlocated + 1] = {quest = q, objective = o}
@@ -770,6 +772,169 @@ function Rec.AddFlightPaths(plan, settings, masters)
         Rec.GroupStops(plan, settings)
     end
     return added
+end
+
+---------------------------------------------------------------------------------------------------
+-- Rare drops, farmed along the way
+---------------------------------------------------------------------------------------------------
+-- An item that drops rarely (15 Infused Burning Gems at about 15% each) is meant to be collected
+-- over time, while you do other quests where its mobs are, not in one long grind. So when the route
+-- already takes you to its mobs' camps for other work, the item is farmed a share at a time at each
+-- of those stops, and the last of them is where you finish it. Its hand-in moves after that, when
+-- that keeps the route within FARM_TRAVEL_SLACK of what it was.
+
+Rec.FARM_KILLS_PER_ITEM = 4   -- kills per item (a 25% drop or rarer): farmed along the way
+Rec.FARM_MIN_KILLS = 20       -- ... when all of it takes at least this many kills
+Rec.FARM_RADIUS = 150         -- yards from a camp of its mobs: a stop this close is a chance to farm
+Rec.FARM_TRAVEL_SLACK = 300   -- yards the route may grow by to farm along the way
+
+---For an objective's step: whether it's a rare drop to farm along the way, and where its mobs are.
+---@return table? {perItem = kills per item, camps = {point, ...}}
+function Rec.FarmInfo(need, remaining, level, points, bought)
+    if bought or not need or need.kind ~= "item" or not need.drops or #need.drops == 0 then return nil end
+    local _, perItem = Rec.DropSource(need, level)
+    if not perItem or perItem < Rec.FARM_KILLS_PER_ITEM or (remaining or 1) * perItem < Rec.FARM_MIN_KILLS then
+        return nil
+    end
+    local camps = {}
+    for _, c in ipairs(Geo.Cluster(points or {}, CAMP_RADIUS)) do
+        if c.count >= 2 then camps[#camps + 1] = c end
+    end
+    if #camps == 0 then return nil end
+    return {perItem = perItem, camps = camps}
+end
+
+local function routeLength(start, route)
+    local total, prev = 0, start
+    for _, s in ipairs(route) do total = total + straightOrFar(prev, s.loc); prev = s.loc end
+    return total
+end
+
+-- The stops in `route` close to one of `camps`: one visit for each run of steps in the same place.
+local function farmVisits(route, camps)
+    local visits = {}
+    for i, s in ipairs(route) do
+        local near = false
+        if s.task.kind ~= "flightpath" then
+            for _, c in ipairs(camps) do
+                if c.inst == s.loc.inst and Geo.Straight(c, s.loc) <= Rec.FARM_RADIUS then near = true break end
+            end
+        end
+        if near then
+            local last = visits[#visits]
+            if last and last.last == i - 1 and Geo.Straight(last.loc, s.loc) <= Rec.FARM_RADIUS then
+                last.last = i
+            else
+                visits[#visits + 1] = {first = i, last = i, loc = s.loc}
+            end
+        end
+    end
+    return visits
+end
+
+-- Puts a share of `step`'s items after each visit (the visits' indexes are into `route`).
+-- Returns the new route and the index of the last share.
+local function addShares(route, step, visits)
+    local t = step.task
+    local n = t.remaining or 1
+    local k = math.min(#visits, n)
+    local shares = {}
+    for i = 1, k do
+        local share = math.floor(n / k) + (i <= n % k and 1 or 0)
+        local part = {}
+        for key, v in pairs(t) do part[key] = v end
+        part.id = t.id .. ":farm" .. i
+        part.remaining = share
+        part.farmPart = {index = i, of = k, total = n, finish = i == k}
+        part.candidates = {visits[i].loc}
+        shares[i] = {task = part, loc = visits[i].loc}
+    end
+    local out, lastAt = {}, 0
+    for i, s in ipairs(route) do
+        out[#out + 1] = s
+        for j = 1, k do
+            if visits[j].last == i then
+                out[#out + 1] = shares[j]
+                lastAt = #out
+            end
+        end
+    end
+    return out, lastAt, shares
+end
+
+---Spreads rare drops over the stops near their mobs (see above). Returns how many were spread.
+function Rec.FarmAlong(plan, settings)
+    local route = plan.route
+    if not route or #route < 2 then return 0 end
+    local start = plan.player
+    local spread = 0
+    local farmIds = {}
+    for _, s in ipairs(route) do
+        if s.task.farm and s.task.kind == "objective" and not s.task.farmPart then farmIds[#farmIds + 1] = s.task.id end
+    end
+    for _, id in ipairs(farmIds) do
+        local at
+        for i, s in ipairs(route) do if s.task.id == id then at = i break end end
+        local step = at and route[at]
+        local turninId = step and step.task.questId and (step.task.questId .. ":turnin")
+        local before = routeLength(start, route)
+        local base = {}
+        for i, s in ipairs(route) do if i ~= at then base[#base + 1] = s end end
+        local tAt
+        for i, s in ipairs(base) do if s.task.id == turninId then tAt = i break end end
+        local best, bestShares
+        if step and tAt then
+            -- Shares at the visits, the hand-in (and what waits for it) after the last share. The most
+            -- visits that keep the route within the slack: a last visit far from the hand-in can be
+            -- left out, and the item finished at the one before.
+            local moving, rest, order = {[turninId] = true}, {}, {}
+            for _, s in ipairs(base) do
+                local waits = false
+                for _, dep in ipairs(s.task.after or {}) do if moving[dep] then waits = true break end end
+                if s.task.id == turninId or waits then
+                    moving[s.task.id] = true
+                    order[#order + 1] = s.task
+                else
+                    rest[#rest + 1] = s
+                end
+            end
+            local visits = farmVisits(rest, step.task.farm.camps)
+            for j = math.min(#visits, step.task.remaining or 1), 1, -1 do
+                local used = {}
+                for v = 1, j do used[v] = visits[v] end
+                local withShares, lastAt, shares = addShares(rest, step, used)
+                local _, placed = insertTasks(start, withShares, order, lastAt + 1)
+                if placed and routeLength(start, placed) <= before + Rec.FARM_TRAVEL_SLACK then
+                    best, bestShares = placed, shares
+                    break
+                end
+            end
+        end
+        if best then
+            for i = 1, math.max(#route, #best) do route[i] = best[i] end
+            -- The hand-in waits for every share (later re-orders keep it that way).
+            for _, s in ipairs(route) do
+                if s.task.id == turninId then
+                    local after = {}
+                    for _, dep in ipairs(s.task.after or {}) do after[#after + 1] = dep end
+                    for _, sh in ipairs(bestShares) do after[#after + 1] = sh.task.id end
+                    s.task.after = after
+                end
+            end
+            spread = spread + 1
+        end
+    end
+    if spread > 0 then
+        local prev = start
+        for i = 1, #route do
+            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+            route[i].travel = c
+            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+            prev = route[i].loc
+        end
+        Rec.GroupStops(plan, settings)
+    end
+    return spread
 end
 
 ---Once the plan is final: if its route levels you up, order hand-ins for the most XP per hour

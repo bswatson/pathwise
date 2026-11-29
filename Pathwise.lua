@@ -217,6 +217,8 @@ local function computePlan(force)
                 mark("fit the quest log")
             end
         end
+        -- Rare drops are farmed a share at a time wherever the route already takes you near their mobs.
+        if not plan.error and Rec.FarmAlong(plan, settings) > 0 then mark("farm along the way") end
         -- The finished route: hand-ins ordered for XP when it levels you up.
         local pace = ns.Pace.Calibration()
         if not plan.error and Rec.OrderForXP(plan, settings,

@@ -329,6 +329,12 @@ local function tags(t)
     if t.times then out[#out + 1] = c("white", "x" .. t.times) end
     if t.unlockedAt then out[#out + 1] = c("new", "at level " .. t.unlockedAt) end
     if t.source then out[#out + 1] = c("blue", t.source) end
+    local f = t.farmPart
+    if f then
+        out[#out + 1] = c("blue", f.of == 1 and string.format("farm %d here", f.total)
+            or f.finish and string.format("finish here (about %d)", t.remaining)
+            or string.format("about %d here, while you're here", t.remaining))
+    end
     local gear = t.gear or (s and s.gear)
     if gear then
         out[#out + 1] = c("gear", gear.percent and string.format("+%.0f%%", gear.percent * 100) or "+gear")

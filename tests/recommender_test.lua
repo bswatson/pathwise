@@ -1447,6 +1447,58 @@ do
     check(#plan.stops == 3, "and the stops are regrouped")
 end
 
+print("Rare drops are farmed along the way, near the mobs, and finished at the last visit")
+do
+    local need = {kind = "item", name = "Infused Burning Gem", drops = {{id = 1, maxLevel = 38}}, dropRates = {[1] = 15}}
+    local info = Rec.FarmInfo(need, 15, 37, {P(2000, 60), P(2010, 70), P(2005, 50)})
+    check(info and info.perItem > 6 and #info.camps == 1, "a 15% drop needed 15 times is farmed along the way")
+    check(Rec.FarmInfo({kind = "item", drops = {{id = 1}}, dropRates = {[1] = 60}}, 15, 37, {P(0, 0), P(1, 1)}) == nil,
+        "a common drop is not")
+    check(Rec.FarmInfo(need, 2, 37, {P(0, 0), P(1, 1)}) == nil, "nor two of a rare one")
+    local function run(camps)
+        local gem = {id = "1435:obj1", kind = "objective", questId = 1435, remaining = 15, need = need,
+            candidates = {P(500, 600)}, farm = {perItem = 6.7, camps = camps}}
+        local plan = {player = P(0, 0), route = {
+            {task = gem, loc = P(500, 600)},
+            {task = {id = "1435:turnin", kind = "turnin", questId = 1435, after = {"1435:obj1"}, candidates = {P(1000, 0)}}, loc = P(1000, 0)},
+            {task = {id = "y", kind = "objective", questId = 2}, loc = P(2000, 0)},
+            {task = {id = "w", kind = "turnin", questId = 3}, loc = P(1000, 20)},
+        }}
+        local n = Rec.FarmAlong(plan, settings({stopRadius = 90}))
+        local ids = {}
+        for _, step in ipairs(plan.route) do ids[#ids + 1] = step.task.id .. (step.task.farmPart and ("=" .. step.task.remaining) or "") end
+        return n, table.concat(ids, ", "), plan
+    end
+    local n, ids = run({P(2000, 60)})
+    check(n == 1 and ids:find("^y, 1435:obj1:farm1=15, ") and ids:find("1435:turnin"),
+        "no trip just for the gems: farmed at the stop near their mobs, handed in after (" .. ids .. ")")
+    n, ids = run({P(2000, 60), P(1000, 40)})
+    check(n == 1 and ids == "y, 1435:obj1:farm1=8, w, 1435:obj1:farm2=7, 1435:turnin",
+        "two stops near their mobs: about half at each, the rest finished at the last (" .. ids .. ")")
+    local _, _, plan = run({P(2000, 60), P(1000, 40)})
+    local turnin = plan.route[#plan.route].task
+    check(#turnin.after == 3, "the hand-in waits for every share")
+    do
+        local gem = {id = "1435:obj1", kind = "objective", questId = 1435, remaining = 15, need = need,
+            candidates = {P(500, 600)}, farm = {perItem = 6.7, camps = {P(2000, 60), P(5000, 40)}}}
+        local plan = {player = P(0, 0), route = {
+            {task = gem, loc = P(500, 600)},
+            {task = {id = "1435:turnin", kind = "turnin", questId = 1435, after = {"1435:obj1"}, candidates = {P(1000, 0)}}, loc = P(1000, 0)},
+            {task = {id = "y", kind = "objective", questId = 2}, loc = P(2000, 0)},
+            {task = {id = "w", kind = "turnin", questId = 3}, loc = P(1000, 20)},
+            {task = {id = "v", kind = "objective", questId = 4}, loc = P(5000, 0)},
+        }}
+        Rec.FarmAlong(plan, settings({stopRadius = 90}))
+        local got = {}
+        for _, step in ipairs(plan.route) do got[#got + 1] = step.task.id .. (step.task.farmPart and ("=" .. step.task.remaining) or "") end
+        got = table.concat(got, ", ")
+        check(got:find("^y, 1435:obj1:farm1=15, ") and got:find("v$") and not got:find("farm2"),
+            "a last visit far past the hand-in is left out: finished at the one before (" .. got .. ")")
+    end
+    n, ids = run({P(9000, 0)})
+    check(n == 0 and ids:find("^1435:obj1, 1435:turnin"), "no stop near its mobs: farmed in one go as before (" .. ids .. ")")
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
