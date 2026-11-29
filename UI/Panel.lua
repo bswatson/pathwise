@@ -28,9 +28,12 @@ local ICON = {
     minus = "Interface\\Buttons\\UI-MinusButton-Up",
 }
 
+-- Yellow, orange and red mean a quest's difficulty in WoW (the quest log's colours, see questColor),
+-- so they're kept for that: headings and places are neutral, labels blue, dungeon and attunement tags
+-- purple, problems red, good things green.
 local COLOR = {
-    gold = "ffd100", white = "ffffff", grey = "9d9d9d", dim = "808080", green = "40c040", blue = "69ccf0",
-    orange = "ff9966", warn = "ff7f3f", new = "7fff7f", gear = "ffe08a",
+    head = "ffffff", place = "e6dcc8", white = "ffffff", grey = "9d9d9d", dim = "808080", green = "40c040",
+    blue = "69ccf0", label = "69ccf0", tag = "c69bff", warn = "ff5a5a", new = "7fff7f", gear = "a8d8ff",
 }
 local function c(key, text) return "|cff" .. (COLOR[key] or key) .. text .. "|r" end
 
@@ -67,7 +70,7 @@ local function questColor(level)
             return string.format("%02x%02x%02x", col.r * 255, col.g * 255, col.b * 255)
         end
     end
-    return COLOR.gold
+    return COLOR.white -- level unknown: no difficulty colour to show
 end
 
 local function questName(name, level) return c(questColor(level), name) end
@@ -228,7 +231,7 @@ local function section(key, label, count, note, defaultOpen)
     local folded = ns.settings.folded[key]
     if folded == nil then folded = not defaultOpen end
     addRow({
-        text = c("gold", label) .. (count and c("grey", " (" .. count .. ")") or ""), right = note and c("grey", note),
+        text = c("head", label) .. (count and c("grey", " (" .. count .. ")") or ""), right = note and c("grey", note),
         icon = folded and ICON.plus or ICON.minus, iconSize = 12, font = "GameFontNormalSmall",
         tooltip = {label, folded and "Click to show." or "Click to hide."},
         onClick = function()
@@ -319,9 +322,9 @@ local function tags(t)
     local s = t.suggested
     local out = {}
     local dungeon = s and s.dungeon
-    if dungeon then out[#out + 1] = c("orange", "[" .. dungeon .. "]") end
+    if dungeon then out[#out + 1] = c("tag", "[" .. dungeon .. "]") end
     if s and s.later then out[#out + 1] = c("blue", "for later" .. (s.readyAt and (", at " .. s.readyAt) or "")) end
-    if t.attunement then out[#out + 1] = c("orange", "[" .. t.attunement .. "]") end
+    if t.attunement then out[#out + 1] = c("tag", "[" .. t.attunement .. "]") end
     if t.isNew then out[#out + 1] = c("new", "NEW") end
     if t.times then out[#out + 1] = c("white", "x" .. t.times) end
     if t.unlockedAt then out[#out + 1] = c("new", "at level " .. t.unlockedAt) end
@@ -356,8 +359,8 @@ local function suggestionLines(tip, s)
         tip[#tip + 1] = c("blue", "Added to your plan: worth picking up on the way.")
     end
     if s.giver then tip[#tip + 1] = "Given by " .. s.giver .. (s.areaId and (" in " .. ns.Source.ZoneName(s.areaId)) or "") end
-    if s.attunement then tip[#tip + 1] = c("orange", "Next step toward " .. s.attunement .. ".") end
-    if s.dungeon then tip[#tip + 1] = c("orange", "A " .. s.dungeon .. " quest: pick it up now, do it in the run.") end
+    if s.attunement then tip[#tip + 1] = c("tag", "Next step toward " .. s.attunement .. ".") end
+    if s.dungeon then tip[#tip + 1] = c("tag", "A " .. s.dungeon .. " quest: pick it up now, do it in the run.") end
     if s.isNew then tip[#tip + 1] = c("new", "New in WoW Forever: ranked higher.") end
     if s.xp and s.xp > 0 then tip[#tip + 1] = string.format("About %s XP", thousands(s.xp)) end
     if s.gear then tip[#tip + 1] = c("gear", "Ranked higher for its gear reward.") end
@@ -394,7 +397,7 @@ local function stepTooltip(step)
         if t.projected and not t.suggested then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end
     end
     if t.leadsAway then tip[#tip + 1] = "Its work continues in " .. ns.Source.ZoneName(t.leadsTo) .. "." end
-    if t.attunement then tip[#tip + 1] = c("orange", "Step toward " .. t.attunement .. ".") end
+    if t.attunement then tip[#tip + 1] = c("tag", "Step toward " .. t.attunement .. ".") end
     if t.isNew then tip[#tip + 1] = c("new", "New in WoW Forever.") end
     if (t.kind == "pickup" or t.kind == "turnin") and t.who then
         tip[#tip + 1] = c("grey", "Right-click to target " .. t.who .. " when they're nearby.")
@@ -413,7 +416,7 @@ local function addStep(step, stop)
         local d = t.dungeon
         local n = #d.inLog + #d.available
         spec.icon, spec.iconSize = d.icon or ICON.dungeon, 14
-        spec.text = c("orange", "Run " .. t.name) .. c("grey", string.format("  %d quest%s", n, n == 1 and "" or "s"))
+        spec.text = c("tag", "Run " .. t.name) .. c("grey", string.format("  %d quest%s", n, n == 1 and "" or "s"))
         spec.actions = {{"Find group", openGroupFinder}}
         spec.onClick = function() openMap(areaId) end
     elseif t.kind == "flightpath" then
@@ -471,7 +474,7 @@ local function summary(plan)
             or string.format("Using %d s a kill until Pathwise has timed 5 of your fights.", ns.Recommender.SECONDS_PER_KILL))
     end
     addRow({
-        text = c("gold", "Level " .. level), font = "GameFontNormal", height = 18,
+        text = c("head", "Level " .. level), font = "GameFontNormal", height = 18,
         right = plan.nextLevelIn and c("white", duration(plan.nextLevelIn) .. " to level " .. (level + 1)) or nil,
         tooltip = tip,
     })
@@ -489,7 +492,7 @@ local function summary(plan)
     if target then
         addRow({
             icon = target.icon or ICON.dungeon, iconSize = 14,
-            text = c("orange", "Run now: ") .. c("white", target.name) .. c("grey", UI.RouteHasDungeon(plan)
+            text = c("label", "Run now: ") .. c("white", target.name) .. c("grey", UI.RouteHasDungeon(plan)
                 and "  (in your plan)" or "  (entrance not known: see Dungeons)"),
             tooltip = {target.name, "A dungeon at your level: the plan picks up its quests and takes you to the entrance.",
                 "See the Dungeons tab for every dungeon at your level."},
@@ -500,7 +503,7 @@ local function summary(plan)
         local wait = UI.WaitText(plan, d.inSeconds, d.minLevel - level)
         addRow({
             icon = ICON.dungeon, iconSize = 14,
-            text = c("orange", "Next new dungeon: ") .. c("white", d.name) .. c("grey", string.format(" at %d", d.minLevel)
+            text = c("label", "Next new dungeon: ") .. c("white", d.name) .. c("grey", string.format(" at %d", d.minLevel)
                 .. (wait and (", " .. wait) or "")),
             onClick = function() UI.ShowTab("dungeons") end,
             tooltip = {d.name, "Opens at level " .. d.minLevel .. (wait and (", " .. wait) or "") .. "."},
@@ -587,7 +590,7 @@ local function renderStop(stops, i)
     end
     gap(3)
     addRow({
-        text = c("gold", i .. ".  " .. place), font = "GameFontNormalSmall",
+        text = c("place", i .. ".  " .. place), font = "GameFontNormalSmall",
         right = c("grey", legTime .. ((stop.workSeconds or 0) >= 60 and (" + " .. duration(stop.workSeconds) .. " there") or "")),
         tooltip = tip, height = 17,
         onClick = function()
@@ -618,7 +621,7 @@ local function renderPlan(plan)
     -- Guidance started past stop 1: say which stops it skips, and offer the whole route.
     local from = ns.Waypoint and ns.Waypoint.GuidedFrom(stops)
     if from and from > 1 then
-        addRow({text = c("warn", string.format("Guiding from stop %d: %s skipped.", from,
+        addRow({text = c("label", string.format("Guiding from stop %d: %s skipped.", from,
             from == 2 and "stop 1" or ("stops 1-" .. (from - 1)))),
             right = c("blue", "Guide all"), height = 16,
             tooltip = {"Shortest Path Forever is guiding you from the stop you clicked.", "Click to guide the whole route from stop 1."},
@@ -645,7 +648,7 @@ local function renderPlan(plan)
         gap(4)
         addRow({
             icon = open and ICON.minus or ICON.plus, iconSize = 12, font = "GameFontNormalSmall",
-            text = c("orange", leg.name) .. c("grey", leg.first == leg.last and string.format("  stop %d", leg.first)
+            text = c("head", leg.name) .. c("grey", leg.first == leg.last and string.format("  stop %d", leg.first)
                 or string.format("  stops %d-%d", leg.first, leg.last)),
             right = c("grey", duration(leg.seconds)),
             tooltip = {leg.name, string.format("%d quest%s: %s", #quests, #quests == 1 and "" or "s", table.concat(quests, ", ")),
@@ -727,7 +730,7 @@ local function renderPlan(plan)
                 local areaId = best.areaId
                 addRow({indent = 1, icon = ICON.zone, iconSize = 14,
                     text = c("white", best.name) .. c("grey", string.format("  %d quests, %s", best.count, range))
-                        .. (best.xpPerHour and c("gold", "  " .. thousands(best.xpPerHour) .. " XP/h") or "")
+                        .. (best.xpPerHour and c("green", "  " .. thousands(best.xpPerHour) .. " XP/h") or "")
                         .. (best.levelIn and c("grey", ", a level in " .. duration(best.levelIn)) or "")
                         .. (#extra > 0 and ("  " .. table.concat(extra, ", ")) or ""),
                     tooltip = {best.name, best.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
@@ -838,7 +841,7 @@ local function renderDungeons(plan)
         if not headed[key] then
             headed[key] = true
             gap(4)
-            addRow({text = c("gold", key == "now" and "At your level now" or "Coming up"), font = "GameFontNormal", height = 18})
+            addRow({text = c("head", key == "now" and "At your level now" or "Coming up"), font = "GameFontNormal", height = 18})
         end
         local ready, later, doneCount = {}, {}, 0
         for _, q in ipairs(d.quests) do
@@ -871,7 +874,7 @@ local function renderDungeons(plan)
         gap(4)
         addRow({
             icon = d.icon or ICON.dungeon, iconSize = 28, height = 32, font = "GameFontNormal",
-            text = c("gold", d.name) .. (isTarget and c("green", "  in your plan") or "") .. "\n"
+            text = c("head", d.name) .. (isTarget and c("green", "  in your plan") or "") .. "\n"
                 .. c("grey", string.format("Level %d-%d", d.minLevel, d.maxLevel) .. (where and (" · " .. where) or "")),
             right = status, tooltip = tip, onClick = openPage,
         })
@@ -980,7 +983,7 @@ local function renderAttuneOverview(plan, list)
     local groups = {ready = {}, later = {}, done = {}}
     for _, a in ipairs(list) do table.insert(groups[a.status], a) end
     if #groups.ready > 0 then
-        addRow({text = c("gold", "Ready for you"), font = "GameFontNormal", height = 18})
+        addRow({text = c("head", "Ready for you"), font = "GameFontNormal", height = 18})
         for _, a in ipairs(groups.ready) do attuneCard(plan, a) end
     end
     if #groups.later > 0 then
@@ -1034,7 +1037,7 @@ local function renderAttunements(plan)
         end
     end
     if #active > 0 then
-        addRow({text = c("gold", "Ready for you"), font = "GameFontNormal", height = 18})
+        addRow({text = c("head", "Ready for you"), font = "GameFontNormal", height = 18})
         for _, a in ipairs(active) do card(a) end
     end
     if #later > 0 then
