@@ -172,6 +172,15 @@ end
 -- Earning an item from another quest's reward: that quest's pickup, its objectives (times `times`
 -- for a repeatable one: five Shellfish a fish, two fish = ten) and its hand-in. Returns the hand-in's
 -- task id, which the quest that needs the item waits for. Done once per source quest.
+---How many of one objective a quest you don't have yet asks for: Attune's count for its item when it
+---has one, else the numbers in the quest's objective text shared out over its objectives.
+function Rec.ObjectiveCount(questId, o, objectiveCount)
+    local itemId = o.need and o.need.itemId
+    local known = itemId and ns.Providers and ns.Providers.ItemCount and ns.Providers.ItemCount(itemId)
+    if known then return known end
+    return math.max(1, math.floor(S().ObjectiveUnits(questId) / math.max(1, objectiveCount) + 0.5))
+end
+
 local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
     ctx.sources = ctx.sources or {}
     if ctx.sources[rq] then return ctx.sources[rq] end
@@ -190,8 +199,8 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
         }
         deps[1] = pickupId
         local objectives = src.ObjectivesFromDB(rq)
-        local perRun = math.max(1, math.floor(src.ObjectiveUnits(rq) / math.max(1, #objectives) + 0.5))
         for i, o in ipairs(objectives) do
+            local perRun = Rec.ObjectiveCount(rq, o, #objectives)
             local c = candidatesFor(o.points, ctx.player)
             if #c > 0 then
                 local tid = "src" .. rq .. ":obj" .. i
@@ -242,7 +251,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
         local c = candidatesFor(o.points, anchor)
         local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
         if jv and jv.viaQuest then
-            local units = math.max(1, math.floor(src.ObjectiveUnits(questId) / math.max(1, #objectives) + 0.5))
+            local units = Rec.ObjectiveCount(questId, o, #objectives)
             viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name, pickupId)
         elseif #c > 0 then
             local _, d = Geo.Nearest(anchor, c)
@@ -252,7 +261,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             objTasks[#objTasks + 1] = {
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
                 text = o.text, projected = true, candidates = c, after = {pickupId}, need = o.need,
-                remaining = math.max(1, math.floor(src.ObjectiveUnits(questId) / math.max(1, #objectives) + 0.5)),
+                remaining = Rec.ObjectiveCount(questId, o, #objectives),
             }
         end
     end

@@ -1296,5 +1296,20 @@ do
         and not t["2101:obj1"], "in your log: one more fish is one more run of the source quest, not a farm")
 end
 
+print("Objective counts for quests not in your log come from Attune when it knows them")
+do
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [2201] = {name = "Essence of the Exile", level = 30, req = 30, units = 3, objectives = {}},
+    }}
+    ns.Source = fakeSource(world)
+    local saved = ns.Providers
+    ns.Providers = setmetatable({ItemCount = function(itemId) return itemId == 4480 and 8 or nil end}, {__index = saved})
+    local charm = {need = {kind = "item", itemId = 4480}}
+    local other = {need = {kind = "item", itemId = 1}}
+    check(Rec.ObjectiveCount(2201, charm, 3) == 8, "8 Thundering Charms, from Attune's chain")
+    check(Rec.ObjectiveCount(2201, other, 3) == 1, "unknown to Attune: the quest text's numbers shared out")
+    ns.Providers = saved
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

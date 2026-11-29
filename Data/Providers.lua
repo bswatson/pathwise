@@ -31,6 +31,23 @@ end
 
 local attuneCache
 
+local itemCounts
+---How many of an item a quest asks for, from Attune's chains (its "Item" steps carry a COUNT:
+---8 Thundering Charms for Essence of the Exile). The quest database only says which items, not how
+---many. nil when Attune doesn't list it.
+function Providers.ItemCount(itemId)
+    if not itemCounts then
+        local data = Attune_Data
+        if type(data) ~= "table" or type(data.steps) ~= "table" then return nil end
+        itemCounts = {}
+        for _, step in ipairs(data.steps) do
+            local id, count = tonumber(step.ID_WOWHEAD), tonumber(step.COUNT)
+            if step.TYPE == "Item" and id and count and count > (itemCounts[id] or 0) then itemCounts[id] = count end
+        end
+    end
+    return itemCounts[itemId]
+end
+
 ---Attune's dungeons, keys and raids for your faction, each with its quests in order.
 ---@return table[]? {name, kind = "raid"|"key"|"dungeon", minLevel?, maxLevel?, requiredLevel?, quests = {questId...}}
 function Providers.Attunes()
