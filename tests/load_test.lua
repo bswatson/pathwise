@@ -607,6 +607,16 @@ do
         "/pw debug lists the route, the suggestions weighed and the quests left out")
 end
 
+do
+    local before = #chat
+    SlashCmdList.PATHWISE("detour 700")
+    pump()
+    local out = table.concat(chat, "\n", before + 1)
+    check(out:find("plan updated:", 1, true), "/pw detour re-plans and says so when it's done")
+    SlashCmdList.PATHWISE("detour 500")
+    pump()
+end
+
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
 do
     local base = ns.state.plan

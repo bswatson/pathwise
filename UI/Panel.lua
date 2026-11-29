@@ -1184,7 +1184,8 @@ function UI.Create()
     refresh:SetSize(64, 20)
     refresh:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -28)
     refresh:SetText("Refresh")
-    refresh:SetScript("OnClick", function() ns.Refresh() end)
+    refresh:SetScript("OnClick", function() ns.Refresh(true) end)
+    frame.refreshButton = refresh
 
     local inset = part(frame.Inset) or frame
     scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
@@ -1227,3 +1228,10 @@ ns.DungeonsUI = {
     Toggle = function() UI.ShowTab("dungeons") end,
     Render = function() end,
 }
+
+---While a re-plan runs, the Refresh button says so.
+function UI.SetBusy(busy)
+    local b = frame and frame.refreshButton
+    if not b then return end
+    b:SetText(busy and "Planning" or "Refresh")
+end

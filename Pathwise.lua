@@ -286,8 +286,19 @@ local function snapshot(plan)
         from = p and string.format("%.0f, %.0f, %s", p.x, p.y, tostring(p.inst)) or nil, stops = stops, left = left}
 end
 
+local announce = false -- you asked for this re-plan: say when it's done
+local forceAgain = false -- you asked while one was already running: run a full one right after
+
 local function finishRefresh(job, plan)
     lastRefreshAt = now()
+    if ns.UI and ns.UI.SetBusy then ns.UI.SetBusy(false) end
+    if announce and plan then
+        announce = false
+        local suggested = 0
+        for _, x in ipairs(plan.suggestions or {}) do if not x.later then suggested = suggested + 1 end end
+        ns.Print(string.format("plan updated: %d stops, %d quests to pick up (%.1f s).", #(plan.stops or {}),
+            suggested, math.max(0, now() - (job.started or now()))))
+    end
     local s = ns.stats
     if not plan then
         s.skipped = (s.skipped or 0) + 1
@@ -302,7 +313,10 @@ local function finishRefresh(job, plan)
     if ns.UI then ns.UI.Render(plan) end
     if ns.DungeonsUI then ns.DungeonsUI.Render(plan) end
     if ns.Waypoint then ns.Safe("waypoint", ns.Waypoint.Update)(plan) end
-    if refreshAgain then
+    if forceAgain then
+        forceAgain, refreshAgain = false, false
+        startRefresh(true)
+    elseif refreshAgain then
         refreshAgain = false
         ns.ScheduleRefresh(0)
     end
@@ -319,12 +333,25 @@ startRefresh = function(force)
     local plan
     local started = ns.RunJob("refresh", function() plan = computePlan(force) end,
         function(job) finishRefresh(job, plan) end,
-        function() lastRefreshAt = now() end)
-    if not started then refreshAgain = true end
+        function()
+            lastRefreshAt = now()
+            if ns.UI and ns.UI.SetBusy then ns.UI.SetBusy(false) end
+        end)
+    if started then
+        if ns.UI and ns.UI.SetBusy then ns.UI.SetBusy(true) end
+    elseif force then
+        forceAgain = true -- the one running may have started before your change
+    else
+        refreshAgain = true
+    end
 end
 
----Re-plan now (a click, a slash command, opening the window).
-function ns.Refresh()
+---Re-plan now (a click, a slash command, opening the window). `fromYou`: say in chat when it's done.
+function ns.Refresh(fromYou)
+    if fromYou then
+        announce = true
+        if inCombat() then ns.Print("re-planning after this fight.") end
+    end
     startRefresh(true)
 end
 
@@ -558,21 +585,21 @@ SlashCmdList.PATHWISE = function(msg)
     if cmd == "" or cmd == "toggle" then
         if ns.UI then ns.UI.Toggle() end
     elseif cmd == "refresh" then
-        ns.Refresh()
+        ns.Refresh(true)
     elseif cmd == "depth" and tonumber(arg) then
         s.followUpDepth = math.max(0, math.min(3, tonumber(arg)))
         print("planning " .. s.followUpDepth .. " follow-up quest(s) ahead.")
-        ns.Refresh()
+        ns.Refresh(true)
     elseif cmd == "detour" and tonumber(arg) then
         s.maxDetour = math.max(100, tonumber(arg))
         print("suggesting quests costing up to " .. s.maxDetour .. " yards of extra travel.")
-        ns.Refresh()
+        ns.Refresh(true)
     elseif cmd == "dungeons" then
         s.includeDungeons = not s.includeDungeons
         print("dungeon quests in suggestions: " .. onOff(s.includeDungeons))
         Rec.ClearCaches()
         rebuildZoneSummary()
-        ns.Refresh()
+        ns.Refresh(true)
     elseif cmd == "debug" then
         ns.Debug.Show()
     elseif cmd == "why" then
@@ -597,7 +624,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("PvP and battleground quests: " .. onOff(s.includePvP))
         Rec.ClearCaches()
         rebuildZoneSummary()
-        ns.Refresh()
+        ns.Refresh(true)
     elseif cmd == "timing" then
         local st = ns.stats
         local r = st.lastRefresh
@@ -641,7 +668,7 @@ SlashCmdList.PATHWISE = function(msg)
             ns.Flights.Forget()
             loadFlightNetwork()
             print("forgot your flight paths. Talk to a flight master to record them again.")
-            ns.Refresh()
+            ns.Refresh(true)
         else
             local known, maps = ns.Flights.Count()
             print(string.format("planning with %d flight path(s) you know on %d continent(s); ground speed %.1f yd/s.",
