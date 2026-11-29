@@ -661,13 +661,23 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
             if step.task.questId then inRoute[step.task.questId] = true end
             if step.loc.areaId then zones[step.loc.areaId] = true end
         end
+        -- Cheap first: only quests whose giver is within the detour limit of a route stop are checked
+        -- further (asking Questie whether a quest is doable is the costly part).
+        local function nearRoute(questId)
+            for _, p in ipairs(src.StarterPoints(questId) or {}) do
+                for _, step in ipairs(route) do
+                    if straightOrFar(p, step.loc) <= limit then return true end
+                end
+            end
+            return false
+        end
         local found = {}
         for area in pairs(zones) do
             for _, questId in ipairs(Rec.zoneIndex[area] or {}) do
                 if not inRoute[questId] and not src.InLog(questId) and not src.IsCompleted(questId) then
                     local qLevel, req = src.QuestLevels(questId)
-                    if req > player.level and req <= endLevel or (req <= player.level and qLevel > player.level + settings.maxLevelAbove
-                        and qLevel <= endLevel + settings.maxLevelAbove) then
+                    if (req > player.level and req <= endLevel or (req <= player.level and qLevel > player.level + settings.maxLevelAbove
+                        and qLevel <= endLevel + settings.maxLevelAbove)) and nearRoute(questId) then
                         for l = math.max(req, player.level + 1), endLevel do
                             if Rec.IsCandidate(questId, l, settings) then
                                 found[#found + 1] = {questId = questId, level = l, xp = src.QuestXP(questId) or 0}
