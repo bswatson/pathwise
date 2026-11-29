@@ -717,6 +717,9 @@ function Rec.Suggest(plan, settings)
     local keep, others = {}, 0
     local logMax = Rec.QuestLogSize(settings)
     local logRoom = logMax - #(plan.log or {})
+    -- More quests than the limit we know of: that limit is wrong (a server can raise it), so don't
+    -- hold suggestions back on it.
+    if logRoom < 0 then logMax, logRoom = nil, math.huge end
     plan.questLogMax, plan.questLogRoom = logMax, logRoom
     -- Attunement and dungeon steps take the room first.
     for _, s in ipairs(out) do

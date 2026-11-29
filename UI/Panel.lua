@@ -527,7 +527,21 @@ local function renderPlan(plan)
         for _, step in ipairs(stop.steps) do addStep(step, stop) end
     end
     if #stops > ns.settings.maxStops then
-        addRow({text = c("grey", string.format("... and %d more stops", #stops - ns.settings.maxStops)), indent = 1})
+        -- Name the quests those later stops are for, so nothing in the route is hidden.
+        local names, seenQ, tip = {}, {}, {"Later in the route"}
+        for i = ns.settings.maxStops + 1, #stops do
+            for _, step in ipairs(stops[i].steps) do
+                local t = step.task
+                local key = t.questId or t.name
+                if key and not seenQ[key] then
+                    seenQ[key] = true
+                    names[#names + 1] = tostring(t.name)
+                end
+            end
+            tip[#tip + 1] = string.format("%d. %s", i, (placeText(stops[i].loc)))
+        end
+        addRow({text = c("grey", string.format("... and %d more stops, for %s", #stops - ns.settings.maxStops,
+            table.concat(names, ", "))), indent = 1, height = 30, tooltip = tip})
     end
     if #plan.elsewhere > 0 then
         local zones, seen = {}, {}

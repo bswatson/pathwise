@@ -95,8 +95,8 @@ function Debug.Text(plan)
     local weighed = Rec.lastSuggestions or {}
     local seen = {}
     add("")
-    add(string.format("Quest log: %d of %s quests (room for %s more).", #(plan.log or {}), tostring(plan.questLogMax),
-        tostring(plan.questLogRoom)))
+    add(string.format("Quest log: %d of %s quests (room for %s more).", #(plan.log or {}), tostring(plan.questLogMax or "unknown"),
+        plan.questLogMax and tostring(plan.questLogRoom) or "any number"))
     add("== Suggestions weighed (" .. #weighed .. "), best first. detour = extra yd: giver + objectives + hand-in")
     for _, x in ipairs(weighed) do
         seen[x.questId] = true

@@ -1190,6 +1190,9 @@ do
     check(#out == 0 and plan.questLogRoom == 0, "a full log: nothing new suggested")
     local text = table.concat(Rec.Explain(1950, plan, settings()), "\n")
     check(text:find("quest log is full (25 of 25)", 1, true), "/pw why says the log is full")
+    ns.Source.QuestLogMax = function() return 20 end
+    out = Rec.Suggest(plan, settings())
+    check(#out == 1 and plan.questLogMax == nil, "more quests than the game's stated limit: the limit is wrong, so don't hold back")
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
