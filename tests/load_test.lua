@@ -806,6 +806,17 @@ do
     ns.UI.Render(base)
 end
 
+do
+    local before = #chat
+    onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "SomeAddon", "CastSpellByName()")
+    onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "SomeAddon", "CastSpellByName()")
+    local said = table.concat(chat, "\n", before + 1)
+    local _, count = said:gsub("came from SomeAddon", "")
+    check(count == 1 and ns.ErrorText():find("SomeAddon tried CastSpellByName()", 1, true),
+        "a blocked interface action names the addon, once in chat and in /pw errors")
+    ns.ClearErrors()
+end
+
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.
 local logged = ns.ErrorText()
 check(logged:find("No Pathwise errors"), "no errors were logged during the whole run" ..

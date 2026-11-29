@@ -510,7 +510,25 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
+-- "Interface action failed because of an AddOn": the game says which addon and what it tried, in
+-- these two events. Logged (/pw errors) and said once in chat, whichever addon it was.
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+local blockedSeen = {}
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        local who, what = tostring(arg1), tostring(arg2)
+        local text = string.format("%s: %s tried %s%s", event == "ADDON_ACTION_BLOCKED" and "blocked" or "forbidden",
+            who, what, InCombatLockdown and InCombatLockdown() and " (in combat)" or "")
+        ns.LogError("interface action", text, debugstack and debugstack(2, 8, 0) or "")
+        if ns.Debug then ns.Debug.LogEvent("interface action", text) end
+        local key = who .. ":" .. what
+        if not blockedSeen[key] then
+            blockedSeen[key] = true
+            print("\"Interface action failed\" came from " .. who .. " (" .. what .. "). /pw errors keeps the details.")
+        end
+        return
+    end
     if ns.Debug and ns.settings.debugLog and ns.state.ready then
         ns.Safe("debug log", function()
             if event == "QUEST_TURNED_IN" then
