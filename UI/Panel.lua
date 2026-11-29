@@ -1114,8 +1114,28 @@ end
 
 local TABS = {{key = "plan", label = "Plan"}, {key = "dungeons", label = "Dungeons"}, {key = "attunements", label = "Attunements"}}
 
+-- Before the first plan: say what's happening, so an empty window doesn't look stuck.
+local loadingSince, loadingTicker
+local function renderLoading()
+    for i = 1, used do rows[i]:Hide() end
+    used, y = 0, 0
+    gap(10)
+    local secs = loadingSince and math.floor((GetTime and GetTime() or 0) - loadingSince) or 0
+    addRow({text = c("head", "Planning your route") .. c("grey", secs > 0 and string.format("  %d s", secs) or ""),
+        font = "GameFontNormal", height = 22})
+    addRow({text = c("grey", "The first plan after logging in takes a few seconds while Pathwise reads "
+        .. "your quest log and Questie's database. Later updates are quicker."), height = 44})
+    content:SetHeight(math.max(y, 1))
+end
+
 function UI.Render(plan)
     lastPlan = plan or lastPlan
+    if frame and not lastPlan then
+        if not (InCombatLockdown and InCombatLockdown()) then renderLoading() end
+        return
+    end
+    if loadingTicker and loadingTicker.Cancel then loadingTicker:Cancel() end
+    loadingTicker = nil
     if not frame or not lastPlan then return end
     if InCombatLockdown and InCombatLockdown() then
         -- Secure rows can't be changed in combat: show this plan once the fight is over.
@@ -1333,4 +1353,19 @@ function UI.SetBusy(busy)
     local b = frame and frame.refreshButton
     if not b then return end
     b:SetText(busy and "Planning" or "Refresh")
+    -- No plan yet: the loading message, with the seconds counting up.
+    if busy and not lastPlan then
+        loadingSince = loadingSince or (GetTime and GetTime() or 0)
+        UI.Render()
+        if not loadingTicker and C_Timer and C_Timer.NewTicker then
+            loadingTicker = C_Timer.NewTicker(1, function()
+                if lastPlan then
+                    if loadingTicker and loadingTicker.Cancel then loadingTicker:Cancel() end
+                    loadingTicker = nil
+                elseif frame and frame:IsShown() then
+                    UI.Render()
+                end
+            end)
+        end
+    end
 end
