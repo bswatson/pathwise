@@ -235,6 +235,16 @@ print("Load every file listed in the TOC")
 
 local ns = {}
 local files = {}
+-- PATHWISE_MINIMAL=1: only Questie installed (every other data addon is optional).
+local MINIMAL = os.getenv("PATHWISE_MINIMAL") == "1"
+if MINIMAL then
+    Attune_Data, AttuneLang, Attune_DB, Attune_Select, Attune_SlashCommandHandler = nil, nil, nil, nil, nil
+    ForeverDungeonJournal_NS, ForeverDungeonJournalFrame = nil, nil
+    ShortestPathForever, Auctionator, Syndicator, GearQuest, TomTom = nil, nil, nil, nil, nil
+    PawnGetItemData, PawnIsItemAnUpgrade, PawnIsInitialized = nil, nil, nil
+    print("(only Questie installed)")
+end
+
 for line in io.lines("Pathwise.toc") do
     if not line:match("^%s*#") and line:match("%S") then files[#files + 1] = line:gsub("\\", "/"):gsub("%s+$", "") end
 end
@@ -273,6 +283,24 @@ pump()
 check(ns.state.plan and not ns.state.plan.error, "first plan built in the background")
 check(maxFrameMs < 5, string.format("no frame did more than %.1f ms of Pathwise work (%d frames)", maxFrameMs, frameCount))
 check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index built in the background")
+if MINIMAL then
+    local p = ns.state.plan
+    check(p and p.stops and p.stops[1], "with only Questie, the route is still planned")
+    for _, cmd in ipairs({"", "", "refresh", "dg", "sources", "debug", "why 2", "help"}) do
+        local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
+        pump()
+        check(ok, "/pw " .. cmd .. (ok and "" or (": " .. tostring(err))))
+    end
+    for _, tab in ipairs({"dungeons", "attunements", "plan"}) do
+        check(pcall(ns.UI.ShowTab, tab), "the " .. tab .. " tab draws")
+    end
+    local logged = ns.ErrorText()
+    check(logged:find("No Pathwise errors"), "no errors without the optional addons" ..
+        (logged:find("No Pathwise errors") and "" or (":\n" .. logged)))
+    print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
+    os.exit(failures == 0 and 0 or 1)
+end
+
 local plan = ns.state.plan
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")

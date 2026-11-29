@@ -5,8 +5,8 @@
 ## Version: 0.1.0
 ## Category: Quests
 ## X-License: GPL-3.0
-## Dependencies: Questie, Attune, ShortestPathForever, Auctionator, Syndicator, Pawn, GearQuestForever, ForeverDungeonJournal
-## OptionalDeps: QuestieDB, TomTom
+## Dependencies: Questie
+## OptionalDeps: QuestieDB, Attune, ShortestPathForever, ForeverDungeonJournal, Auctionator, Syndicator, Pawn, GearQuestForever, TomTom
 ## SavedVariables: PathwisePlaces
 ## SavedVariablesPerCharacter: PathwiseDB
 
