@@ -475,6 +475,19 @@ function Source.AuctionHouses()
     return auctionHouses
 end
 
+---A repeatable quest you can't accept, only hand in once you carry its items (Fish in a Bucket,
+---Bath'rah's Cauldron, reputation turn-ins). The database gives these no objective text: there's
+---nothing to track in the quest log because they never sit in it.
+function Source.IsTurnInOnly(questId)
+    if not Source.IsRepeatable(questId) then return false end
+    local text = DB.Quest.Get(questId, "objectivesText")
+    if type(text) ~= "table" then return true end
+    for _, line in ipairs(text) do
+        if type(line) == "string" and line:match("%S") then return false end
+    end
+    return true
+end
+
 ---How many of an item are in your bags.
 function Source.BagCount(itemId)
     local f = (C_Item and C_Item.GetItemCount) or GetItemCount

@@ -229,14 +229,20 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
     ctx.sources[rq] = turninId
     local note = string.format("keep the %s for %s", tostring(itemName or "item"), forName or "a later quest")
     local deps = {}
+    -- A turn-in-only quest (Fish in a Bucket, Bath'rah's Cauldron) can't be accepted: you bring the
+    -- items and it completes on the spot. So no pickup, no quest log slot: collect, then hand in.
+    local turnInOnly = src.IsTurnInOnly and src.IsTurnInOnly(rq)
     if not src.InLog(rq) then
-        local pickupId = "src" .. rq .. ":pickup"
-        tasks[#tasks + 1] = {
-            id = pickupId, kind = "pickup", questId = rq, name = name, projected = true, source = note,
-            candidates = candidatesFor(src.StarterPoints(rq), ctx.player), after = afterId and {afterId} or nil,
-            who = src.StarterName(rq), times = times > 1 and times or nil,
-        }
-        deps[1] = pickupId
+        local pickupId
+        if not turnInOnly then
+            pickupId = "src" .. rq .. ":pickup"
+            tasks[#tasks + 1] = {
+                id = pickupId, kind = "pickup", questId = rq, name = name, projected = true, source = note,
+                candidates = candidatesFor(src.StarterPoints(rq), ctx.player), after = afterId and {afterId} or nil,
+                who = src.StarterName(rq), times = times > 1 and times or nil,
+            }
+            deps[1] = pickupId
+        end
         local objectives = src.ObjectivesFromDB(rq)
         for i, o in ipairs(objectives) do
             local perRun = Rec.ObjectiveCount(rq, o, #objectives)
@@ -248,7 +254,7 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
                 local tid = "src" .. rq .. ":obj" .. i
                 tasks[#tasks + 1] = {
                     id = tid, kind = "objective", questId = rq, name = name, text = o.text, projected = true,
-                    candidates = c, after = {pickupId}, need = o.need, remaining = left, source = note,
+                    candidates = c, after = pickupId and {pickupId} or nil, need = o.need, remaining = left, source = note,
                 }
                 deps[#deps + 1] = tid
             end
@@ -257,7 +263,7 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
     tasks[#tasks + 1] = {
         id = turninId, kind = "turnin", questId = rq, name = name, projected = true, source = note,
         candidates = candidatesFor(src.FinisherPoints(rq), ctx.player), after = deps,
-        who = src.FinisherName(rq), times = times > 1 and times or nil,
+        who = src.FinisherName(rq), times = times > 1 and times or nil, turnInOnly = turnInOnly or nil,
     }
     return turninId
 end
@@ -1049,7 +1055,7 @@ function Rec.LogPeak(plan)
             if kind == "pickup" then
                 count = count + 1
                 if count > peak then peak = count end
-            elseif kind == "turnin" then
+            elseif kind == "turnin" and not step.task.turnInOnly then
                 count = count - 1
             end
         end

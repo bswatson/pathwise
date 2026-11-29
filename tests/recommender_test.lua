@@ -1329,6 +1329,16 @@ do
     check(t["src2102:turnin"] and not t["src2102:turnin"].times and t["src2102:obj1"].remaining == 5,
         "one fish in your bags: one more run")
     ns.Source.BagCount = nil
+    -- Fish in a Bucket can't be accepted: bring the shellfish and hand it in. No pickup, no log slot.
+    ns.Source.IsTurnInOnly = function(id) return id == 2102 end
+    local tasksT = Rec.BuildTasks({}, world.player, 37, s, {{questId = 2101}})
+    t = byId(tasksT)
+    check(not t["src2102:pickup"] and t["src2102:obj1"] and not t["src2102:obj1"].after and t["src2102:turnin"].turnInOnly,
+        "a turn-in-only quest: collect, then hand in, nothing to accept")
+    local routeT = ns.Planner.Plan(world.player, tasksT)
+    local peakPlan = {log = {}, stops = ns.Planner.GroupIntoStops(routeT, 90)}
+    check(Rec.LogPeak(peakPlan) == 1, "it never takes a quest log slot (only Catch of the Day does)")
+    ns.Source.IsTurnInOnly = nil
     -- The same with Catch of the Day already in your log, one fish still to get.
     world.quests[2101].inLog = true
     local log = {logEntry(2101, "Catch of the Day", 0, {{index = 1, text = "Bloodbelly Fish", done = false,
