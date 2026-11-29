@@ -1336,5 +1336,33 @@ do
     ns.Providers = saved
 end
 
+print("Hand-ins ordered for XP when the route levels you up")
+do
+    local base = {[2401] = {32, 1000}, [2402] = {37, 2000}}
+    local world = {player = P(0, 0), quests = {[2401] = {name = "Low"}, [2402] = {name = "High"}}}
+    ns.Source = fakeSource(world)
+    ns.Source.QuestXPAt = function(id, level)
+        local q, b = base[id][1], base[id][2]
+        return b * math.max(5, math.min(10, 2 * (q - level) + 20)) / 10
+    end
+    Rec.ClearCaches()
+    local function turnin(id, x) return {task = {id = id .. ":turnin", kind = "turnin", questId = id}, loc = P(x, 0)} end
+    local me = {level = 37, xp = 9000, xpMax = 10000}
+    local route = {turnin(2402, 100), turnin(2401, 105)}
+    local dist = function(a, b) return ns.Geo.Straight(a, b) end
+    local xp1 = Rec.RouteXP(P(0, 0), route, me, 20, dist)
+    check(xp1 == 2000 + 800, "the low quest handed in after the level-up pays 80%")
+    route[3] = {task = {id = "x", kind = "pickup"}, loc = P(106, 0)}
+    local _, moved = Rec.PolishForXP(P(0, 0), route, me, 20, 0.075)
+    check(moved and route[1].task.questId == 2401, "handed in first instead: a little more walking, more XP an hour")
+    check(Rec.RouteXP(P(0, 0), route, me, 20, dist) == 3000, "the full 1,000 for the low quest")
+    -- Too far out of the way: keep the shortest.
+    local far = {turnin(2402, 100), turnin(2401, 300), {task = {id = "y", kind = "pickup"}, loc = P(301, 0)}}
+    local _, moved2 = Rec.PolishForXP(P(0, 0), far, me, 20, 0.075)
+    check(not moved2, "not when it costs much more travel")
+    local est = Rec.EstimateXP({stops = {{travel = 100, steps = {route[1]}}, {travel = 5, steps = {route[2]}}}}, me)
+    check(est.levelUps[1] and est.levelUps[1].level == 38 and est.levelUps[1].stop == 1, "the estimate says where you level up")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

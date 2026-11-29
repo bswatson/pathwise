@@ -281,6 +281,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             objTasks[#objTasks + 1] = {
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
                 text = o.text, projected = true, candidates = c, after = {pickupId}, need = o.need,
+                source = jv and jv.via and jv.reason or nil, bought = jv and (jv.via == "vendor" or jv.via == "auction") or nil,
                 remaining = Rec.ObjectiveCount(questId, o, #objectives),
             }
         end
@@ -375,6 +376,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                                 text = o.text, progress = o.progress, candidates = c,
                                 need = o.need, remaining = o.remaining,
                                 source = jv.via and jv.reason or nil, -- "buy Liferoot from Kixxle"
+                                bought = (jv.via == "vendor" or jv.via == "auction") or nil,
                             }
                             deps[#deps + 1] = tid
                         else
@@ -466,6 +468,24 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     end
     mark("quest steps")
     local route = Planner.Plan(player, tasks)
+    -- If the route levels you up, order hand-ins for the most XP per hour (within a little more travel).
+    if UnitXP and UnitXPMax then
+        local me = {level = level, xp = UnitXP("player"), xpMax = UnitXPMax("player")}
+        local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
+        local _, moved = Rec.PolishForXP(player, route, me, pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL,
+            settings.xpTravelSlack)
+        if moved then
+            -- Travel and flights follow the new order.
+            local prev = player
+            for i = 1, #route do
+                local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+                route[i].travel = c
+                route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+                prev = route[i].loc
+            end
+        end
+        mark("XP order")
+    end
     local stops = Planner.GroupIntoStops(route, settings.stopRadius)
     mark("route")
 
@@ -576,6 +596,7 @@ Rec.cacheGeneration = 0
 function Rec.ClearCaches()
     candidateCache, xpCache, chainCache = {}, {}, {}
     if Rec.ClearGear then Rec.ClearGear() end
+    if Rec.ClearXPAt then Rec.ClearXPAt() end
     Rec.cacheGeneration = Rec.cacheGeneration + 1 -- what you can do may have changed: plan again
 end
 
@@ -1191,15 +1212,164 @@ function Rec.DropSource(need, level)
 end
 Rec.MAX_KILLS_PER_ITEM = 10
 
+local xpAtCache = {}
+function Rec.ClearXPAt() xpAtCache = {} end
+
+---A quest's XP handed in at `level` (cached: asked thousands of times while ordering a route).
+function Rec.QuestXPAt(questId, level)
+    local row = xpAtCache[questId]
+    if not row then row = {}; xpAtCache[questId] = row end
+    local v = row[level]
+    if v == nil then
+        local src = S()
+        v = src.QuestXPAt and src.QuestXPAt(questId, level) or questXP(questId)
+        row[level] = v
+    end
+    return v
+end
+
+-- What one step is worth at `level`: quest XP for a hand-in (at the level you'll be when you hand
+-- it in: a quest 6 levels under you gives 80%), XP from the mobs its objective makes you kill (less as
+-- they fall below you), the seconds it takes, and the kills.
+---@return number questXP, number mobXP, number seconds, integer kills
+function Rec.StepXP(t, level, perKill)
+    if t.kind == "turnin" then
+        local xp = Rec.QuestXPAt(t.questId, level)
+        return xp * (t.times or 1), 0, Rec.SECONDS_PER_TALK * (t.times or 1), 0
+    elseif t.kind == "pickup" then
+        return 0, 0, Rec.SECONDS_PER_TALK, 0
+    elseif t.kind == "dungeon" then
+        return 0, 0, 0, 0 -- the run itself depends on the group: not part of the plan's time or XP
+    end
+    local need, n = t.need, t.remaining or 1
+    if t.bought then return 0, 0, Rec.SECONDS_PER_TALK, 0 end -- from a vendor or the Auction House
+    if need and need.kind == "kill" then
+        local mob = lowestLevelMob(need.mobs, level)
+        return 0, mob and n * Rec.MobXP(mob.maxLevel, level, mob.elite) or 0, n * perKill, n
+    elseif need and need.kind == "item" and #need.drops > 0 then
+        local mob, perItem = Rec.DropSource(need, level)
+        local k = math.ceil(n * perItem)
+        return 0, mob and k * Rec.MobXP(mob.maxLevel, level, mob.elite) or 0, k * perKill, k
+    end
+    return 0, 0, n * Rec.SECONDS_PER_PICKUP, 0
+end
+
+-- The XP the next level needs, given what this one needs in Forever (player.xpMax) and the original
+-- game's table: later levels are scaled by the same ratio.
+local function nextLevelMax(level, player)
+    local base = Rec.XP_TO_LEVEL[player.level]
+    local scale = (base and player.xpMax and player.xpMax > 0) and player.xpMax / base or 1
+    local raw = Rec.XP_TO_LEVEL[level]
+    return raw and raw * scale or nil
+end
+Rec.NextLevelMax = nextLevelMax
+
+---------------------------------------------------------------------------------------------------
+-- XP-aware ordering
+---------------------------------------------------------------------------------------------------
+-- The shortest route isn't always the one that earns the most: when the route levels you up, a
+-- hand-in done before the level gives more than the same hand-in after it (a quest 6 levels under you
+-- pays 80%), and mobs pay less as you outlevel them. So once the shortest route is found, hand-ins are
+-- tried earlier or later, and a move is kept when it raises the route's XP per hour, as long as the
+-- route's travel stays within xpTravelSlack (7.5%) of the shortest. Without a level-up along the way
+-- the order doesn't change the XP, and the shortest route is already the best.
+
+Rec.XP_TRAVEL_SLACK = 0.075
+
+---XP and time of a route (planner steps) from `start`, levelling up as it goes.
+---@return number xp, number seconds, integer endLevel
+function Rec.RouteXP(start, route, player, perKill, dist)
+    local level, xp, xpMax = player.level, player.xp or 0, player.xpMax
+    local total, seconds, prev = 0, 0, start
+    for _, step in ipairs(route) do
+        local d = dist(prev, step.loc)
+        if d < Geo.CROSS_CONTINENT_COST then seconds = seconds + d / Geo.groundSpeed end
+        prev = step.loc
+        local q, m, secs = Rec.StepXP(step.task, level, perKill)
+        total, seconds, xp = total + q + m, seconds + secs, xp + q + m
+        while xpMax and xpMax > 0 and xp >= xpMax and level < 60 do
+            xp, level = xp - xpMax, level + 1
+            xpMax = nextLevelMax(level, player)
+        end
+    end
+    return total, seconds, level
+end
+
+local function orderValid(route)
+    local pos = {}
+    for i, step in ipairs(route) do pos[step.task.id] = i end
+    for i, step in ipairs(route) do
+        for _, dep in ipairs(step.task.after or {}) do
+            if pos[dep] and pos[dep] > i then return false end
+        end
+    end
+    return true
+end
+
+---Reorders hand-ins for the most XP per hour within the travel slack. Returns the route (changed in
+---place) and whether anything moved.
+function Rec.PolishForXP(start, route, player, perKill, slack)
+    local n = #route
+    if n < 3 or not player or not player.xpMax or player.xpMax <= 0 then return route, false end
+    local memo = {}
+    local function dist(a, b)
+        local row = memo[a]
+        if not row then row = {}; memo[a] = row end
+        local d = row[b]
+        if not d then d = Geo.Distance(a, b); row[b] = d end
+        return d
+    end
+    local function cost(r)
+        local c, prev = 0, start
+        for _, step in ipairs(r) do
+            local d = dist(prev, step.loc)
+            if d < Geo.CROSS_CONTINENT_COST then c = c + d end
+            prev = step.loc
+        end
+        return c
+    end
+    local xp, seconds, endLevel = Rec.RouteXP(start, route, player, perKill, dist)
+    if endLevel == player.level or seconds <= 0 then return route, false end
+    local limit = cost(route) * (1 + (slack or Rec.XP_TRAVEL_SLACK))
+    local bestRate = xp / seconds
+    local moved = false
+    for i = 1, n do
+        if route[i].task.kind == "turnin" then
+            ns.Yield()
+            local step = route[i]
+            local bestR, bestOrder
+            for j = 1, n do
+                if j ~= i then
+                    local cand = {}
+                    for k = 1, n do if k ~= i then cand[#cand + 1] = route[k] end end
+                    table.insert(cand, j, step)
+                    if orderValid(cand) and cost(cand) <= limit then
+                        local x, sec = Rec.RouteXP(start, cand, player, perKill, dist)
+                        local rate = sec > 0 and x / sec or 0
+                        if rate > (bestR or bestRate) * 1.002 then bestR, bestOrder = rate, cand end
+                    end
+                end
+            end
+            if bestOrder then
+                for k = 1, n do route[k] = bestOrder[k] end
+                bestRate, moved = bestR, true
+            end
+        end
+    end
+    return route, moved
+end
+
 ---@param plan table with stops (Rec.Plan)
 ---@param player table {level, xp, xpMax, rested} from the game
----@return table {questXP, mobXP, restedBonus, totalXP, seconds, xpPerHour, toLevel, secondsToLevel?, levelsInPlan}
+---@return table {questXP, mobXP, restedBonus, totalXP, seconds, xpPerHour, toLevel, secondsToLevel?, levelUps}
 ---player.pace (optional): your measured numbers (Data/Pace.lua); its secondsPerKill replaces the default.
+---Levels are counted as you go: each step is worth what it gives at the level you'll be by then.
 function Rec.EstimateXP(plan, player)
     local level = player.level
-    local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0, pace = player.pace}
+    local est = {questXP = 0, mobXP = 0, restedBonus = 0, seconds = 0, kills = 0, pace = player.pace, levelUps = {}}
     local perKill = player.pace and player.pace.secondsPerKill or Rec.SECONDS_PER_KILL
-    for _, stop in ipairs(plan.stops or {}) do
+    local xp, xpMax = player.xp or 0, player.xpMax
+    for i, stop in ipairs(plan.stops or {}) do
         local travel = stop.eta or (stop.travel or 0) / Geo.groundSpeed
         if (stop.travel or 0) >= Geo.CROSS_CONTINENT_COST and not stop.eta then travel = 0 end
         est.seconds = est.seconds + travel
@@ -1207,36 +1377,22 @@ function Rec.EstimateXP(plan, player)
         -- window can show how long each area of the route takes, not just the walk there.
         local work, kills = 0, 0
         for _, step in ipairs(stop.steps) do
-            local t = step.task
-            if t.kind == "turnin" then
-                est.questXP = est.questXP + questXP(t.questId)
-                work = work + Rec.SECONDS_PER_TALK
-            elseif t.kind == "pickup" then
-                work = work + Rec.SECONDS_PER_TALK
-            elseif t.kind == "dungeon" then
-                -- The run itself is not part of the plan's time or XP: it depends on the group.
-            else
-                local need, n = t.need, t.remaining or 1
-                if need and need.kind == "kill" then
-                    local mob = lowestLevelMob(need.mobs, level)
-                    kills = kills + n
-                    work = work + n * perKill
-                    if mob then est.mobXP = est.mobXP + n * Rec.MobXP(mob.maxLevel, level, mob.elite) end
-                elseif need and need.kind == "item" and #need.drops > 0 then
-                    local mob, perItem = Rec.DropSource(need, level)
-                    local k = math.ceil(n * perItem)
-                    kills = kills + k
-                    work = work + k * perKill
-                    if mob then est.mobXP = est.mobXP + k * Rec.MobXP(mob.maxLevel, level, mob.elite) end
-                else
-                    work = work + n * Rec.SECONDS_PER_PICKUP
-                end
+            local q, m, secs, k = Rec.StepXP(step.task, level, perKill)
+            est.questXP, est.mobXP = est.questXP + q, est.mobXP + m
+            work, kills = work + secs, kills + k
+            xp = xp + q + m
+            while xpMax and xpMax > 0 and xp >= xpMax and level < 60 do
+                xp = xp - xpMax
+                level = level + 1
+                xpMax = nextLevelMax(level, player)
+                est.levelUps[#est.levelUps + 1] = {level = level, stop = i}
             end
         end
         stop.travelSeconds, stop.workSeconds, stop.kills = travel, work, kills
         est.seconds = est.seconds + work
         est.kills = est.kills + kills
     end
+    est.endLevel = level
     -- Rested XP doubles kill XP until it runs out; quest XP is not affected.
     est.restedBonus = math.min(player.rested or 0, est.mobXP)
     est.totalXP = est.questXP + est.mobXP + est.restedBonus

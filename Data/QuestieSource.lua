@@ -219,6 +219,32 @@ function Source.QuestXP(questId)
     return ok and tonumber(xp) or 0
 end
 
+-- Questie's Forever rule (Database/QuestXP): the reward is scaled by 2 x (quest level - your level) + 20
+-- tenths, kept between 5 and 10 (so 100%, 80%, 60%, 50%), then rounded the way the game rounds.
+local function adjustedXP(base, questLevel, level)
+    local m = math.max(5, math.min(10, 2 * (questLevel - level) + 20))
+    local xp = base * m / 10
+    if xp <= 100 then xp = 5 * math.floor((xp + 2) / 5)
+    elseif xp <= 500 then xp = 10 * math.floor((xp + 5) / 10)
+    elseif xp <= 1000 then xp = 25 * math.floor((xp + 12) / 25)
+    else xp = 50 * math.floor((xp + 25) / 50) end
+    return xp
+end
+
+---A quest's XP if you hand it in at `level` (it drops as you outlevel it). Any XP buff you have now is
+---carried over. 0 at the level cap.
+function Source.QuestXPAt(questId, level)
+    local now = Source.QuestXP(questId)
+    local row = QuestXP and type(QuestXP.db) == "table" and QuestXP.db[questId]
+    if type(row) ~= "table" then return now end
+    local questLevel, base = row[1], row[2]
+    if not (questLevel and questLevel > 0 and base and base > 0) then return now end
+    if GetMaxPlayerLevel and level >= GetMaxPlayerLevel() then return 0 end
+    local current = adjustedXP(base, questLevel, UnitLevel("player"))
+    local ratio = (current > 0 and now > 0) and now / current or 1
+    return math.floor(adjustedXP(base, questLevel, level) * ratio)
+end
+
 ---Does a quest of this level give less than full XP at your level? Uses Forever's rule from Questie's
 ---QuestXP: the reward drops below 100% once the quest is more than 5 levels under you.
 function Source.IsReducedXP(questLevel, playerLevel)

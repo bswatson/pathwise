@@ -556,6 +556,8 @@ local function legOpen(leg, index)
     return not folded
 end
 
+local levelUpAt = {} -- stop index -> the level you reach there (from Rec.EstimateXP)
+
 local function renderStop(stops, i)
     local stop = stops[i]
     local place = placeText(stop.loc)
@@ -585,6 +587,11 @@ local function renderStop(stops, i)
         addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name)})
     end
     for _, step in ipairs(stop.steps) do addStep(step, stop) end
+    if levelUpAt[i] then
+        addRow({indent = 1, text = c("new", "Level " .. levelUpAt[i] .. " here"), height = 15,
+            tooltip = {"You should reach level " .. levelUpAt[i] .. " at this stop.",
+                "Hand-ins are ordered so quests that would pay less after it are done before, when that costs little extra travel."}})
+    end
 end
 
 local function renderPlan(plan)
@@ -596,6 +603,8 @@ local function renderPlan(plan)
     -- Every stop of the route, in legs: stops close together are one area, under a header saying
     -- where it is, how many stops and quests, and how long. Fold an area to see the whole route at a
     -- glance; the first two are open.
+    levelUpAt = {}
+    for _, u in ipairs(plan.xp and plan.xp.levelUps or {}) do levelUpAt[u.stop] = u.level end
     local legs = UI.Legs(stops)
     if #legs > 2 then
         local allOpen = true

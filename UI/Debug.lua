@@ -64,6 +64,12 @@ function Debug.Text(plan)
         add("Timing: " .. table.concat(ph, ", "))
     end
 
+    local x = plan.xp
+    if x then
+        add(string.format("XP: %d from hand-ins + %d from kills (+%d rested) = %d in about %s, %d an hour; ends at level %s.",
+            x.questXP or 0, x.mobXP or 0, x.restedBonus or 0, x.totalXP or 0,
+            string.format("%.0f min", (x.seconds or 0) / 60), x.xpPerHour or 0, tostring(x.endLevel)))
+    end
     add("")
     add("== Route (" .. #(plan.stops or {}) .. " stops; Shortest Path Forever times the first " .. tostring(s.maxStops) .. ")")
     for i, stop in ipairs(plan.stops or {}) do
@@ -72,6 +78,9 @@ function Debug.Text(plan)
         add(string.format("%d. %s, %s yd from the last stop%s%s", i, place(stop.loc), yd(stop.travel), flight,
             stop.eta and string.format(", %.0f s by Shortest Path Forever", stop.eta) or ""))
         for _, step in ipairs(stop.steps) do add("     " .. stepText(step)) end
+        for _, u in ipairs(plan.xp and plan.xp.levelUps or {}) do
+            if u.stop == i then add("     >> level " .. u.level .. " here") end
+        end
     end
 
     local info = plan.info or {}

@@ -115,5 +115,16 @@ print(string.format("  route for %d steps with flight paths: %.0f ms, %.0f yd", 
 -- Two full passes (nearest-first, and one other starting place), so allow for both.
 check(ms < 100, "routing a busy log with flight paths stays cheap")
 
+do
+    -- Ordering hand-ins for XP when the route levels you up: costly, so keep an eye on it.
+    local tasks = Rec.BuildTasks(log, P(0, 0), 30, settings)
+    local route = ns.Planner.Plan(P(0, 0), tasks)
+    local t0 = os.clock()
+    Rec.PolishForXP(P(0, 0), route, {level = 30, xp = 49999, xpMax = 50000}, 20, 0.075)
+    local ms = (os.clock() - t0) * 1000
+    print(string.format("  XP ordering for %d steps: %.0f ms", #route, ms))
+    check(ms < 100, "ordering hand-ins for XP stays affordable")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
