@@ -14,17 +14,39 @@ local controls = {} -- {refresh = fn} for each control, so the panel shows curre
 local AFFECTS_CANDIDATES = {maxLevelAbove = true, includeDungeons = true, includePvP = true, allowGroup = true}
 
 local replanPending = false
-local function changed(key)
+local pendingLabels = {}
+local function changed(key, label)
     if AFFECTS_CANDIDATES[key] then
         ns.Recommender.ClearCaches()
         if ns.RebuildZoneSummary then ns.RebuildZoneSummary() end
     end
+    pendingLabels[key] = label or key
     if replanPending then return end
     replanPending = true
+    -- A moment's wait, so dragging a slider re-plans once, with the value you let go at.
     C_Timer.After(0.6, ns.Safe("options", function()
         replanPending = false
-        if ns.state.ready then ns.Refresh(true) end
+        local names = {}
+        for k, l in pairs(pendingLabels) do
+            local v = ns.settings[k]
+            names[#names + 1] = string.format("%s: %s", l, type(v) == "boolean" and (v and "on" or "off") or tostring(v))
+        end
+        pendingLabels = {}
+        table.sort(names)
+        ns.Print("settings changed (" .. table.concat(names, "; ") .. ").")
+        if not ns.state.ready then return end
+        if not ns.settings.shown then
+            ns.Print("the window is closed: Pathwise re-plans when you open it (/pw).")
+            return
+        end
+        ns.Refresh(true)
     end))
+end
+
+---Changes a setting the way the panel does: saves it, says so, and re-plans.
+function Options.Set(key, value, label)
+    ns.settings[key] = value
+    changed(key, label)
 end
 
 -- A template's child region, when the template has one (a table); nil otherwise.
@@ -78,8 +100,7 @@ local function check(key, label, tip, available)
     text:SetText(label)
     tooltip(cb, label, tip)
     cb:SetScript("OnClick", function(self)
-        ns.settings[key] = self:GetChecked() and true or false
-        changed(key)
+        Options.Set(key, self:GetChecked() and true or false, label)
     end)
     controls[#controls + 1] = {refresh = function()
         cb:SetChecked(ns.settings[key] and true or false)
@@ -127,8 +148,7 @@ local function slider(key, label, tip, min, max, step, unit, scale)
         v = math.floor(v / step + 0.5) * step
         value:SetText(v .. (unit or ""))
         if updating then return end
-        ns.settings[key] = v / scale
-        changed(key)
+        Options.Set(key, v / scale, label)
     end)
     controls[#controls + 1] = {refresh = function()
         updating = true

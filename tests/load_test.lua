@@ -735,6 +735,14 @@ do
     pump()
     check(true, "/pw options opens it")
     ns.settings.includePvP = false
+    before = #chat
+    gameTime = gameTime + 10
+    ns.Options.Set("maxDetour", 1000, "Most extra travel")
+    pump()
+    local said = table.concat(chat, "\n", before + 1)
+    check(said:find("settings changed (Most extra travel: 1000)", 1, true) and said:find("plan updated", 1, true)
+        and ns.settings.maxDetour == 1000, "changing a setting in the panel saves it, says so and re-plans")
+    ns.settings.maxDetour = 500
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
