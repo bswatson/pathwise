@@ -716,7 +716,8 @@ local function renderPlan(plan)
     local z = plan.zones
     if z and #z.best > 0 then
         local note = z.moveOn and "time to move on" or string.format("%s: %d left", z.current.name, z.current.count)
-        if section("zones", "Where next", #z.best, note, z.moveOn) then
+        local title = (z.level and z.level > (plan.level or 0)) and ("Where next, at level " .. z.level) or "Where next"
+        if section("zones", title, #z.best, note, z.moveOn) then
             for _, best in ipairs(z.best) do
                 local range = best.minLevel == best.maxLevel and tostring(best.minLevel) or (best.minLevel .. "-" .. best.maxLevel)
                 local extra = {}

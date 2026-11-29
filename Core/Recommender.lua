@@ -2011,6 +2011,7 @@ function Rec.ZoneAdvice(plan, settings)
     end
     local available = currentEntry and currentEntry.count or 0
     return {
+        level = sum.level, -- the level these were picked for: where this route ends
         current = {areaId = current, name = src.ZoneName(current), count = available},
         best = best,
         moveOn = available < settings.moveOnBelow and localWork <= 1,

@@ -333,6 +333,11 @@ local forceAgain = false -- you asked while one was already running: run a full 
 
 local function finishRefresh(job, plan)
     lastRefreshAt = now()
+    -- The route ends at a higher level: work out "Where next" for that level (it re-plans when done).
+    local endLevel = plan and plan.xp and plan.xp.endLevel
+    if endLevel and Rec.zoneSummary and Rec.zoneSummary.level ~= endLevel and ns.RebuildZoneSummary then
+        ns.RebuildZoneSummary(endLevel)
+    end
     if ns.UI and ns.UI.SetBusy then ns.UI.SetBusy(false) end
     if announce and plan then
         announce = false
@@ -409,9 +414,14 @@ function ns.ScheduleRefresh(delay, soon)
     end)
 end
 
-local function rebuildZoneSummary()
+-- "Where next" is for the level you'll be when this route is done (the plan's end level), not the
+-- level you are now: that's when you'll go there.
+local function rebuildZoneSummary(level)
     if not Rec.zoneIndex then return end
-    local level = UnitLevel("player")
+    if type(level) ~= "number" then level = nil end
+    level = level or ns.state.zoneLevel or UnitLevel("player")
+    if level < UnitLevel("player") then level = UnitLevel("player") end
+    ns.state.zoneLevel = level
     ns.RunJob("zone-summary", function() Rec.BuildZoneSummaryAsync(level, ns.settings) end, function(job)
         ns.stats.zoneSummaryMs = job.cpu
         ns.ScheduleRefresh(0.1)
@@ -478,7 +488,7 @@ local function start()
     loadFlightNetwork()
     if ns.UI then ns.UI.Create() end
     ns.Refresh()
-    ns.RunJob("zone-index", Rec.BuildZoneIndexAsync, rebuildZoneSummary)
+    ns.RunJob("zone-index", Rec.BuildZoneIndexAsync, function() rebuildZoneSummary() end)
     ns.RunJob("reward-index", Source.BuildRewardIndexAsync, function() gearChanged() end)
 end
 
@@ -607,7 +617,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
             -- What you can pick up has changed. Give Questie a moment to record it first.
             After(2, function()
                 questStateChanged()
-                if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then rebuildZoneSummary() end
+                if event == "PLAYER_LEVEL_UP" or event == "QUEST_TURNED_IN" then rebuildZoneSummary() end -- same end level, new state
                 ns.ScheduleRefresh(0)
             end)
         else

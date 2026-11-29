@@ -745,6 +745,18 @@ do
     ns.settings.maxDetour = 500
 end
 
+do
+    -- "Where next" is for the level the route ends at.
+    ns.RebuildZoneSummary(12)
+    gameTime = gameTime + 10
+    pump()
+    gameTime = gameTime + 10
+    pump()
+    local endLevel = ns.state.plan.xp and ns.state.plan.xp.endLevel
+    check(endLevel and ns.Recommender.zoneSummary.level == endLevel and ns.state.plan.zones.level == endLevel,
+        "where next settles on the level you'll be when the route is done (" .. tostring(endLevel) .. ")")
+end
+
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
 do
     local base = ns.state.plan
