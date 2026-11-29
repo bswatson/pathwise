@@ -1247,6 +1247,14 @@ do
         {steps = {step("pickup"), step("turnin"), step("turnin")}}, -- 6, then 4
     }}
     check(Rec.LogPeak(route) == 6, "the log's fullest point along the route counts pickups before hand-ins")
+    -- The dungeon's quests are picked up at the end, after three hand-ins have freed room.
+    local dungeonRun = {log = {1, 2, 3, 4}, stops = {
+        {steps = {step("turnin"), step("turnin"), step("turnin")}},
+        {steps = {step("pickup"), step("pickup"), step("dungeon")}},
+    }}
+    check(Rec.LogPeak(dungeonRun) == 4, "quests picked up at the dungeon count only once you get there")
+    dungeonRun.elsewhere = {{steps = {step("pickup"), step("pickup"), step("pickup"), step("pickup")}}}
+    check(Rec.LogPeak(dungeonRun) == 7, "pickups on another continent come at the very end")
     local list = {{score = 5}, {score = 1, attunement = "MC"}, {score = 2}, {score = 9}}
     Rec.DropWorst(list, 2)
     check(#list == 2 and list[1].attunement and list[2].score == 9, "too full: the least worthwhile suggestions go, never attunement steps")

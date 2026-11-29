@@ -732,11 +732,13 @@ function Rec.Suggest(plan, settings)
     -- free), or maxSuggestions when the game doesn't say how big the log is.
     local cap = (fromGame and logMax) and math.max(0, logRoom - (settings.questLogSpare or 2)) or settings.maxSuggestions
     plan.suggestionCap = cap
-    -- Quests picked up on another continent don't use log room now: you take them when you get there.
+    -- Quests picked up on another continent, or at the dungeon you're heading for, don't use log
+    -- room now: you take them when you get there, and by then the route's hand-ins have freed room.
+    -- (Rec.LogPeak checks the whole route in order, so they're counted where they're picked up.)
     local used = 0
     local function take(s)
         keep[#keep + 1] = s
-        if (s.detour or 0) < Geo.CROSS_CONTINENT_COST then used = used + 1 end
+        if (s.detour or 0) < Geo.CROSS_CONTINENT_COST and not s.dungeon then used = used + 1 end
     end
     -- Attunement and dungeon steps take the room first.
     for _, s in ipairs(out) do
@@ -867,7 +869,10 @@ end
 function Rec.LogPeak(plan)
     local count = #(plan.log or {})
     local peak = count
-    for _, stop in ipairs(plan.stops or {}) do
+    local all = {}
+    for _, stop in ipairs(plan.stops or {}) do all[#all + 1] = stop end
+    for _, stop in ipairs(plan.elsewhere or {}) do all[#all + 1] = stop end -- another continent: last
+    for _, stop in ipairs(all) do
         for _, step in ipairs(stop.steps) do
             local kind = step.task.kind
             if kind == "pickup" then
