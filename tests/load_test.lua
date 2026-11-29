@@ -200,11 +200,13 @@ ForeverDungeonJournal_NS = {
     OpenQuestPage = function(name, questId) journalOpened = {name = name, questId = questId} end,
 }
 ForeverDungeonJournalFrame = CreateFrame("Frame")
-local guided
+local guided, guidedStop, guideEnded, sends = nil, nil, nil, 0
 ShortestPathForever = {API = {
     version = 2,
     Estimate = function(fromMap, _, _, toMap) return fromMap == "player" and 42 or 95 end,
-    NavigateRoute = function(owner, stops) guided = {owner = owner, stops = stops}; return true end,
+    NavigateRoute = function(owner, stops) guided = {owner = owner, stops = stops}; sends = sends + 1; guidedStop, guideEnded = 1, nil; return true end,
+    CurrentStop = function(owner) if owner == "Pathwise" and guidedStop then return guidedStop end return nil, "none" end,
+    Ended = function() if guideEnded then return guideEnded, 0 end return nil, "none" end,
 }}
 UnitClass = function() return "Warrior", "WARRIOR" end
 C_Item = {GetItemInfo = function(id) return "Item " .. id, "|Hitem:" .. id .. "|h" end}
@@ -290,6 +292,33 @@ do
     check(removed[2] == 2, "turning it off removes Pathwise's waypoint")
     ns.settings.tomtom = true
     TomTom = nil
+end
+
+-- Shortest Path Forever: once you ask Pathwise to guide you, the route follows the plan.
+do
+    local function stopAt(x, name, questId)
+        return {loc = plan.stops[1].loc, map = 1414, x = x, y = 0.5, steps = {{task = {kind = "pickup", name = name, questId = questId}}}}
+    end
+    local planA = {stops = {stopAt(0.1, "A", 11), stopAt(0.2, "B", 12)}}
+    ns.Waypoint.Update(planA)
+    check(sends == 0, "nothing is handed to Shortest Path Forever until you ask to be guided")
+    check(ns.Waypoint.Guide(planA.stops, 1) and sends == 1 and guided.owner == "Pathwise" and #guided.stops == 2
+        and guided.stops[1].questIDs[1] == 11 and guided.stops[1].title:find("Pick up: A", 1, true),
+        "clicking a stop hands the route over, with each stop's quests")
+    ns.Waypoint.Update(planA)
+    check(sends == 1, "an unchanged plan isn't handed over again")
+    local planB = {stops = {stopAt(0.1, "A", 11), stopAt(0.15, "New on the way", 13), stopAt(0.2, "B", 12)}}
+    ns.Waypoint.Update(planB)
+    check(sends == 2 and #guided.stops == 3 and guided.stops[2].questIDs[1] == 13,
+        "when the plan gains a stop on the way, the route being guided gains it too")
+    guidedStop, guideEnded = nil, "arrived"
+    local planC = {stops = {stopAt(0.3, "C", 14)}}
+    ns.Waypoint.Update(planC)
+    check(sends == 3 and guided.stops[1].questIDs[1] == 14, "at the route's last stop, it carries on with the next plan")
+    guidedStop, guideEnded = nil, "replaced"
+    ns.Waypoint.Update(planA)
+    check(sends == 3 and not ns.Waypoint.Following(), "if you pick somewhere else, Pathwise stops re-routing you")
+    guidedStop, guideEnded = nil, nil
 end
 local runStop, pickedUp
 for _, stop in ipairs(plan.stops) do

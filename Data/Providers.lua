@@ -271,6 +271,24 @@ function Providers.Guide(stops)
     return ok and started == true
 end
 
+---Which of Pathwise's stops Shortest Path Forever is guiding you to now (1, 2, ...), or nil when it
+---isn't guiding a Pathwise route.
+function Providers.GuidedStop()
+    local api = spf()
+    if not api or type(api.CurrentStop) ~= "function" then return nil end
+    local ok, index = pcall(api.CurrentStop, OWNER)
+    return ok and type(index) == "number" and index or nil
+end
+
+---Why Pathwise's route last ended: "arrived" (you reached its last stop), "cancelled", "replaced"
+---(you or another addon chose somewhere else), "cleared", or nil.
+function Providers.GuideEnded()
+    local api = spf()
+    if not api or type(api.Ended) ~= "function" then return nil end
+    local ok, reason = pcall(api.Ended, OWNER)
+    return ok and type(reason) == "string" and reason or nil
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Syndicator
 ---------------------------------------------------------------------------------------------------

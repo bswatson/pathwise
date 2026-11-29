@@ -255,17 +255,10 @@ local function placeText(loc)
 end
 
 ---Guides you from stop `first` onward, on request (a click). Pathwise itself never draws arrows:
----Shortest Path Forever does the guiding when it is loaded, else TomTom gets a waypoint.
+---Shortest Path Forever does the guiding when it is loaded (and keeps getting the route as the plan
+---changes, see UI/Waypoint.lua), else TomTom gets a waypoint.
 local function guideFrom(stops, first)
-    local route = {}
-    for i = first, math.min(#stops, ns.settings.maxStops) do
-        local s = stops[i]
-        if not s.map then break end
-        local questIDs = {}
-        for _, step in ipairs(s.steps) do questIDs[#questIDs + 1] = step.task.questId end
-        route[#route + 1] = {map = s.map, x = s.x, y = s.y, title = "Pathwise stop " .. i, questIDs = questIDs}
-    end
-    return ns.Providers.Guide(route)
+    return ns.Waypoint.Guide(stops, first)
 end
 
 local function setWaypoint(loc, title)

@@ -1,53 +1,144 @@
--- Pathwise: keeps a TomTom waypoint on your next stop, when TomTom is installed.
--- Pathwise still plans the route; TomTom only draws the arrow. The waypoint moves on as stops are
--- done. Only Pathwise's own waypoint is ever removed: ones you set yourself are left alone.
+-- Pathwise: hands your route to the addons that draw the way there.
+--
+-- Shortest Path Forever: when you click a stop, Pathwise hands it the route from there on. While it is
+-- guiding that route, every new plan is handed over again, so the route always matches the plan: stops
+-- the plan adds (a follow-up quest you'll pick up on the way, a quest that just became doable) join it,
+-- and stops it drops leave it. Shortest Path Forever keeps its place when nothing really moved. When you
+-- reach the route's last stop, the route goes on with the next plan's stops. If you cancel it, or pick
+-- somewhere else, Pathwise stops handing it routes until you click a stop again.
+--
+-- TomTom (optional): a waypoint on your next stop, moved on as stops are done. Only Pathwise's own
+-- waypoint is ever removed: ones you set yourself are left alone.
 local _, ns = ...
 
 local Waypoint = {}
 ns.Waypoint = Waypoint
 
-local current -- {uid = TomTom's handle, key = what it points at}
+local VERBS = {pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon"}
 
-local function available()
-    return type(TomTom) == "table" and type(TomTom.AddWaypoint) == "function"
-end
-
-function Waypoint.Clear()
-    if current and available() and type(TomTom.RemoveWaypoint) == "function" then
-        pcall(TomTom.RemoveWaypoint, TomTom, current.uid)
-    end
-    current = nil
-end
-
----"Pick up: Wanted: Gnoll Leaders (+1 more)".
-local function titleFor(stop)
+---"Pathwise - Hand in: Wanted: Gnoll Leaders (+1 more)".
+function Waypoint.Title(stop)
     local first = stop.steps and stop.steps[1]
     if not first then return "Pathwise: next stop" end
     local t = first.task
-    local verb = ({pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon"})[t.kind] or "Go"
-    local title = "Pathwise - " .. verb .. ": " .. tostring(t.name or "?")
+    local title = "Pathwise - " .. (VERBS[t.kind] or "Go") .. ": " .. tostring(t.name or "?")
     if #stop.steps > 1 then title = title .. " (+" .. (#stop.steps - 1) .. " more)" end
     return title
 end
 
----Points TomTom at the plan's first stop. Does nothing when the stop hasn't changed.
-function Waypoint.Update(plan)
-    if not available() then return end
-    if not ns.settings.tomtom or not plan or plan.error then return Waypoint.Clear() end
-    local stop = plan.stops and plan.stops[1]
-    if not stop or not stop.loc then return Waypoint.Clear() end
+---A stop as a map id and 0-1 coordinates.
+local function mapPoint(stop)
+    if not stop or not stop.loc then return nil end
     local map = stop.map or ns.Source.UiMapFor(stop.loc.areaId)
     local x, y = stop.x, stop.y
     if not x then
         local zx, zy = ns.Source.ToZone(stop.loc)
         if zx then x, y = zx / 100, zy / 100 end
     end
-    if not map or not x then return Waypoint.Clear() end
-    local title = titleFor(stop)
+    if map and x then return map, x, y end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Shortest Path Forever
+---------------------------------------------------------------------------------------------------
+
+local following = false -- you asked Pathwise to guide you, and haven't cancelled it
+local sentKey           -- what was last handed over, so an unchanged plan isn't sent again
+
+---The plan's stops from `first` on, as Shortest Path Forever takes them.
+function Waypoint.Route(stops, first)
+    local route = {}
+    for i = first or 1, math.min(#stops, ns.settings.maxStops) do
+        local s = stops[i]
+        local map, x, y = mapPoint(s)
+        if not map then break end
+        local questIDs, seen = {}, {}
+        for _, step in ipairs(s.steps or {}) do
+            local id = step.task.questId
+            if id and not seen[id] then seen[id] = true; questIDs[#questIDs + 1] = id end
+        end
+        route[#route + 1] = {map = map, x = x, y = y, title = Waypoint.Title(s), questIDs = questIDs}
+    end
+    return route
+end
+
+local function routeKey(route)
+    local parts = {}
+    for i, p in ipairs(route) do
+        parts[i] = string.format("%d:%.3f:%.3f:%s:%s", p.map, p.x, p.y, p.title, table.concat(p.questIDs, ","))
+    end
+    return table.concat(parts, "|")
+end
+
+local function send(route)
+    if #route == 0 or not ns.Providers.Guide(route) then return false end
+    sentKey = routeKey(route)
+    return true
+end
+
+---Guides you from stop `first` on (a click on a stop). Returns false when Shortest Path Forever isn't
+---there to do it.
+function Waypoint.Guide(stops, first)
+    if not send(Waypoint.Route(stops, first)) then return false end
+    following = true
+    return true
+end
+
+function Waypoint.Following() return following end
+
+---After each plan: keep the route Shortest Path Forever is guiding the same as the plan.
+function Waypoint.Sync(plan)
+    if not following or not plan or plan.error or not plan.stops then return end
+    local guided = ns.Providers.GuidedStop()
+    if not guided then
+        local reason = ns.Providers.GuideEnded()
+        -- You reached the last stop: carry on with the new plan. Anything else ended it on purpose.
+        if reason ~= "arrived" then
+            following, sentKey = false, nil
+            return
+        end
+        sentKey = nil
+    end
+    local route = Waypoint.Route(plan.stops, 1)
+    if #route == 0 or routeKey(route) == sentKey then return end
+    send(route)
+end
+
+---------------------------------------------------------------------------------------------------
+-- TomTom
+---------------------------------------------------------------------------------------------------
+
+local current -- {uid = TomTom's handle, key = what it points at}
+
+local function hasTomTom()
+    return type(TomTom) == "table" and type(TomTom.AddWaypoint) == "function"
+end
+
+function Waypoint.Clear()
+    if current and hasTomTom() and type(TomTom.RemoveWaypoint) == "function" then
+        pcall(TomTom.RemoveWaypoint, TomTom, current.uid)
+    end
+    current = nil
+end
+
+---Points TomTom at the plan's first stop. Does nothing when the stop hasn't changed.
+function Waypoint.UpdateTomTom(plan)
+    if not hasTomTom() then return end
+    if not ns.settings.tomtom or not plan or plan.error then return Waypoint.Clear() end
+    local stop = plan.stops and plan.stops[1]
+    local map, x, y = mapPoint(stop)
+    if not map then return Waypoint.Clear() end
+    local title = Waypoint.Title(stop)
     local key = string.format("%d:%.3f:%.3f:%s", map, x, y, title)
     if current and current.key == key then return end
     Waypoint.Clear()
     local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x, y,
         {title = title, from = "Pathwise", persistent = false, minimap = true, world = true, crazy = true})
     if ok and uid then current = {uid = uid, key = key} end
+end
+
+---Called with every new plan.
+function Waypoint.Update(plan)
+    Waypoint.Sync(plan)
+    Waypoint.UpdateTomTom(plan)
 end
