@@ -1537,6 +1537,22 @@ do
     check(not Rec.IsEscort({text = "Explore the Ruins", need = {kind = "event"}}), "exploring isn't an escort")
 end
 
+print("Kodo Roundup: each kodo is a round trip to Smeed")
+do
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [5561] = {name = "Kodo Roundup", level = 34, finisher = {P(300, 0)}},
+    }}
+    world.log = {logEntry(5561, "Kodo Roundup", 0, {{index = 1, text = "Kodos Tamed", done = false, progress = "1/5",
+        remaining = 4, need = {kind = "event"}, points = {P(0, 0), P(5, 5), P(10, 0)}}})}
+    ns.Source = fakeSource(world)
+    local t = byId((Rec.BuildTasks(world.log, world.player, 37, settings({followUpDepth = 0}))))
+    local obj, turnin = t["5561:obj1"], t["5561:turnin"]
+    check(obj and obj.shuttle and obj.shuttle.yards > 250, "its work is round trips to the quest's NPC")
+    check(turnin and turnin.follows == "5561:obj1", "and it's handed in straight after the last one")
+    local _, _, secs = Rec.StepXP(obj, 37, 20)
+    check(secs >= 4 * 2 * 250 / 7, "four kodos to go: four round trips of walking (" .. math.floor(secs) .. " s)")
+end
+
 print("A hand-in in a zone whose mobs are far above you waits until you're closer to their level")
 do
     local HIGH = 16651

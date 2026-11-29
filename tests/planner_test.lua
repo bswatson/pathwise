@@ -248,5 +248,43 @@ do
     check(joined, "and the route knows nothing may go between them")
 end
 
+print("A pickup where you're standing comes first")
+do
+    -- You stand by Smeed (Kodo Roundup) at (0,0). Its kodos are at (-300,0); Bone Collector's giver is
+    -- far north at (100,-800), and its bones are by the kodos. The shortest route goes north first and
+    -- comes back past Smeed for the pickup; you'd rather take it now.
+    local tasks = {
+        {id = "K:pickup", kind = "pickup", candidates = {P(40, 30)}},
+        {id = "K:obj1", kind = "objective", candidates = {P(-300, 0)}, after = {"K:pickup"}},
+        {id = "K:turnin", kind = "turnin", candidates = {P(40, 30)}, after = {"K:obj1"}},
+        {id = "B:pickup", kind = "pickup", candidates = {P(100, -800)}},
+        {id = "B:obj1", kind = "objective", candidates = {P(-320, 40)}, after = {"B:pickup"}},
+        {id = "B:turnin", kind = "turnin", candidates = {P(100, -800)}, after = {"B:obj1"}},
+    }
+    local route = Planner.Plan(P(0, 0), tasks)
+    local pos, ids = order(route)
+    check(pos["K:pickup"] == 1, "Kodo Roundup is picked up before heading off (" .. ids .. ")")
+    -- Even when the shortest route would pass by again later: take it while you're here.
+    route = Planner.Plan(P(0, 0), {
+        {id = "K:pickup", kind = "pickup", candidates = {P(60, 0)}},
+        {id = "A:obj1", kind = "objective", candidates = {P(-500, 0)}},
+        {id = "A:turnin", kind = "turnin", candidates = {P(700, 0)}, after = {"A:obj1"}},
+    })
+    pos, ids = order(route)
+    check(pos["K:pickup"] == 1, "taken now, not on the way back (" .. ids .. ")")
+end
+
+print("A shuttle quest's hand-in comes straight after its work")
+do
+    local tasks = {
+        {id = "K:obj1", kind = "objective", candidates = {P(-300, 0)}},
+        {id = "K:turnin", kind = "turnin", candidates = {P(0, 0)}, after = {"K:obj1"}, follows = "K:obj1"},
+        {id = "X:obj1", kind = "objective", candidates = {P(-250, 50)}},
+    }
+    local route = Planner.Plan(P(-400, 0), tasks)
+    local pos, ids = order(route)
+    check(pos["K:turnin"] == pos["K:obj1"] + 1, "the last kodo is walked in and handed in at once (" .. ids .. ")")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

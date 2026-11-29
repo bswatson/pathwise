@@ -18,6 +18,8 @@ First public release.
 - Escort quests are done straight after you pick them up, with nothing planned in between.
 - Hand-ins and quest givers in zones whose mobs are 4+ levels above you wait under Not now (towns
   with a flight master are fine).
+- Quests picked up or handed in where you're standing come first.
+- Kodo Roundup is planned as five round trips to Smeed, handed in straight after the last kodo.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.

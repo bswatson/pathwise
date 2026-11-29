@@ -259,6 +259,35 @@ local function reverse(start, route, present)
     return improved
 end
 
+-- A pickup or hand-in where you're standing is done first: it costs nothing now, and leaving it for
+-- later means coming back (or, for a pickup, not having the quest while you're among its mobs).
+local HERE = 100
+local function hereFirst(start, route, present)
+    local moved = 0
+    local i = 1
+    while i <= #route do
+        local step = route[i]
+        local k = step.task.kind
+        if i > moved + 1 and (k == "pickup" or k == "turnin") and not step.task.follows
+            and not Planner.Joined(route, i + 1) and step.loc.inst == start.inst
+            and Geo.Straight(start, step.loc) <= HERE then
+            local candidate = {}
+            for j = 1, moved do candidate[#candidate + 1] = route[j] end
+            candidate[#candidate + 1] = step
+            for j = moved + 1, #route do if j ~= i then candidate[#candidate + 1] = route[j] end end
+            if isValid(candidate, present) then
+                route = candidate
+                moved = moved + 1
+            end
+        elseif i == moved + 1 and (k == "pickup" or k == "turnin") and step.loc.inst == start.inst
+            and Geo.Straight(start, step.loc) <= HERE then
+            moved = moved + 1
+        end
+        i = i + 1
+    end
+    return route
+end
+
 ---@param start table point where the player is now
 ---@param tasks table[] tasks (see top of file); tasks without candidates are ignored
 ---@return table[] route
@@ -298,6 +327,7 @@ function Planner.Plan(start, tasks)
     end
     if winner then route = improve(route) end
     dist = Geo.Distance
+    route = hereFirst(start, route, present)
 
     local prev = start
     for i = 1, #route do

@@ -329,6 +329,10 @@ local function tags(t)
     if t.times then out[#out + 1] = c("white", "x" .. t.times) end
     if t.unlockedAt then out[#out + 1] = c("new", "at level " .. t.unlockedAt) end
     if t.source then out[#out + 1] = c("blue", t.source) end
+    if t.shuttle then
+        out[#out + 1] = c("blue", string.format("%s trip%s to %s and back", tostring(t.remaining or 1),
+            (t.remaining or 1) == 1 and "" or "s", t.shuttle.to or "the quest giver"))
+    end
     local f = t.farmPart
     if f then
         out[#out + 1] = c("blue", f.of == 1 and string.format("farm %d here", f.total)

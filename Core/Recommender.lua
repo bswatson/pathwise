@@ -348,6 +348,25 @@ end
 -- Adds the tasks for a quest you do not have yet (a follow-up, or a suggested pickup), chained after
 -- `afterId` when given. `pickupOnly` plans just the pickup: an attunement step you should collect now
 -- even though its work (a dungeon, say) is not something to route through solo.
+-- Quests whose objective is done one unit at a time, each taken back to the quest's NPC: Kodo
+-- Roundup tames one kodo, walks it to Smeed Scrabblescrew, and goes back for the next (5 times).
+-- The work time counts every round trip, and the hand-in comes straight after (you end there).
+Rec.SHUTTLE_QUESTS = {[5561] = true}
+
+-- Marks a shuttle quest's objective (see above) and ties its hand-in to it.
+local function markShuttle(tasks, questId, turnin)
+    if not Rec.SHUTTLE_QUESTS[questId] or not turnin then return end
+    local objs = {}
+    for _, t in ipairs(tasks) do
+        if t.kind == "objective" and t.questId == questId and t.candidates and t.candidates[1] then objs[#objs + 1] = t end
+    end
+    for _, t in ipairs(objs) do
+        local from, to = t.candidates[1], turnin.candidates[1]
+        t.shuttle = {yards = (from and to and from.inst == to.inst) and Geo.Straight(from, to) or 0, to = turnin.who}
+    end
+    if #objs == 1 then turnin.follows = objs[1].id end
+end
+
 ---Is this objective an escort (or anything else that starts when you take the quest)?
 function Rec.IsEscort(o)
     if not o or not o.need or o.need.kind ~= "event" then return false end
@@ -445,6 +464,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             id = turninId, kind = "turnin", questId = questId, name = name, projected = true,
             candidates = finishers, after = deps, who = src.FinisherName(questId),
         }
+        markShuttle(tasks, questId, tasks[#tasks])
     end
     if depth > 1 and #finishers > 0 then
         for _, nextId in ipairs(src.FollowUps(questId, ctx.level)) do
@@ -559,6 +579,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                     candidates = finishers, after = deps, who = src.FinisherName(id),
                     offRoute = #verdict.offRoute > 0 and verdict.offRoute or nil,
                 }
+                markShuttle(tasks, id, tasks[#tasks])
                 if settings.followUpDepth > 0 then
                     for _, nextId in ipairs(src.FollowUps(id, level)) do
                         addProjected(tasks, ctx, nextId, turninId, q.name, settings.followUpDepth)
@@ -1923,6 +1944,10 @@ function Rec.StepXP(t, level, perKill)
     if need and need.kind == "talk" then return 0, 0, Rec.SECONDS_PER_TALK, 0 end
     if t.bought then return 0, 0, Rec.SECONDS_PER_TALK, 0 end -- from a vendor or the Auction House
     if t.escort then return 0, 0, Rec.SECONDS_PER_ESCORT, 0 end
+    if t.shuttle then
+        -- Each one is a round trip to the quest's NPC.
+        return 0, 0, n * (2 * t.shuttle.yards / Geo.groundSpeed + Rec.SECONDS_PER_PICKUP), 0
+    end
     if need and need.kind == "kill" then
         local mob = lowestLevelMob(need.mobs, level)
         return 0, mob and n * Rec.MobXP(mob.maxLevel, level, mob.elite) or 0, n * perKill, n
