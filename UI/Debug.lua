@@ -163,6 +163,23 @@ function Debug.Text(plan)
     for i = 1, math.min(#rows, MAX_NEARBY) do add(rows[i].text) end
     if #rows > MAX_NEARBY then add(string.format("  ...and %d more", #rows - MAX_NEARBY)) end
 
+    -- Flight masters on this continent: known or not, and what learning each would cost.
+    if Source.FlightMasters and plan.route then
+        add("")
+        add(string.format("== Flight masters on this continent (learn on the way: %s, up to %s yd extra)",
+            s.learnFlightPaths and "on" or "off", tostring(s.flightPathDetour)))
+        for _, fm in ipairs(Source.FlightMasters()) do
+            if plan.player and fm.loc.inst == plan.player.inst then
+                local known = ns.Flights.Knows(fm.loc)
+                local _, cost = Rec.InsertionCost(plan.player, plan.route, fm.loc)
+                local loc = {x = fm.loc.x, y = fm.loc.y, inst = fm.loc.inst, areaId = fm.loc.areaId}
+                add(string.format("  %s at %s: %s, %s yd extra", fm.name, place(loc),
+                    known == true and "known" or known == false and "not known" or "can't tell",
+                    yd(cost)))
+            end
+        end
+    end
+
     add("")
     add("== Quest log (" .. #(plan.log or {}) .. ")")
     for _, q in ipairs(plan.log or {}) do

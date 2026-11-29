@@ -44,6 +44,7 @@ end
 
 local following = false -- you asked Pathwise to guide you, and haven't cancelled it
 local sentKey           -- what was last handed over, so an unchanged plan isn't sent again
+local anchorId          -- the first step of the stop you clicked, when it wasn't stop 1: guidance starts there
 
 Waypoint.MAX_ROUTE = 64 -- the most stops Shortest Path Forever takes in one route
 
@@ -79,11 +80,44 @@ local function send(route)
     return true
 end
 
+local function stepKey(step)
+    local t = step and step.task
+    if not t then return nil end
+    return t.id or (tostring(t.kind) .. ":" .. tostring(t.questId) .. ":" .. tostring(t.name))
+end
+
+-- Which stop guidance starts at: the one you clicked, for as long as it's in the plan; stop 1 otherwise.
+local function startIndex(stops, forget)
+    if not anchorId then return 1 end
+    for i, stop in ipairs(stops) do
+        for _, step in ipairs(stop.steps or {}) do
+            if stepKey(step) == anchorId then return i end
+        end
+    end
+    -- Done (or no longer planned): back to the start of the route. Only a new plan decides that.
+    if forget then anchorId = nil end
+    return 1
+end
+
+---The stop guidance starts at now (1 unless you clicked a later one), or nil when not guiding.
+function Waypoint.GuidedFrom(stops)
+    if not following then return nil end
+    return startIndex(stops or {})
+end
+
 ---Guides you from stop `first` on (a click on a stop). Returns false when Shortest Path Forever isn't
----there to do it.
+---there to do it. Starting past stop 1 skips the stops before it, and says so.
 function Waypoint.Guide(stops, first)
+    first = first or 1
     if not send(Waypoint.Route(stops, first)) then return false end
     following = true
+    local stop = stops[first]
+    anchorId = first > 1 and stop and stop.steps and stepKey(stop.steps[1]) or nil
+    if first > 1 then
+        ns.Print(string.format("guiding from stop %d; %s skipped. Click stop 1 to guide the whole route.",
+            first, first == 2 and "stop 1" or ("stops 1-" .. (first - 1))))
+    end
+    if ns.UI and ns.UI.Render then ns.UI.Render() end
     return true
 end
 
@@ -102,7 +136,7 @@ function Waypoint.Sync(plan)
         end
         sentKey = nil
     end
-    local route = Waypoint.Route(plan.stops, 1)
+    local route = Waypoint.Route(plan.stops, startIndex(plan.stops, true))
     if #route == 0 or routeKey(route) == sentKey then return end
     send(route)
 end

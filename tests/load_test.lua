@@ -364,6 +364,22 @@ do
     ns.Waypoint.Update(planA)
     check(sends == 3 and not ns.Waypoint.Following(), "if you pick somewhere else, Pathwise stops re-routing you")
     guidedStop, guideEnded = nil, nil
+    -- Clicking stop 2 of 3: guidance starts there, says what it skips, and stays there on re-plans
+    -- until that stop is done.
+    local before = #chat
+    local planD = {stops = {stopAt(0.1, "A", 11), stopAt(0.15, "B", 13), stopAt(0.2, "C", 12)}}
+    check(ns.Waypoint.Guide(planD.stops, 2) and guided.stops[1].questIDs[1] == 13
+        and table.concat(chat, "\n", before + 1):find("stop 1 skipped", 1, true),
+        "clicking stop 2 guides from it, and says stop 1 is skipped")
+    planD.stops[3] = stopAt(0.25, "C moved", 12)
+    ns.Waypoint.Update(planD)
+    check(guided.stops[1].questIDs[1] == 13 and ns.Waypoint.GuidedFrom(planD.stops) == 2,
+        "a re-plan keeps guiding from the stop you clicked")
+    local planE = {stops = {stopAt(0.1, "A", 11), stopAt(0.2, "C", 12)}}
+    ns.Waypoint.Update(planE)
+    check(guided.stops[1].questIDs[1] == 11 and ns.Waypoint.GuidedFrom(planE.stops) == 1,
+        "once that stop is done, guidance covers the route from the start again")
+    guidedStop, guideEnded = nil, nil
     local many = {}
     for i = 1, 70 do many[i] = stopAt(i / 100, "S" .. i, 3000 + i) end
     check(#ns.Waypoint.Route(many, 1) == 64 and #ns.Waypoint.Route(many, 20) == 51,

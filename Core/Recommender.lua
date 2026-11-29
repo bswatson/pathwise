@@ -710,6 +710,22 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
     return added
 end
 
+---Where a stop at `loc` would add the least travel to the route, and how much: index, yards.
+function Rec.InsertionCost(start, route, loc)
+    local function d(a, b)
+        if a.inst ~= b.inst then return Geo.CROSS_CONTINENT_COST end
+        return Geo.Straight(a, b)
+    end
+    local bestAt, bestCost
+    for i = 1, #route + 1 do
+        local prev = i == 1 and start or route[i - 1].loc
+        local nextLoc = route[i] and route[i].loc
+        local cost = d(prev, loc) + (nextLoc and (d(loc, nextLoc) - d(prev, nextLoc)) or 0)
+        if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
+    end
+    return bestAt, bestCost
+end
+
 Rec.FLIGHT_PATH_DETOUR = 300 -- yards: learn a new flight path when it costs at most this much extra walking
 
 ---Adds a "learn the flight path" step for each flight master you don't know yet that's close to the
@@ -726,13 +742,7 @@ function Rec.AddFlightPaths(plan, settings, masters)
     end
     local added = 0
     for _, fm in ipairs(masters) do
-        local bestAt, bestCost
-        for i = 1, #route + 1 do
-            local prev = i == 1 and plan.player or route[i - 1].loc
-            local nextLoc = route[i] and route[i].loc
-            local cost = d(prev, fm.loc) + (nextLoc and (d(fm.loc, nextLoc) - d(prev, nextLoc)) or 0)
-            if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
-        end
+        local bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc)
         if bestCost and bestCost <= limit then
             table.insert(route, bestAt, {loc = fm.loc, task = {id = "fp:" .. fm.id, kind = "flightpath", name = fm.name,
                 who = fm.name}})

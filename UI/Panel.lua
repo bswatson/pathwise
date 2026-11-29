@@ -615,6 +615,15 @@ local function renderPlan(plan)
     -- Every stop of the route, in legs: stops close together are one area, under a header saying
     -- where it is, how many stops and quests, and how long. Fold an area to see the whole route at a
     -- glance; the first two are open.
+    -- Guidance started past stop 1: say which stops it skips, and offer the whole route.
+    local from = ns.Waypoint and ns.Waypoint.GuidedFrom(stops)
+    if from and from > 1 then
+        addRow({text = c("warn", string.format("Guiding from stop %d: %s skipped.", from,
+            from == 2 and "stop 1" or ("stops 1-" .. (from - 1)))),
+            right = c("blue", "Guide all"), height = 16,
+            tooltip = {"Shortest Path Forever is guiding you from the stop you clicked.", "Click to guide the whole route from stop 1."},
+            onClick = function() guideFrom(stops, 1) end})
+    end
     levelUpAt = {}
     for _, u in ipairs(plan.xp and plan.xp.levelUps or {}) do levelUpAt[u.stop] = u.level end
     local legs = UI.Legs(stops)

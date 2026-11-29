@@ -467,12 +467,13 @@ local auctionHouses
 ---World points of the auction houses you can use.
 function Source.AuctionHouses()
     if auctionHouses then return auctionHouses end
-    auctionHouses = {}
+    local houses = {}
     for _, id in ipairs(AUCTIONEERS) do
         local info = Source.NpcInfo(id)
-        if info and info.friendly then npcPoints(id, auctionHouses) end
+        if info and info.friendly then npcPoints(id, houses) end
     end
-    return auctionHouses
+    if #houses > 0 then auctionHouses = houses end
+    return houses
 end
 
 ---A repeatable quest you can't accept, only hand in once you carry its items (Fish in a Bucket,
@@ -506,15 +507,17 @@ local flightMasters
 ---The flight masters of your side (and neutral ones): {id, name, loc} each.
 function Source.FlightMasters()
     if flightMasters then return flightMasters end
-    flightMasters = {}
+    local list = {}
     for _, id in ipairs(FLIGHT_MASTERS) do
         local info = Source.NpcInfo(id)
         if info and info.friendly then
             local pts = npcPoints(id, {})
-            if pts[1] then flightMasters[#flightMasters + 1] = {id = id, name = info.name, loc = pts[1]} end
+            if pts[1] then list[#list + 1] = {id = id, name = info.name, loc = pts[1]} end
         end
     end
-    return flightMasters
+    -- Keep it only once it found some: early on, your faction may not be known yet.
+    if #list > 0 then flightMasters = list end
+    return list
 end
 
 ---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
