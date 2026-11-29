@@ -110,7 +110,9 @@ local npcs = {
     [200] = {name = "Wolf", spawns = {[12] = {{50, 62}, {51, 62}, {50, 63}}}, zoneID = 12},
     [300] = {name = "Deadmire", spawns = {[12] = {{60, 70}}}, zoneID = 12, minLevel = 45, maxLevel = 45, rank = 1},
     [400] = {name = "Demon Spirit", spawns = {[12] = {{55, 26}}}, zoneID = 12, minLevel = 9, maxLevel = 9}, -- no faction
-    [401] = {name = "Jinar'Zillen", spawns = {[12] = {{22, 73}}}, zoneID = 12, friendlyToFaction = "H"},
+    [401] = {name = "Jinar'Zillen", spawns = {[12] = {{22, 73}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 3},
+    [402] = {name = "Magrami Spectre", spawns = {[12] = {{64, 91}}}, zoneID = 12, friendlyToFaction = "AH"}, -- hostile, oddly marked
+    [403] = {name = "Montarr", spawns = {[12] = {{30, 30}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 4},
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
 LibQuestieDB = {
@@ -120,7 +122,8 @@ LibQuestieDB = {
     Item = {
         Get = function(id, key)
             local items = {[9001] = {name = "Sturdy Shield", questRewards = {2}},
-                [13542] = {name = "Demon Box", npcDrops = {400}}, [13546] = {name = "Bloodbelly Fish", npcDrops = {401}}}
+                [13542] = {name = "Demon Box", npcDrops = {400}}, [13546] = {name = "Bloodbelly Fish", npcDrops = {401}},
+                [15849] = {name = "Ghost-o-plasm", npcDrops = {402}}, [3357] = {name = "Liferoot", objectDrops = {2041}, vendors = {403}}}
             return items[id] and items[id][key]
         end,
         GetAllIds = function() return {9001} end,
@@ -630,6 +633,11 @@ do
     check(#box.drops == 1 and box.drops[1].name == "Demon Spirit", "a hostile mob with no faction still drops the item")
     local fish = ns.Source.Requirement("item", 13546)
     check(#fish.drops == 0, "a friendly quest giver isn't a mob that drops it")
+    local ghost = ns.Source.Requirement("item", 15849)
+    check(#ghost.drops == 1, "a hostile spirit Questie marks friendly to both sides still drops it")
+    local root = ns.Source.Requirement("item", 3357)
+    local pts = ns.Source.VendorPoints(root)
+    check(#root.vendors == 1 and #pts == 1 and math.abs(pts[1].x - 300) < 1, "an item's vendors and where they stand")
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.

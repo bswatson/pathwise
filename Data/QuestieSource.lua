@@ -412,8 +412,10 @@ function Source.NpcInfo(npcId)
                 friendly = QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction")),
                 -- Questie calls an NPC with no faction at all "friendly" (most hostile mobs have none);
                 -- only one marked friendly to your side is a quest giver rather than something to fight.
-                friendlyNpc = (function(ftf) return ftf ~= nil and QDB.IsFriendlyToPlayer(ftf) end)(
-                    DB.Npc.Get(npcId, "friendlyToFaction"))}
+                -- A quest giver or vendor (it has something to talk about), not just "friendly": Questie
+                -- marks some hostile spirits friendly to both sides.
+                friendlyNpc = (DB.Npc.Get(npcId, "npcFlags") or 0) > 0
+                    and QDB.IsFriendlyToPlayer(DB.Npc.Get(npcId, "friendlyToFaction"))}
         else
             v = false
         end
@@ -429,6 +431,13 @@ local function npcList(ids)
         local info = Source.NpcInfo(id)
         if info then out[#out + 1] = info end
     end
+    return out
+end
+
+---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
+function Source.VendorPoints(need)
+    local out = {}
+    for _, npc in ipairs(need and need.vendors or {}) do npcPoints(npc.id, out) end
     return out
 end
 

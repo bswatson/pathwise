@@ -80,11 +80,10 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         -- The reward of another quest you can do (Bloodbelly Fish from Fish in a Bucket): do that one.
         local via = Rec.SourceQuest(need, level, settings)
         if via then return {status = "ok", viaQuest = via} end
-        if #need.vendors > 0 or need.containers > 0 then return {status = "ok"} end
+        local blocked
         if need.objects > 0 then
             -- Herb and ore nodes need Herbalism or Mining, high enough; anything else on the ground is free.
             local gathering = ns.Gathering
-            local blocked
             for _, objectName in ipairs(gathering and need.objectNames or {}) do
                 local profession, skill = gathering.NodeNeed(objectName)
                 if not profession then return {status = "ok"} end
@@ -95,8 +94,13 @@ function Rec.JudgeObjective(need, level, settings, remaining)
                     or string.format("%s needs %s %d", objectName, profession, skill)}
             end
             if not blocked then return {status = "ok"} end
-            fromMobs = fromMobs or blocked
         end
+        -- Sold by a vendor of your side: go and buy it (the route goes to the vendor, not the herbs).
+        if #need.vendors > 0 then
+            return {status = "ok", via = "vendor", reason = "buy " .. name .. " from " .. tostring(need.vendors[1].name)}
+        end
+        if need.containers > 0 then return {status = "ok"} end
+        if blocked then fromMobs = fromMobs or blocked end
         local market = M()
         local profession = market and market.CraftedBy(need.itemId)
         if profession then return {status = "craft", reason = "craft " .. name .. " (" .. profession .. ")"} end
@@ -248,8 +252,8 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     local objTasks, far = {}, false
     local viaDeps = {}
     for i, o in ipairs(objectives) do
-        local c = candidatesFor(o.points, anchor)
         local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
+        local c = candidatesFor(jv and jv.via == "vendor" and src.VendorPoints(o.need) or o.points, anchor)
         if jv and jv.viaQuest then
             local units = Rec.ObjectiveCount(questId, o, #objectives)
             viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name, pickupId)
@@ -331,9 +335,9 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
             if q.complete ~= 1 then
                 for _, o in ipairs(q.objectives) do
                     if not o.done then
-                        local c = candidatesFor(o.points, player)
                         local jv = Rec.JudgeObjective(o.need, level, settings, o.remaining)
                         local judged = jv.status
+                        local c = candidatesFor(jv.via == "vendor" and src.VendorPoints(o.need) or o.points, player)
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end
@@ -354,6 +358,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                                 id = tid, kind = "objective", questId = id, name = q.name,
                                 text = o.text, progress = o.progress, candidates = c,
                                 need = o.need, remaining = o.remaining,
+                                source = jv.via == "vendor" and jv.reason or nil, -- "buy Liferoot from Kixxle"
                             }
                             deps[#deps + 1] = tid
                         else

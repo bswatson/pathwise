@@ -799,6 +799,21 @@ do
     local s = settings()
     local v = Rec.JudgeObjective(gathered("Liferoot", {"Liferoot"}), 36, s)
     check(v.status == "skill" and v.reason == "Liferoot needs Herbalism 150", "an herb without Herbalism: " .. tostring(v.reason))
+    local sold = gathered("Liferoot", {"Liferoot"})
+    sold.vendors = {{id = 4878, name = "Montarr"}}
+    v = Rec.JudgeObjective(sold, 36, s)
+    check(v.status == "ok" and v.via == "vendor" and v.reason:find("Montarr", 1, true),
+        "an herb you can't gather but a vendor sells: buy it (" .. tostring(v.reason) .. ")")
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [2301] = {name = "Cyclonian", level = 37, finisher = {P(50, 0)}, objectives = {}}}}
+    ns.Source = fakeSource(world)
+    ns.Source.VendorPoints = function() return {P(3000, 0)} end
+    local log = {logEntry(2301, "Cyclonian", 0, {{index = 1, text = "Liferoot", done = false, need = sold,
+        remaining = 8, points = {P(200, 0)}}})}
+    log[1].level = 37
+    local tasks = byId(Rec.BuildTasks(log, world.player, 37, s))
+    check(tasks["2301:obj1"] and tasks["2301:obj1"].candidates[1].x == 3000,
+        "the route goes to the vendor, not to herbs you can't pick")
     check(Rec.JudgeObjective(gathered("Iron Ore", {"Iron Deposit"}), 36, s).status == "ok", "an Iron Deposit with Mining 150 is fine")
     v = Rec.JudgeObjective(gathered("Mithril Ore", {"Mithril Deposit"}), 36, s)
     check(v.status == "skill" and v.reason:find("you have 150"), "a Mithril Deposit at Mining 150 is too high: " .. tostring(v.reason))
