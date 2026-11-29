@@ -395,6 +395,18 @@ do
     runCoroutine(Rec.BuildZoneSummaryAsync, 11, settings())
     check(Rec.zoneSummary.zones[1].areaId == ZONE_FAR and Rec.zoneSummary.zones[1].xp == 2350,
         "where next ranks zones by the XP their quests pay at that level, not how many there are")
+    -- Levelling inside the zone: once the first quest takes you to 12, a level 6 quest pays 80%.
+    local base = {[31] = {6, 9000}, [32] = {6, 1000}}
+    ns.Source.QuestXPAt = function(id, L)
+        local q, b = base[id][1], base[id][2]
+        return b * math.max(5, math.min(10, 2 * (q - L) + 20)) / 10
+    end
+    ns.Source.NeedsFromDB = function() return {} end
+    ns.Source.ObjectiveUnits = function() return 0 end
+    Rec.ClearCaches()
+    local xp, secs, endLevel = Rec.ZoneRun({{questId = 31, qLevel = 6}, {questId = 32, qLevel = 6}}, 11, 20)
+    check(endLevel == 12 and xp == 9000 + 800 and secs > 0,
+        "quests you've outlevelled by the time you reach them count for less (" .. xp .. ")")
     Rec.zoneIndex = nil
 end
 

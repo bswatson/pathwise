@@ -731,7 +731,10 @@ local function renderPlan(plan)
                         .. (#extra > 0 and ("  " .. table.concat(extra, ", ")) or ""),
                     tooltip = {best.name, best.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
                         "Quest levels " .. range,
-                        "Worth about " .. thousands(best.xp or 0) .. " XP from hand-ins at that level",
+                        string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
+                            thousands(best.xp or 0), duration(best.seconds), (best.endLevel and z.level and best.endLevel > z.level)
+                            and (", reaching level " .. best.endLevel) or ""),
+                        "Quests you've outlevelled by the time you get to them count for less.",
                         "Click to open its map."},
                     onClick = function() openMap(areaId) end})
             end

@@ -1953,11 +1953,56 @@ Rec.zoneSummary = nil
 
 ---Coroutine body: counts the quests the player could pick up in every zone. Quests that would give
 ---reduced XP are not counted; new (Forever) quests weigh extra when ranking zones.
+---Doing a zone's quests from `level`, lowest first: the XP they'd really give, levelling as you go
+---(a quest pays less once you've outlevelled it, and so do its mobs), mob XP from the kills they ask
+---for included, and roughly how long it takes.
+---@param quests table[] {questId, qLevel, isNew}
+---@return number xp, number seconds, integer endLevel, number weighted (new content counted extra)
+function Rec.ZoneRun(quests, level, perKill)
+    local src = S()
+    table.sort(quests, function(x, y)
+        if x.qLevel ~= y.qLevel then return x.qLevel < y.qLevel end
+        return x.questId < y.questId
+    end)
+    local me = {level = level, xpMax = Rec.XP_TO_LEVEL[level]}
+    local L, xp, xpMax = level, 0, me.xpMax
+    local total, weighted, seconds = 0, 0, 0
+    for _, q in ipairs(quests) do
+        local gained = Rec.QuestXPAt(q.questId, L)
+        seconds = seconds + Rec.QUEST_MINUTES * 60
+        local needs = src.NeedsFromDB(q.questId) or {}
+        local per = math.max(1, math.floor(src.ObjectiveUnits(q.questId) / math.max(1, #needs) + 0.5))
+        for _, need in ipairs(needs) do
+            if need.kind == "kill" and #need.mobs > 0 then
+                local mob = lowestLevelMob(need.mobs, L)
+                gained = gained + per * Rec.MobXP(mob.maxLevel, L, mob.elite)
+                seconds = seconds + per * perKill
+            elseif need.kind == "item" and #(need.drops or {}) > 0 then
+                local mob, perItem = Rec.DropSource(need, L)
+                local k = math.ceil(per * perItem)
+                if mob then gained = gained + k * Rec.MobXP(mob.maxLevel, L, mob.elite) end
+                seconds = seconds + k * perKill
+            end
+        end
+        total = total + gained
+        weighted = weighted + gained * newBonus(q.isNew)
+        xp = xp + gained
+        while xpMax and xpMax > 0 and xp >= xpMax and L < 60 do
+            xp, L = xp - xpMax, L + 1
+            xpMax = Rec.NextLevelMax(L, me)
+        end
+    end
+    return total, seconds, L, weighted
+end
+
 function Rec.BuildZoneSummaryAsync(level, settings)
     local src = S()
     local summary, n = {}, 0
+    local pace = ns.Pace and ns.Pace.Calibration and ns.Pace.Calibration()
+    local perKill = pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL
     for area, ids in pairs(Rec.zoneIndex or {}) do
-        local count, newCount, minL, maxL, xp, weight = 0, 0, nil, nil, 0, 0
+        local count, newCount, minL, maxL = 0, 0, nil, nil
+        local quests = {}
         for _, questId in ipairs(ids) do
             n = n + 1
             ns.Yield()
@@ -1969,19 +2014,19 @@ function Rec.BuildZoneSummaryAsync(level, settings)
                     if isNew then newCount = newCount + 1 end
                     minL = math.min(minL or qLevel, qLevel)
                     maxL = math.max(maxL or qLevel, qLevel)
-                    -- What it pays at that level: low quests pay little even at full XP.
-                    local q = Rec.QuestXPAt(questId, level)
-                    xp = xp + q
-                    weight = weight + q * newBonus(isNew)
+                    quests[#quests + 1] = {questId = questId, qLevel = qLevel, isNew = isNew}
                 end
             end
         end
         if count > 0 then
+            -- What doing them would really give: hand-ins and kills, each at the level you'll be by
+            -- then (earlier quests level you up, so later ones pay less).
+            local xp, seconds, endLevel, weighted = Rec.ZoneRun(quests, level, perKill)
             summary[#summary + 1] = {
-                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL, xp = xp,
-                -- Ranked by the XP its quests pay at that level (new content counts extra). With no XP data,
-                -- by how many quests.
-                weight = weight > 0 and weight or (count + (newBonus(true) - 1) * newCount),
+                areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL,
+                xp = xp, seconds = seconds, endLevel = endLevel,
+                -- Ranked by that XP (new content counts extra). With no XP data, by how many quests.
+                weight = weighted > 0 and weighted or (count + (newBonus(true) - 1) * newCount),
             }
         end
     end
@@ -2013,7 +2058,7 @@ function Rec.ZoneAdvice(plan, settings)
             local centre = src.ToWorld(z.areaId, 50, 50)
             best[#best + 1] = {
                 areaId = z.areaId, name = src.ZoneName(z.areaId), count = z.count, newCount = z.newCount,
-                minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp,
+                minLevel = z.minLevel, maxLevel = z.maxLevel, xp = z.xp, seconds = z.seconds, endLevel = z.endLevel,
                 otherContinent = centre and centre.inst ~= plan.player.inst or false,
                 onRoute = onRoute[z.areaId] or false,
             }
