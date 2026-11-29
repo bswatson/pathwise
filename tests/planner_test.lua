@@ -229,5 +229,24 @@ do
     check(c11 < 13500, "about 13,400 yd (nearest-first alone: 15,500)")
 end
 
+print("An escort starts when you take it: nothing goes between the pickup and the escort")
+do
+    -- Gizelton Caravan: picked up at (0,0), the escort ends at (1000,0). Portals of the Legion's work sits
+    -- at (300,200), right between them: the shortest route would do it in the middle.
+    local tasks = {
+        {id = "G:pickup", candidates = {P(0, 0)}},
+        {id = "G:obj1", candidates = {P(1000, 0)}, after = {"G:pickup"}, follows = "G:pickup"},
+        {id = "G:turnin", candidates = {P(1200, 0)}, after = {"G:obj1"}},
+        {id = "P:obj1", candidates = {P(300, 200)}},
+        {id = "P:turnin", candidates = {P(100, 100)}, after = {"P:obj1"}},
+    }
+    local route = Planner.Plan(P(50, 50), tasks)
+    local pos, ids = order(route)
+    check(#route == 5 and pos["G:obj1"] == pos["G:pickup"] + 1, "the escort straight after its pickup (" .. ids .. ")")
+    local joined = false
+    for i = 2, #route do if Planner.Joined(route, i) then joined = true end end
+    check(joined, "and the route knows nothing may go between them")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

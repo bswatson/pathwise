@@ -15,6 +15,9 @@ First public release.
 - Shift-click a quest to skip it for 30 minutes (an escort whose NPC isn't there) or never see it
   again; bring it back from the Plan tab, `/pw unskip`, or the settings.
 - Debug snapshots, the debug log and the error log record the version (and commit) they came from.
+- Escort quests are done straight after you pick them up, with nothing planned in between.
+- Hand-ins and quest givers in zones whose mobs are 4+ levels above you wait under Not now (towns
+  with a flight master are fine).
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.

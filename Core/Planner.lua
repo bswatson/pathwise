@@ -6,6 +6,8 @@
 --   id         = unique string,
 --   candidates = { point, ... }   -- places where the task can be done (point = {x, y, inst})
 --   after      = { taskId, ... }  -- tasks that must come first (ids missing from the set are ignored)
+--   follows    = taskId           -- must come straight after this one, nothing between (an escort
+--                                    starts the moment you take the quest)
 --   ...any other fields are carried through untouched
 -- }
 -- The result is an ordered array of steps:
@@ -50,25 +52,56 @@ local function isValid(route, present)
     local pos = {}
     for i = 1, #route do pos[route[i].task.id] = i end
     for i = 1, #route do
-        local after = route[i].task.after
+        local t = route[i].task
+        local after = t.after
         if after then
             for _, dep in ipairs(after) do
                 if present[dep] and pos[dep] > i then return false end
             end
         end
+        if t.follows and present[t.follows] and pos[t.follows] ~= i - 1 then return false end
     end
     return true
+end
+Planner.IsValid = isValid
+
+---True when nothing may go between steps i-1 and i of `route` (step i must follow step i-1 straight away).
+function Planner.Joined(route, i)
+    local s, prev = route[i], route[i - 1]
+    return s ~= nil and prev ~= nil and s.task.follows ~= nil and s.task.follows == prev.task.id
 end
 
 local function greedy(start, tasks, present, first)
     local done, route = {}, {}
     local current = start
     local remaining = #tasks
+    local followers = {}
+    for _, task in ipairs(tasks) do
+        if task.follows and present[task.follows] then followers[task.follows] = task end
+    end
+    -- After a step something must follow straight away, that comes next.
+    local function addFollower(id)
+        local f = followers[id]
+        while f and not done[f.id] do
+            local loc = f.candidates[1]
+            local bestD
+            for _, c in ipairs(f.candidates) do
+                local d = dist(current, c)
+                if not bestD or d < bestD then loc, bestD = c, d end
+            end
+            route[#route + 1] = {task = f, loc = loc}
+            done[f.id] = true
+            current = loc
+            remaining = remaining - 1
+            f = followers[f.id]
+        end
+    end
     if first then
         route[1] = {task = first.task, loc = first.loc}
         done[first.task.id] = true
         current = first.loc
         remaining = remaining - 1
+        addFollower(first.task.id)
     end
     while remaining > 0 do
         local bestTask, bestLoc, bestD
@@ -78,6 +111,8 @@ local function greedy(start, tasks, present, first)
                 for _, dep in ipairs(task.after or {}) do
                     if present[dep] and not done[dep] then ready = false break end
                 end
+                -- A step that must follow another is placed with it, never on its own.
+                if task.follows and present[task.follows] then ready = false end
                 if ready then
                     for _, loc in ipairs(task.candidates) do
                         local d = dist(current, loc)
@@ -91,6 +126,7 @@ local function greedy(start, tasks, present, first)
         done[bestTask.id] = true
         current = bestLoc
         remaining = remaining - 1
+        addFollower(bestTask.id)
     end
     return route
 end
@@ -105,7 +141,7 @@ local function firstChoices(start, tasks, present)
     local limit = #tasks > LONG_ROUTE and MAX_STARTS_LONG or MAX_STARTS
     local options = {}
     for _, task in ipairs(tasks) do
-        local ready = true
+        local ready = not (task.follows and present[task.follows])
         for _, dep in ipairs(task.after or {}) do
             if present[dep] then ready = false break end
         end

@@ -16,6 +16,73 @@ local function candidatesFor(points, near)
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Places too dangerous to go yet
+---------------------------------------------------------------------------------------------------
+-- A quest giver or hand-in can sit in a zone whose mobs are far above you (Tattered Journal, handed
+-- in at Shen'dralas among level 42s, at level 37): the walk there is the danger, not the quest. A
+-- zone's level is the middle level of the mobs its quests send you after. Places by a flight master
+-- (towns) are safe to fly to.
+
+Rec.DANGER_LEVELS_ABOVE = 4 -- a zone whose mobs are this many levels above you, or more, is too dangerous
+Rec.SAFE_NEAR_FLIGHT = 200  -- yards: a place this close to a flight master is a town
+
+local zoneLevelCache = {}
+function Rec.ClearZoneLevels() zoneLevelCache = {} end
+
+---The typical (middle) level of the mobs a zone's quests send you after, or nil when too few are known.
+function Rec.ZoneMobLevel(areaId)
+    if not areaId or not Rec.zoneIndex then return nil end
+    local v = zoneLevelCache[areaId]
+    if v == nil then
+        local src, levels, seen = ns.Source, {}, {}
+        for _, questId in ipairs(Rec.zoneIndex[areaId] or {}) do
+            for _, need in ipairs(src.NeedsFromDB and src.NeedsFromDB(questId) or {}) do
+                local mobs = (need.kind == "kill" and need.mobs) or (need.kind == "item" and need.drops) or nil
+                for _, m in ipairs(mobs or {}) do
+                    if m.id and not seen[m.id] and not m.friendlyNpc and not m.elite and (m.maxLevel or 0) > 0 then
+                        seen[m.id] = true
+                        levels[#levels + 1] = m.maxLevel
+                    end
+                end
+            end
+        end
+        table.sort(levels)
+        v = #levels >= 5 and levels[math.ceil(#levels / 2)] or false
+        zoneLevelCache[areaId] = v
+    end
+    return v or nil
+end
+
+local function nearFlightMaster(p)
+    local src = ns.Source
+    for _, fm in ipairs(src.FlightMasters and src.FlightMasters() or {}) do
+        if fm.loc and fm.loc.inst == p.inst and Geo.Straight(fm.loc, p) <= Rec.SAFE_NEAR_FLIGHT then return true end
+    end
+    return false
+end
+
+---Is a place too dangerous to go to at `level`? Returns the zone's mob level when it is.
+function Rec.DangerAt(p, level)
+    if not p or not p.areaId or not level then return nil end
+    local zl = Rec.ZoneMobLevel(p.areaId)
+    if zl and zl >= level + Rec.DANGER_LEVELS_ABOVE and not nearFlightMaster(p) then return zl end
+    return nil
+end
+
+---When every one of `points` is too dangerous at `level`: why ("in Shen'dralas, where the mobs are
+---level 42"). nil when at least one is safe (or there are none).
+function Rec.AllDangerous(points, level)
+    if not points or #points == 0 then return nil end
+    local worst, area
+    for _, p in ipairs(points) do
+        local zl = Rec.DangerAt(p, level)
+        if not zl then return nil end
+        if not worst or zl < worst then worst, area = zl, p.areaId end
+    end
+    return string.format("in %s, where the mobs are around level %d", tostring(ns.Source.ZoneName(area)), worst)
+end
+
+---------------------------------------------------------------------------------------------------
 -- Can you complete it?
 ---------------------------------------------------------------------------------------------------
 -- Every open objective is checked against what it asks for (see Source.Requirement):
@@ -281,6 +348,14 @@ end
 -- Adds the tasks for a quest you do not have yet (a follow-up, or a suggested pickup), chained after
 -- `afterId` when given. `pickupOnly` plans just the pickup: an attunement step you should collect now
 -- even though its work (a dungeon, say) is not something to route through solo.
+---Is this objective an escort (or anything else that starts when you take the quest)?
+function Rec.IsEscort(o)
+    if not o or not o.need or o.need.kind ~= "event" then return false end
+    local text = (o.text or ""):lower()
+    return text:find("escort", 1, true) ~= nil or text:find("^protect") ~= nil or text:find("^lead ") ~= nil
+        or text:find("^guide ") ~= nil
+end
+
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly)
     if ctx.projected[questId] then return end
     ctx.projected[questId] = true
@@ -290,6 +365,8 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     local src = S()
     local name = src.QuestName(questId)
     local starters = src.StarterPoints(questId)
+    if Rec.AllDangerous(starters, ctx.level) then return end
+    local firstTask = #tasks + 1
     local pickupId = questId .. ":pickup"
     local pickup = {
         id = pickupId, kind = "pickup", questId = questId, name = name, projected = true,
@@ -303,7 +380,13 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     -- Only plan the follow-up's work if it happens roughly in the same area; otherwise just note it.
     local anchor = pickup.candidates[1]
     local objectives = src.ObjectivesFromDB(questId)
-    local finishers = candidatesFor(src.FinisherPoints(questId), anchor)
+    local finisherPoints = src.FinisherPoints(questId)
+    if Rec.AllDangerous(finisherPoints, ctx.level) then
+        -- Its hand-in is somewhere too dangerous for you yet: leave the whole quest out.
+        for i = #tasks, firstTask, -1 do tasks[i] = nil end
+        return
+    end
+    local finishers = candidatesFor(finisherPoints, anchor)
     local objTasks, far = {}, false
     local viaDeps = {}
     for i, o in ipairs(objectives) do
@@ -331,11 +414,14 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             local bought = jv and (jv.via == "vendor" or jv.via == "auction")
             local after = {pickupId}
             if bought then after = nil end
+            local escort = Rec.IsEscort(o)
             objTasks[#objTasks + 1] = {
                 id = questId .. ":obj" .. i, kind = "objective", questId = questId, name = name,
                 text = o.text, projected = true, candidates = c, after = after, need = o.need,
                 source = jv and jv.via and (jv.reason .. ", keep it for " .. name) or nil, bought = bought or nil,
                 remaining = wanted - have,
+                -- An escort starts the moment you take the quest: nothing can come between.
+                escort = escort or nil, follows = escort and pickupId or nil,
             }
         end
     end
@@ -390,6 +476,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     for _, q in ipairs(planned) do
         ns.Yield()
         local id = q.questId
+        local firstTask = #tasks + 1
         -- Can you finish what is left of it? A quest that is too hard, needs a group, or needs
         -- something you have no way to get stays off the route (its hand-in too) until you can.
         local verdict = {status = "ok", reasons = {}, offRoute = {}}
@@ -451,9 +538,16 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                     end
                 end
             end
-            local finishers = candidatesFor(src.FinisherPoints(id), player)
+            local finisherPoints = src.FinisherPoints(id)
+            local finishers = candidatesFor(finisherPoints, player)
             local turninId = id .. ":turnin"
-            if #stuck > 0 then
+            local danger = Rec.AllDangerous(finisherPoints, level)
+            if danger then
+                -- The hand-in is somewhere too dangerous for you yet: nothing of it is planned until then.
+                for i = #tasks, firstTask, -1 do tasks[i] = nil end
+                info.notNow[#info.notNow + 1] = {quest = q, status = "hard", danger = true,
+                    reasons = {"its hand-in is " .. danger .. " (you're " .. level .. ")"}}
+            elseif #stuck > 0 then
                 -- Its work can't be routed (inside a dungeon, or nowhere known): handing it in would send
                 -- you somewhere for nothing. Keep it off the route until the objectives are done.
                 local dungeon = stuck.dungeon or (src.IsDungeonQuest and src.IsDungeonQuest(id))
@@ -596,13 +690,18 @@ local function insertTasks(start, route, tasks, from)
         for _, dep in ipairs(t.after or {}) do
             if pos[dep] and pos[dep] + 1 > earliest then earliest = pos[dep] + 1 end
         end
+        local latest = #work + 1
+        if t.follows and pos[t.follows] then earliest, latest = pos[t.follows] + 1, pos[t.follows] + 1 end
         local bestAt, bestLoc, bestCost
-        for i = earliest, #work + 1 do
-            local prev = i == 1 and start or work[i - 1].loc
-            local nextLoc = work[i] and work[i].loc
-            for _, loc in ipairs(t.candidates or {}) do
-                local c = straightOrFar(prev, loc) + (nextLoc and (straightOrFar(loc, nextLoc) - straightOrFar(prev, nextLoc)) or 0)
-                if not bestCost or c < bestCost then bestAt, bestLoc, bestCost = i, loc, c end
+        for i = earliest, latest do
+            -- Not between a step and the one that must follow it.
+            if t.follows or not Planner.Joined(work, i) then
+                local prev = i == 1 and start or work[i - 1].loc
+                local nextLoc = work[i] and work[i].loc
+                for _, loc in ipairs(t.candidates or {}) do
+                    local c = straightOrFar(prev, loc) + (nextLoc and (straightOrFar(loc, nextLoc) - straightOrFar(prev, nextLoc)) or 0)
+                    if not bestCost or c < bestCost then bestAt, bestLoc, bestCost = i, loc, c end
+                end
             end
         end
         if not bestAt then return nil end
@@ -741,10 +840,12 @@ function Rec.InsertionCost(start, route, loc)
     end
     local bestAt, bestCost
     for i = 1, #route + 1 do
-        local prev = i == 1 and start or route[i - 1].loc
-        local nextLoc = route[i] and route[i].loc
-        local cost = d(prev, loc) + (nextLoc and (d(loc, nextLoc) - d(prev, nextLoc)) or 0)
-        if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
+        if not Planner.Joined(route, i) then
+            local prev = i == 1 and start or route[i - 1].loc
+            local nextLoc = route[i] and route[i].loc
+            local cost = d(prev, loc) + (nextLoc and (d(loc, nextLoc) - d(prev, nextLoc)) or 0)
+            if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
+        end
     end
     return bestAt, bestCost
 end
@@ -860,14 +961,19 @@ local function addShares(route, step, visits)
         part.candidates = {visits[i].loc}
         shares[i] = {task = part, loc = visits[i].loc}
     end
-    local out, lastAt = {}, 0
+    local out, lastAt, pending = {}, 0, {}
     for i, s in ipairs(route) do
         out[#out + 1] = s
         for j = 1, k do
-            if visits[j].last == i then
-                out[#out + 1] = shares[j]
+            if visits[j].last == i then pending[#pending + 1] = shares[j] end
+        end
+        -- Not between a step and the one that must follow it (an escort after its pickup).
+        if not Planner.Joined(route, i + 1) then
+            for _, sh in ipairs(pending) do
+                out[#out + 1] = sh
                 lastAt = #out
             end
+            pending = {}
         end
     end
     return out, lastAt, shares
@@ -1049,6 +1155,7 @@ function Rec.BuildZoneIndexAsync()
     end
     Rec.zoneIndex = index
     Rec.dungeonIndex = dungeonIndex
+    zoneLevelCache = {}
 end
 
 -- Answers that only change when you accept, hand in or abandon a quest or level up (Pathwise.lua calls
@@ -1156,6 +1263,9 @@ local function checkCandidate(questId, level, settings)
     if not settings.includePvP and src.IsPvP(questId) then return false end
     if not src.HasWorldStarter(questId) or not src.IsStarterFriendly(questId) then return false end
     if not Rec.CanComplete(questId, level, settings) then return false end
+    if Rec.AllDangerous(src.StarterPoints(questId), level) or Rec.AllDangerous(src.FinisherPoints(questId), level) then
+        return false
+    end
     return src.IsDoable(questId)
 end
 
@@ -1651,6 +1761,10 @@ function Rec.Explain(questId, plan, settings)
     if skip then
         return no(string.format("you skipped it for now (back in %d min)", math.ceil((skipUntil - clock()) / 60)))
     end
+    local giverDanger = Rec.AllDangerous(src.StarterPoints(questId), level)
+    local handinDanger = Rec.AllDangerous(src.FinisherPoints(questId), level)
+    if handinDanger then say("Its hand-in is " .. handinDanger .. ": too dangerous at your level, so it waits.") end
+    if giverDanger then say("Its quest giver is " .. giverDanger .. ": too dangerous at your level, so it waits.") end
     local inLog = src.InLog(questId)
     if inLog then say("It's in your quest log, so it's planned as one of your quests. Checks as if it weren't:") end
     if req > level then return no("you can't take it until level " .. req) end
@@ -1721,6 +1835,7 @@ end
 Rec.SECONDS_PER_KILL = 20        -- find, pull and kill one mob your level
 Rec.SECONDS_PER_PICKUP = 15      -- gather or interact with one thing on the ground
 Rec.SECONDS_PER_TALK = 15        -- each pickup and hand-in
+Rec.SECONDS_PER_ESCORT = 240     -- walking alongside an escort to where it ends
 Rec.DROP_KILLS_PER_ITEM = 2.5    -- kills per quest item that drops from mobs (about a 40% drop rate)
 
 -- Mob XP in the original game: 45 + 5 x your level for a mob your level, more for higher mobs,
@@ -1807,6 +1922,7 @@ function Rec.StepXP(t, level, perKill)
     local need, n = t.need, t.remaining or 1
     if need and need.kind == "talk" then return 0, 0, Rec.SECONDS_PER_TALK, 0 end
     if t.bought then return 0, 0, Rec.SECONDS_PER_TALK, 0 end -- from a vendor or the Auction House
+    if t.escort then return 0, 0, Rec.SECONDS_PER_ESCORT, 0 end
     if need and need.kind == "kill" then
         local mob = lowestLevelMob(need.mobs, level)
         return 0, mob and n * Rec.MobXP(mob.maxLevel, level, mob.elite) or 0, n * perKill, n
@@ -1867,6 +1983,8 @@ local function orderValid(route)
         for _, dep in ipairs(step.task.after or {}) do
             if pos[dep] and pos[dep] > i then return false end
         end
+        local f = step.task.follows
+        if f and pos[f] and pos[f] ~= i - 1 then return false end
     end
     return true
 end

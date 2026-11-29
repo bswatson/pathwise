@@ -1530,6 +1530,44 @@ do
     ns.settings = saved
 end
 
+print("Escorts are done straight after they're picked up")
+do
+    check(Rec.IsEscort({text = "Escort Gizelton Caravan past Mannoroc Coven", need = {kind = "event"}}),
+        "an escort objective is recognised")
+    check(not Rec.IsEscort({text = "Explore the Ruins", need = {kind = "event"}}), "exploring isn't an escort")
+end
+
+print("A hand-in in a zone whose mobs are far above you waits until you're closer to their level")
+do
+    local HIGH = 16651
+    local function pt(x, y, area) local p = P(x, y); p.areaId = area; return p end
+    local mobs = {}
+    for i = 1, 7 do mobs[i] = {id = 900 + i, name = "Pylon Protector", maxLevel = 39 + i} end -- 40..46, middle 43
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [93644] = {name = "Tattered Journal", level = 45, finisher = {pt(500, 0, HIGH)}},
+        [8001] = {name = "Up there", level = 42, needs = {{kind = "kill", mobs = mobs}}},
+    }}
+    world.log = {logEntry(93644, "Tattered Journal", 1, {})}
+    ns.Source = fakeSource(world)
+    local savedIndex = Rec.zoneIndex
+    Rec.zoneIndex = {[HIGH] = {8001}}
+    Rec.ClearZoneLevels()
+    check(Rec.ZoneMobLevel(HIGH) == 43, "the zone's mobs are around level 43 (" .. tostring(Rec.ZoneMobLevel(HIGH)) .. ")")
+    local tasks, info = Rec.BuildTasks(world.log, world.player, 37, settings({followUpDepth = 0}))
+    local held
+    for _, n in ipairs(info.notNow) do if n.quest.questId == 93644 then held = n end end
+    check(byId(tasks)["93644:turnin"] == nil and held and held.reasons[1]:find("level 43"),
+        "at 37 its hand-in waits, saying why (" .. tostring(held and held.reasons[1]) .. ")")
+    tasks = Rec.BuildTasks(world.log, world.player, 40, settings({followUpDepth = 0}))
+    check(byId(tasks)["93644:turnin"] ~= nil, "at 40 it's planned")
+    -- A town (a flight master close by) is safe to fly to.
+    ns.Source.FlightMasters = function() return {{id = 1, name = "Town", loc = pt(520, 0, HIGH)}} end
+    tasks = Rec.BuildTasks(world.log, world.player, 37, settings({followUpDepth = 0}))
+    check(byId(tasks)["93644:turnin"] ~= nil, "a hand-in by a flight master is fine at any level")
+    Rec.zoneIndex = savedIndex
+    Rec.ClearZoneLevels()
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

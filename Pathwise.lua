@@ -494,7 +494,11 @@ local function start()
     loadFlightNetwork()
     if ns.UI then ns.UI.Create() end
     ns.Refresh()
-    ns.RunJob("zone-index", Rec.BuildZoneIndexAsync, function() rebuildZoneSummary() end)
+    ns.RunJob("zone-index", Rec.BuildZoneIndexAsync, function()
+        -- Zone levels (which places are too dangerous yet) come from the index: judge quests again.
+        Rec.ClearCaches()
+        rebuildZoneSummary()
+    end)
     ns.RunJob("reward-index", Source.BuildRewardIndexAsync, function() gearChanged() end)
 end
 
