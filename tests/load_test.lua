@@ -416,6 +416,22 @@ end
 local rate, minutes = ns.Pace.RecentRate()
 check(rate and math.abs(rate - 27000) < 1 and minutes >= 15, "your recent XP rate is measured from play")
 
+-- The bank: read when it opens; a quest item you have enough of there is fetched, not farmed.
+C_Container = {
+    GetContainerNumSlots = function(bag) return bag == -1 and 2 or 0 end,
+    GetContainerItemInfo = function(bag, slot)
+        if bag == -1 and slot == 1 then return {itemID = 3484, stackCount = 15} end
+    end,
+}
+onEvent(eventFrame, "BANKFRAME_OPENED")
+pump()
+check(ns.Bank.Count(3484) == 15, "the bank's contents are recorded when it opens")
+local ingot = {kind = "item", itemId = 3484, name = "Smoky Iron Ingot", drops = {}, objects = 0, vendors = {}, containers = 0}
+check(ns.Recommender.JudgeObjective(ingot, 37, ns.settings, 15).status == "bank", "15 in the bank covers 15 needed")
+check(ns.Recommender.JudgeObjective(ingot, 37, ns.settings, 20).status ~= "bank", "but not 20")
+onEvent(eventFrame, "BANKFRAME_CLOSED")
+C_Container = nil
+
 -- Errors are logged and announced once in chat, never raised.
 local chatBefore = #chat
 local boom = ns.Safe("test", function() error("kaboom") end)

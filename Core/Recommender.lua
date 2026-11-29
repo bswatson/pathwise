@@ -58,7 +58,9 @@ end
 
 ---@param need table? what the objective asks for (Source.Requirement)
 ---@return table {status, reason?}
-function Rec.JudgeObjective(need, level, settings)
+---@param remaining number? how many are still needed (quests in your log): stored items only count
+---  when you have enough of them put away
+function Rec.JudgeObjective(need, level, settings, remaining)
     if not need then return {status = "ok"} end
     if need.kind == "kill" then
         if #need.mobs == 0 then return {status = "ok"} end
@@ -69,7 +71,7 @@ function Rec.JudgeObjective(need, level, settings)
         local name = need.name or ("item " .. tostring(need.itemId))
         -- Already have some put away? Fetch those before farming more.
         local stored = ns.Providers and ns.Providers.StoredCount and ns.Providers.StoredCount(need.itemId) or 0
-        if stored > 0 then
+        if stored > 0 and stored >= (remaining or 1) then
             return {status = "bank", reason = string.format("take %d %s from your bank or mailbox", stored, name)}
         end
         local fromMobs = #need.drops > 0 and easiestMob(need.drops, level) or nil
@@ -116,8 +118,11 @@ function Rec.JudgeQuest(questLevel, needs, level, settings)
         verdict.status = "hard"
         verdict.reasons[#verdict.reasons + 1] = "the quest is level " .. questLevel
     end
-    for _, need in ipairs(needs) do
-        local v = Rec.JudgeObjective(need, level, settings)
+    for _, n in ipairs(needs) do
+        -- Either a requirement, or {need, remaining} for a quest in your log.
+        local need, remaining = n, nil
+        if not n.kind then need, remaining = n.need, n.remaining end
+        local v = Rec.JudgeObjective(need, level, settings, remaining)
         if v.status == "craft" or v.status == "auction" or v.status == "bank" then
             verdict.offRoute[#verdict.offRoute + 1] = v.reason
             if verdict.status == "ok" then verdict.status = v.status end
@@ -223,7 +228,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
         if q.complete ~= 1 and q.complete ~= -1 then
             local needs = {}
             for _, o in ipairs(q.objectives) do
-                if not o.done and o.need then needs[#needs + 1] = o.need end
+                if not o.done and o.need then needs[#needs + 1] = {need = o.need, remaining = o.remaining} end
             end
             verdict = Rec.JudgeQuest(q.level, needs, level, settings)
         end
@@ -239,7 +244,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                 for _, o in ipairs(q.objectives) do
                     if not o.done then
                         local c = candidatesFor(o.points, player)
-                        local judged = Rec.JudgeObjective(o.need, level, settings).status
+                        local judged = Rec.JudgeObjective(o.need, level, settings, o.remaining).status
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end

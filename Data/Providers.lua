@@ -276,16 +276,23 @@ end
 ---------------------------------------------------------------------------------------------------
 
 ---How many of an item you (this character) have in the bank and the mailbox, per Syndicator.
+---How many of an item you (this character) have put away: the bank as Pathwise last saw it
+---(Data/Bank.lua), or Syndicator's bank and mailbox counts, whichever knows more.
 function Providers.StoredCount(itemId)
+    local own = ns.Bank and ns.Bank.Count(itemId) or 0
     local api = Syndicator and Syndicator.API
-    if not api or type(api.GetInventoryInfoByItemID) ~= "function" then return 0 end
+    if not api or type(api.GetInventoryInfoByItemID) ~= "function" then return own end
     local ok, info = pcall(api.GetInventoryInfoByItemID, itemId, true, true)
-    if not ok or type(info) ~= "table" or type(info.characters) ~= "table" then return 0 end
-    local me = UnitName and UnitName("player")
+    if not ok or type(info) ~= "table" or type(info.characters) ~= "table" then return own end
+    -- On Forever characters have a surname, and Syndicator names them "Name Surname".
+    local name, extra = UnitName("player")
+    local full = extra and extra ~= "" and (name .. " " .. extra) or name
     for _, c in ipairs(info.characters) do
-        if c.character == me then return (c.bank or 0) + (c.mail or 0) end
+        if c.character == full or c.character == name then
+            return math.max(own, (c.bank or 0) + (c.mail or 0))
+        end
     end
-    return 0
+    return own
 end
 
 ---------------------------------------------------------------------------------------------------

@@ -383,7 +383,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
             "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
             "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN",
-            "BAG_UPDATE_DELAYED"}) do
+            "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
@@ -414,6 +414,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "BAG_UPDATE_DELAYED" then
         -- Something entered or left your bags: a quest item looted, used, sold, banked or mailed.
         if ns.state.ready then
+            -- Moving items between bags and bank bags while the bank is open: keep the record current.
+            if ns.state.bankOpen then ns.Bank.Record() end
             progressGeneration = progressGeneration + 1
             ns.ScheduleRefresh(0.5, true)
         end
@@ -425,6 +427,18 @@ events:SetScript("OnEvent", function(_, event, arg1)
             refreshAfterCombat = false
             if forced then ns.Refresh() else ns.ScheduleRefresh(0.5, true) end
         end
+    elseif event == "BANKFRAME_OPENED" or event == "PLAYERBANKSLOTS_CHANGED" then
+        -- The only time the game shows your bank: remember what's in it.
+        if ns.state.ready then
+            ns.state.bankOpen = event == "BANKFRAME_OPENED" or ns.state.bankOpen
+            After(0.3, function()
+                ns.Bank.Record()
+                Rec.ClearCaches()
+                ns.ScheduleRefresh(0.5, true)
+            end)
+        end
+    elseif event == "BANKFRAME_CLOSED" then
+        ns.state.bankOpen = false
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         if ns.state.ready then
             ns.Providers.ClearGear()
