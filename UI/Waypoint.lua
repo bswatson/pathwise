@@ -48,7 +48,8 @@ local sentKey           -- what was last handed over, so an unchanged plan isn't
 ---The plan's stops from `first` on, as Shortest Path Forever takes them.
 function Waypoint.Route(stops, first)
     local route = {}
-    for i = first or 1, math.min(#stops, ns.settings.maxStops) do
+    first = first or 1
+    for i = first, math.min(#stops, first + ns.settings.maxStops - 1) do
         local s = stops[i]
         local map, x, y = mapPoint(s)
         if not map then break end

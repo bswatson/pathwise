@@ -501,7 +501,9 @@ local function renderPlan(plan)
     if #stops == 0 then
         addRow({text = c("grey", "Nothing left to do nearby in your quest log."), indent = 1})
     end
-    for i = 1, math.min(#stops, ns.settings.maxStops) do
+    -- Every stop of the route. Shortest Path Forever times the first maxStops (asking it is costly);
+    -- later stops show Pathwise's own estimate.
+    for i = 1, #stops do
         local stop = stops[i]
         local place = placeText(stop.loc)
         -- Shortest Path Forever's time (every way of travelling) when there is one, else Pathwise's own.
@@ -525,23 +527,6 @@ local function renderPlan(plan)
             addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name)})
         end
         for _, step in ipairs(stop.steps) do addStep(step, stop) end
-    end
-    if #stops > ns.settings.maxStops then
-        -- Name the quests those later stops are for, so nothing in the route is hidden.
-        local names, seenQ, tip = {}, {}, {"Later in the route"}
-        for i = ns.settings.maxStops + 1, #stops do
-            for _, step in ipairs(stops[i].steps) do
-                local t = step.task
-                local key = t.questId or t.name
-                if key and not seenQ[key] then
-                    seenQ[key] = true
-                    names[#names + 1] = tostring(t.name)
-                end
-            end
-            tip[#tip + 1] = string.format("%d. %s", i, (placeText(stops[i].loc)))
-        end
-        addRow({text = c("grey", string.format("... and %d more stops, for %s", #stops - ns.settings.maxStops,
-            table.concat(names, ", "))), indent = 1, height = 30, tooltip = tip})
     end
     if #plan.elsewhere > 0 then
         local zones, seen = {}, {}

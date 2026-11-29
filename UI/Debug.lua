@@ -64,7 +64,7 @@ function Debug.Text(plan)
     end
 
     add("")
-    add("== Route (" .. #(plan.stops or {}) .. " stops; the window shows the first " .. tostring(s.maxStops) .. ")")
+    add("== Route (" .. #(plan.stops or {}) .. " stops; Shortest Path Forever times the first " .. tostring(s.maxStops) .. ")")
     for i, stop in ipairs(plan.stops or {}) do
         local flight = stop.flight and string.format(" by flight %s -> %s", tostring(stop.flight.from.name),
             tostring(stop.flight.to.name)) or ""
