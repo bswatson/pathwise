@@ -324,6 +324,7 @@ local function tags(t)
     if t.attunement then out[#out + 1] = c("orange", "[" .. t.attunement .. "]") end
     if t.isNew then out[#out + 1] = c("new", "NEW") end
     if t.times then out[#out + 1] = c("white", "x" .. t.times) end
+    if t.unlockedAt then out[#out + 1] = c("new", "at level " .. t.unlockedAt) end
     if t.source then out[#out + 1] = c("blue", t.source) end
     local gear = t.gear or (s and s.gear)
     if gear then

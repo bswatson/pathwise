@@ -221,6 +221,12 @@ local function computePlan(force)
             pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL) then
             mark("XP order")
         end
+        -- Quests that open up at a level you'll reach along the way, while you're still close by.
+        if not plan.error and Rec.AddLevelUnlocked(plan, settings,
+            {level = plan.level, xp = UnitXP("player"), xpMax = UnitXPMax("player")},
+            pace and pace.secondsPerKill or Rec.SECONDS_PER_KILL) > 0 then
+            mark("quests you level into")
+        end
         -- New flight paths near the route: learn them on the way (each makes later travel faster).
         if not plan.error and settings.learnFlightPaths and Source.FlightMasters then
             local unknown = {}

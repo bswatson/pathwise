@@ -32,6 +32,7 @@ local function stepText(step)
     if t.pickupOnly then bits[#bits + 1] = "(pickup only)" end
     if t.ready then bits[#bits + 1] = "(complete)" end
     if t.from then bits[#bits + 1] = "(follow-up of " .. tostring(t.from) .. ")" end
+    if t.unlockedAt then bits[#bits + 1] = "(once you're level " .. t.unlockedAt .. ")" end
     if t.source then bits[#bits + 1] = "(" .. t.source .. (t.times and (", x" .. t.times) or "") .. ")" end
     if t.candidates then bits[#bits + 1] = "{" .. #t.candidates .. " places}" end
     if t.offRoute then bits[#bits + 1] = "{off route: " .. table.concat(t.offRoute, "; ") .. "}" end

@@ -539,6 +539,170 @@ function Rec.GroupStops(plan, settings)
     plan.travel = Planner.RouteCost(plan.player, here)
 end
 
+---------------------------------------------------------------------------------------------------
+-- Quests that open up as you level along the route
+---------------------------------------------------------------------------------------------------
+-- A quest a level or two too high now may be fine by the time the route gets you there. Once the
+-- route is known, the levels you'll reach along it are too (Rec.RouteXP): a quest that becomes doable
+-- at one of them is fitted in after that point, when it's still close to the route.
+
+Rec.MAX_UNLOCKED = 4 -- quests added this way, at most, per plan
+
+---The level you'll be after each step of the route.
+function Rec.LevelsAlong(start, route, player, perKill)
+    local levels = {}
+    local level, xp, xpMax = player.level, player.xp or 0, player.xpMax
+    for i, step in ipairs(route) do
+        local q, m = Rec.StepXP(step.task, level, perKill)
+        xp = xp + q + m
+        while xpMax and xpMax > 0 and xp >= xpMax and level < 60 do
+            xp, level = xp - xpMax, level + 1
+            xpMax = Rec.NextLevelMax(level, player)
+        end
+        levels[i] = level
+    end
+    return levels
+end
+
+local function straightOrFar(a, b)
+    if a.inst ~= b.inst then return Geo.CROSS_CONTINENT_COST end
+    return Geo.Straight(a, b)
+end
+
+-- Fits `tasks` (in dependency order) into the route, none before index `from`, each where it adds the
+-- least travel and after what it waits for. Returns the travel added, or nil if a task can't be placed;
+-- the route is changed in place only when the caller keeps the result (it gets the inserted steps back).
+local function insertTasks(start, route, tasks, from)
+    local work = {}
+    for i, s in ipairs(route) do work[i] = s end
+    local added = 0
+    for _, t in ipairs(tasks) do
+        local pos = {}
+        for i, s in ipairs(work) do pos[s.task.id] = i end
+        local earliest = from
+        for _, dep in ipairs(t.after or {}) do
+            if pos[dep] and pos[dep] + 1 > earliest then earliest = pos[dep] + 1 end
+        end
+        local bestAt, bestLoc, bestCost
+        for i = earliest, #work + 1 do
+            local prev = i == 1 and start or work[i - 1].loc
+            local nextLoc = work[i] and work[i].loc
+            for _, loc in ipairs(t.candidates or {}) do
+                local c = straightOrFar(prev, loc) + (nextLoc and (straightOrFar(loc, nextLoc) - straightOrFar(prev, nextLoc)) or 0)
+                if not bestCost or c < bestCost then bestAt, bestLoc, bestCost = i, loc, c end
+            end
+        end
+        if not bestAt then return nil end
+        table.insert(work, bestAt, {task = t, loc = bestLoc})
+        added = added + bestCost
+    end
+    return added, work
+end
+
+---Fits in quests that become doable at a level you'll reach along the route: ones in your log that
+---are under Not now for being too high, and ones nearby you can't take or do yet.
+---@return integer added quests
+function Rec.AddLevelUnlocked(plan, settings, player, perKill)
+    local route = plan.route
+    if not route or #route == 0 or not player or not player.xpMax then return 0 end
+    local levels = Rec.LevelsAlong(plan.player, route, player, perKill)
+    local endLevel = levels[#levels]
+    if not endLevel or endLevel <= player.level then return 0 end
+    local src = S()
+    local function firstIndexAt(l)
+        for i, lv in ipairs(levels) do if lv >= l then return i + 1 end end
+    end
+    local limit = settings.maxDetour or 900
+    local quiet = setmetatable({followUpDepth = 0}, {__index = settings})
+    local added = 0
+
+    -- Quests in your log that wait under Not now only because of their level or their mobs' levels.
+    local stillNotNow = {}
+    for _, n in ipairs(plan.info and plan.info.notNow or {}) do
+        local q, done = n.quest, false
+        if n.status == "hard" and added < Rec.MAX_UNLOCKED then
+            local needs = {}
+            for _, o in ipairs(q.objectives or {}) do
+                if not o.done and o.need then needs[#needs + 1] = {need = o.need, remaining = o.remaining} end
+            end
+            for l = player.level + 1, endLevel do
+                local v = Rec.JudgeQuest(q.level, needs, l, settings)
+                if v.status == "ok" then
+                    local at = firstIndexAt(l)
+                    local tasks = at and Rec.BuildTasks({q}, plan.player, l, quiet)
+                    if tasks and #tasks > 0 then
+                        for _, t in ipairs(tasks) do t.unlockedAt = l end
+                        local cost, newRoute = insertTasks(plan.player, route, tasks, at)
+                        if cost and cost <= limit then
+                            for i, step in ipairs(newRoute) do route[i] = step end
+                            levels = Rec.LevelsAlong(plan.player, route, player, perKill)
+                            added, done = added + 1, true
+                        end
+                    end
+                    break
+                end
+            end
+        end
+        if not done then stillNotNow[#stillNotNow + 1] = n end
+    end
+    if plan.info then plan.info.notNow = stillNotNow end
+
+    -- Nearby quests you'll be able to take and do later on this route.
+    if added < Rec.MAX_UNLOCKED and Rec.zoneIndex and settings.questLogSize ~= 0 then
+        local inRoute, zones = {}, {}
+        for _, step in ipairs(route) do
+            if step.task.questId then inRoute[step.task.questId] = true end
+            if step.loc.areaId then zones[step.loc.areaId] = true end
+        end
+        local found = {}
+        for area in pairs(zones) do
+            for _, questId in ipairs(Rec.zoneIndex[area] or {}) do
+                if not inRoute[questId] and not src.InLog(questId) and not src.IsCompleted(questId) then
+                    local qLevel, req = src.QuestLevels(questId)
+                    if req > player.level and req <= endLevel or (req <= player.level and qLevel > player.level + settings.maxLevelAbove
+                        and qLevel <= endLevel + settings.maxLevelAbove) then
+                        for l = math.max(req, player.level + 1), endLevel do
+                            if Rec.IsCandidate(questId, l, settings) then
+                                found[#found + 1] = {questId = questId, level = l, xp = questXP(questId)}
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(found, function(x, y) if x.xp ~= y.xp then return x.xp > y.xp end return x.questId < y.questId end)
+        for _, c in ipairs(found) do
+            if added >= Rec.MAX_UNLOCKED then break end
+            local at = firstIndexAt(c.level)
+            if at then
+                local tasks = Rec.BuildTasks({}, plan.player, c.level, quiet, {{questId = c.questId}})
+                if #tasks > 0 then
+                    for _, t in ipairs(tasks) do t.unlockedAt = c.level; t.isNew = src.IsNewContent(c.questId) end
+                    local cost, newRoute = insertTasks(plan.player, route, tasks, at)
+                    if cost and cost <= limit then
+                        for i, step in ipairs(newRoute) do route[i] = step end
+                        levels = Rec.LevelsAlong(plan.player, route, player, perKill)
+                        added = added + 1
+                    end
+                end
+            end
+        end
+    end
+
+    if added > 0 then
+        local prev = plan.player
+        for i = 1, #route do
+            local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+            route[i].travel = c
+            route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+            prev = route[i].loc
+        end
+        Rec.GroupStops(plan, settings)
+    end
+    return added
+end
+
 Rec.FLIGHT_PATH_DETOUR = 300 -- yards: learn a new flight path when it costs at most this much extra walking
 
 ---Adds a "learn the flight path" step for each flight master you don't know yet that's close to the

@@ -1410,5 +1410,33 @@ do
     check(#plan.stops == 3, "and the stops are regrouped")
 end
 
+print("Quests that open up as you level along the route")
+do
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [3001] = {name = "Dark Storms", level = 12, finisher = {P(600, 0)}, objectives = {}},
+        [3002] = {name = "Big hand-in", level = 8, xp = 3000, finisher = {P(100, 0)}},
+    }}
+    ns.Source = fakeSource(world)
+    ns.Source.QuestXPAt = function(id) return world.quests[id].xp or 0 end
+    Rec.zoneIndex = nil
+    Rec.ClearCaches()
+    local q = logEntry(3001, "Dark Storms", 0, {{index = 1, text = "Fizzle Darkstorm slain", done = false,
+        need = {kind = "kill", mobs = {{name = "Fizzle Darkstorm", minLevel = 12, maxLevel = 12}}}, remaining = 1,
+        points = {P(500, 0)}}})
+    q.level = 12
+    local plan = {player = P(0, 0), level = 8, info = {notNow = {{quest = q, status = "hard", reasons = {}}}},
+        route = {{task = {id = "3002:turnin", kind = "turnin", questId = 3002}, loc = P(100, 0)},
+                 {task = {id = "x", kind = "pickup"}, loc = P(1000, 0)}}}
+    local me = {level = 8, xp = 0, xpMax = 1000}
+    local levels = Rec.LevelsAlong(plan.player, plan.route, me, 20)
+    check(levels[1] == 10, "a big hand-in takes you from 8 to 10 (" .. tostring(levels[1]) .. ")")
+    local added = Rec.AddLevelUnlocked(plan, settings({stopRadius = 90}), me, 20)
+    local ids = {}
+    for _, step in ipairs(plan.route) do ids[#ids + 1] = step.task.id end
+    check(added == 1 and ids[1] == "3002:turnin" and ids[2] == "3001:obj1" and ids[3] == "3001:turnin",
+        "too high at 8, fine at 10: planned right after you get there (" .. table.concat(ids, ", ") .. ")")
+    check(#plan.info.notNow == 0 and plan.route[2].task.unlockedAt == 10, "it leaves Not now and says from which level")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
