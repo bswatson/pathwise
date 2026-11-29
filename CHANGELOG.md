@@ -22,6 +22,9 @@ First public release.
 - Kodo Roundup is planned as five round trips to Smeed, handed in straight after the last kodo.
 - A target button (with a key binding) for your next stop's quest giver, hand-in NPC or mobs; right-click
   targeting in the window works with the game's cast-on-key-down setting.
+- Going back into a camp of mobs counts extra, so the route does everything at a camp in one visit
+  and finishes the camp you're standing in first.
+- Item objectives say which mobs drop them.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.

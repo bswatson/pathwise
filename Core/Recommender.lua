@@ -15,6 +15,15 @@ local function candidatesFor(points, near)
     return Geo.CandidateLocations(points, near, CAMP_RADIUS, MAX_CANDIDATES)
 end
 
+-- An objective's places are camps (Planner.CAMP_ENTRY) when it has you fighting there.
+local function markCamps(candidates, need, bought)
+    if bought or not need then return candidates end
+    if need.kind == "kill" or (need.kind == "item" and need.drops and #need.drops > 0) then
+        for _, c in ipairs(candidates) do c.camp = true end
+    end
+    return candidates
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Places too dangerous to go yet
 ---------------------------------------------------------------------------------------------------
@@ -415,7 +424,8 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
         local have = itemId and Rec.ItemsOwned(itemId) or 0
         local wanted = Rec.ObjectiveCount(questId, o, #objectives)
         local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
-        local c = candidatesFor(jv and Rec.ObjectivePoints(jv, o, questId) or o.points, anchor)
+        local c = markCamps(candidatesFor(jv and Rec.ObjectivePoints(jv, o, questId) or o.points, anchor), o.need,
+            jv and (jv.via == "vendor" or jv.via == "auction"))
         if have >= wanted then
             -- Nothing left to get for this one.
         elseif jv and jv.viaQuest then
@@ -525,7 +535,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                         local jv = Rec.JudgeObjective(o.need, level, settings, o.remaining)
                         local judged = jv.status
                         local points = Rec.ObjectivePoints(jv, o, id)
-                        local c = candidatesFor(points, player)
+                        local c = markCamps(candidatesFor(points, player), o.need, jv.via == "vendor" or jv.via == "auction")
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end

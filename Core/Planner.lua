@@ -23,6 +23,13 @@ ns.Planner = Planner
 -- answer is costly.
 local dist = Geo.Distance
 
+-- Going into a camp of mobs (a place marked `camp`, where an objective has you fighting) costs more
+-- than the walk: you fight your way in each time. So a route that goes in once and does everything
+-- there beats one that leaves and comes back, even when the yards are about the same. Moving between
+-- places in the same camp, or starting in one, costs nothing extra.
+Planner.CAMP_ENTRY = 250 -- yards' worth
+local SAME_CAMP = 150
+
 local function memoDistance()
     local rows = {}
     local geoDistance = Geo.Distance
@@ -32,6 +39,9 @@ local function memoDistance()
         local d = row[b]
         if not d then
             d = geoDistance(a, b)
+            if b.camp and not (a.inst == b.inst and Geo.Straight(a, b) <= SAME_CAMP) then
+                d = d + Planner.CAMP_ENTRY
+            end
             row[b] = d
         end
         return d

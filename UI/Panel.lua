@@ -406,6 +406,11 @@ local function stepTooltip(step)
         tip[#tip + 1] = "Pick it up" .. (t.who and (" from " .. t.who) or "")
     else
         tip[#tip + 1] = (t.text or "Objective") .. (t.progress and (" (" .. t.progress .. ")") or "")
+        if t.need and t.need.kind == "item" and t.need.drops and #t.need.drops > 0 and not t.bought then
+            local names = {}
+            for _, m in ipairs(t.need.drops) do names[#names + 1] = m.name end
+            tip[#tip + 1] = "Drops from: " .. table.concat(names, ", ")
+        end
         if t.projected and not t.suggested then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end
     end
     if t.leadsAway then tip[#tip + 1] = "Its work continues in " .. ns.Source.ZoneName(t.leadsTo) .. "." end
@@ -452,6 +457,22 @@ local function orSkip(questId, name, open)
 end
 UI.OrSkip = orSkip
 
+-- "  from Drysnap Crawler, Drysnap Pincer": which mobs an item comes from, so the stop says what to kill.
+local function dropsFrom(t)
+    local need = t.need
+    if t.bought or not need or need.kind ~= "item" or not need.drops or #need.drops == 0 then return "" end
+    local names, seen = {}, {}
+    for _, m in ipairs(need.drops) do
+        if m.name and not seen[m.name] then
+            seen[m.name] = true
+            names[#names + 1] = m.name
+        end
+    end
+    if #names == 0 then return "" end
+    local more = #names > 2 and (" +" .. (#names - 2)) or ""
+    return c("grey", "  from " .. names[1] .. (names[2] and (", " .. names[2]) or "") .. more)
+end
+
 local function addStep(step, stop)
     local t = step.task
     local questId, areaId = t.questId, stop.loc.areaId
@@ -480,7 +501,7 @@ local function addStep(step, stop)
         if not t.ready then spec.right = c("grey", "after") end
     else
         spec.icon = ICON.objective
-        spec.text = questName(t.text or "Objective", t.level) .. tags(t)
+        spec.text = questName(t.text or "Objective", t.level) .. dropsFrom(t) .. tags(t)
         spec.right = t.progress
     end
     if questId and t.kind ~= "dungeon" and t.kind ~= "flightpath" then

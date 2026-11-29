@@ -286,5 +286,31 @@ do
     check(pos["K:turnin"] == pos["K:obj1"] + 1, "the last kodo is walked in and handed in at once (" .. ids .. ")")
 end
 
+print("Once into a camp of mobs, everything there is done before leaving (Sceptre of Light)")
+do
+    -- Thunder Axe Fortress has Hand of Iruxos's Demon Box and the Sceptre of Light, but the Sceptre's quest
+    -- is picked up far to the west. In yards, Demon Box first and back again later is a little shorter;
+    -- fighting into the fortress twice is not.
+    local function camp(x, y) local p = P(x, y); p.camp = true; return p end
+    local tasks = {
+        {id = "I:obj1", kind = "objective", candidates = {camp(550, -20)}},
+        {id = "S:pickup", kind = "pickup", candidates = {P(0, 0)}},
+        {id = "S:obj1", kind = "objective", candidates = {camp(552, 60)}, after = {"S:pickup"}},
+        {id = "S:turnin", kind = "turnin", candidates = {P(0, 0)}, after = {"S:obj1"}},
+        {id = "N:obj1", kind = "objective", candidates = {camp(100, -200)}},
+    }
+    local route = Planner.Plan(P(900, 250), tasks)
+    local pos, ids = order(route)
+    check(math.abs(pos["I:obj1"] - pos["S:obj1"]) == 1, "the fortress once, both quests together (" .. ids .. ")")
+    -- Standing among the naga: kill them now, not on a later pass.
+    route = Planner.Plan(P(420, -60), {
+        {id = "N:obj1", kind = "objective", candidates = {camp(400, -40)}},
+        {id = "B:pickup", kind = "pickup", candidates = {P(800, 0)}},
+        {id = "B:turnin", kind = "turnin", candidates = {P(0, 0)}, after = {"B:pickup"}},
+    })
+    pos, ids = order(route)
+    check(pos["N:obj1"] == 1, "the camp you're standing in comes first (" .. ids .. ")")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

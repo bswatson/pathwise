@@ -29,6 +29,11 @@ local function stepText(step)
     local t = step.task
     local bits = {t.kind, tostring(t.name), "[" .. tostring(t.questId) .. "]"}
     if t.text then bits[#bits + 1] = '"' .. t.text .. '"' end
+    if t.need and t.need.kind == "item" and t.need.drops and #t.need.drops > 0 and not t.bought then
+        local names = {}
+        for i, m in ipairs(t.need.drops) do if i <= 3 then names[#names + 1] = tostring(m.name) end end
+        bits[#bits + 1] = "(from " .. table.concat(names, ", ") .. ")"
+    end
     if t.projected then bits[#bits + 1] = "(not in log yet)" end
     if t.pickupOnly then bits[#bits + 1] = "(pickup only)" end
     if t.ready then bits[#bits + 1] = "(complete)" end
