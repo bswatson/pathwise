@@ -241,11 +241,14 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
         for i, o in ipairs(objectives) do
             local perRun = Rec.ObjectiveCount(rq, o, #objectives)
             local c = candidatesFor(o.points, ctx.player)
-            if #c > 0 then
+            -- Charms already in your bags count toward the next run.
+            local itemId = o.need and o.need.kind == "item" and o.need.itemId
+            local left = perRun * times - (itemId and Rec.ItemsOwned(itemId) or 0)
+            if #c > 0 and left > 0 then
                 local tid = "src" .. rq .. ":obj" .. i
                 tasks[#tasks + 1] = {
                     id = tid, kind = "objective", questId = rq, name = name, text = o.text, projected = true,
-                    candidates = c, after = {pickupId}, need = o.need, remaining = perRun * times, source = note,
+                    candidates = c, after = {pickupId}, need = o.need, remaining = left, source = note,
                 }
                 deps[#deps + 1] = tid
             end
