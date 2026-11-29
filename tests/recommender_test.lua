@@ -1436,6 +1436,20 @@ do
     check(added == 1 and ids[1] == "3002:turnin" and ids[2] == "3001:obj1" and ids[3] == "3001:turnin",
         "too high at 8, fine at 10: planned right after you get there (" .. table.concat(ids, ", ") .. ")")
     check(#plan.info.notNow == 0 and plan.route[2].task.unlockedAt == 10, "it leaves Not now and says from which level")
+    -- A quest nearby you can only take from level 9: picked up once you're there.
+    world.quests[3003] = {name = "Opens at 9", level = 10, req = 9, area = ZONE_A, starter = {P(150, 0)},
+        finisher = {P(150, 0)}, objectives = {}, xp = 900}
+    Rec.ClearCaches()
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local plan2 = {player = P(0, 0, ZONE_A), level = 8, info = {notNow = {}},
+        route = {{task = {id = "3002:turnin", kind = "turnin", questId = 3002}, loc = P(100, 0)},
+                 {task = {id = "y", kind = "pickup"}, loc = P(1000, 0)}}}
+    local added2 = Rec.AddLevelUnlocked(plan2, settings({stopRadius = 90}), me, 20)
+    local got
+    for i, step in ipairs(plan2.route) do if step.task.id == "3003:pickup" then got = i end end
+    check(added2 == 1 and got and got > 1, "a nearby quest you can take from level 9 is picked up after you get there")
+    Rec.zoneIndex = nil
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

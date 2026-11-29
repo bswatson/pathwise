@@ -663,7 +663,7 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
                         and qLevel <= endLevel + settings.maxLevelAbove) then
                         for l = math.max(req, player.level + 1), endLevel do
                             if Rec.IsCandidate(questId, l, settings) then
-                                found[#found + 1] = {questId = questId, level = l, xp = questXP(questId)}
+                                found[#found + 1] = {questId = questId, level = l, xp = src.QuestXP(questId) or 0}
                                 break
                             end
                         end
