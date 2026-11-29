@@ -1234,10 +1234,22 @@ do
     -- After weaving in, the route has a stop at the "Worth it" givers.
     local woven = {player = world.player, level = 37, stops = {{loc = P(0, 0)}, {loc = P(410, 300)}}, log = log,
         questLogRoom = 12}
-    local more = Rec.SuggestNearRoute(woven, s, {out[1], out[2]})
+    local more = Rec.SuggestMore(woven, s, {out[1], out[2]})
     local found
     for _, m in ipairs(more) do if m.questId == 2050 then found = m end end
-    check(found and found.onTheWay, "the second pass adds a quest right next to a stop the suggestions brought")
+    check(found and found.onTheWay and more[1].onTheWay, "the second pass weighs the rest against the new route, on-the-way first")
+
+    -- The log at its fullest along the route: pickups add, hand-ins take away.
+    local function step(kind) return {task = {kind = kind}} end
+    local route = {log = {1, 2, 3}, stops = {
+        {steps = {step("pickup"), step("pickup")}},      -- 5
+        {steps = {step("turnin"), step("pickup")}},      -- 5
+        {steps = {step("pickup"), step("turnin"), step("turnin")}}, -- 6, then 4
+    }}
+    check(Rec.LogPeak(route) == 6, "the log's fullest point along the route counts pickups before hand-ins")
+    local list = {{score = 5}, {score = 1, attunement = "MC"}, {score = 2}, {score = 9}}
+    Rec.DropWorst(list, 2)
+    check(#list == 2 and list[1].attunement and list[2].score == 9, "too full: the least worthwhile suggestions go, never attunement steps")
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

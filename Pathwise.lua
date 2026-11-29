@@ -186,12 +186,28 @@ local function computePlan(force)
         local logMax, logRoom = plan.questLogMax, plan.questLogRoom
         if #suggestions > 0 or target then
             plan = Rec.Plan(settings, mark, log, suggestions, target)
-            -- The suggestions take the route to new places: pick up what's right on the way there too.
-            plan.questLogRoom = logRoom
-            local more = Rec.SuggestNearRoute(plan, settings, suggestions)
-            if #more > 0 then
-                for _, m in ipairs(more) do suggestions[#suggestions + 1] = m end
+        end
+        -- The suggestions take the route to new places: weigh the rest again against that route,
+        -- and add the best while your quest log has room at its fullest point along the way.
+        if logMax then
+            local limit = logMax - (settings.questLogSpare or 2)
+            local slack = limit - Rec.LogPeak(plan)
+            if slack > 0 then
+                local more = Rec.SuggestMore(plan, settings, suggestions)
+                for i = 1, math.min(slack, #more) do suggestions[#suggestions + 1] = more[i] end
+                if #more > 0 then
+                    plan = Rec.Plan(settings, mark, log, suggestions, target)
+                    mark("more suggestions")
+                end
+                Rec.RecordWeighed(more, slack)
+            end
+            -- Too full somewhere along the way (follow-ups picked up before hand-ins): drop the
+            -- least worthwhile suggestions until it fits.
+            local over = Rec.LogPeak(plan) - limit
+            if over > 0 then
+                Rec.DropWorst(suggestions, over)
                 plan = Rec.Plan(settings, mark, log, suggestions, target)
+                mark("fit the quest log")
             end
         end
         plan.suggestions = suggestions
@@ -590,6 +606,10 @@ SlashCmdList.PATHWISE = function(msg)
         s.followUpDepth = math.max(0, math.min(3, tonumber(arg)))
         print("planning " .. s.followUpDepth .. " follow-up quest(s) ahead.")
         ns.Refresh(true)
+    elseif cmd == "spare" and tonumber(arg) then
+        s.questLogSpare = math.max(0, math.min(10, math.floor(tonumber(arg))))
+        print("keeping " .. s.questLogSpare .. " quest log slot(s) free when suggesting quests.")
+        ns.Refresh(true)
     elseif cmd == "detour" and tonumber(arg) then
         s.maxDetour = math.max(100, tonumber(arg))
         print("suggesting quests costing up to " .. s.maxDetour .. " yards of extra travel.")
@@ -718,6 +738,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw  - show or hide the planner")
         print("  /pw refresh  - plan again now")
         print("  /pw depth 0-3  - follow-up quests to plan ahead (now " .. s.followUpDepth .. ")")
+        print("  /pw spare 0-10  - quest log slots to keep free (now " .. (s.questLogSpare or 2) .. ")")
         print("  /pw detour <yards>  - most extra travel for a suggestion (now " .. s.maxDetour .. ")")
         print("  /pw dg  - the Dungeons window: every dungeon at or near your level, and its quests")
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")

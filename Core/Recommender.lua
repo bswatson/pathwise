@@ -732,13 +732,19 @@ function Rec.Suggest(plan, settings)
     -- free), or maxSuggestions when the game doesn't say how big the log is.
     local cap = (fromGame and logMax) and math.max(0, logRoom - (settings.questLogSpare or 2)) or settings.maxSuggestions
     plan.suggestionCap = cap
+    -- Quests picked up on another continent don't use log room now: you take them when you get there.
+    local used = 0
+    local function take(s)
+        keep[#keep + 1] = s
+        if (s.detour or 0) < Geo.CROSS_CONTINENT_COST then used = used + 1 end
+    end
     -- Attunement and dungeon steps take the room first.
     for _, s in ipairs(out) do
         s.onTheWay = Rec.IsOnTheWay(s, settings)
         if not s.startDistance then
             s.cut, s.unknownGiver = true, true -- nobody knows where to pick it up: it can't be routed
-        elseif (s.attunement or s.dungeon) and #keep < logRoom then
-            keep[#keep + 1] = s
+        elseif (s.attunement or s.dungeon) and used < logRoom then
+            take(s)
             s.priority = true
         end
     end
@@ -746,10 +752,10 @@ function Rec.Suggest(plan, settings)
         if s.priority or s.unknownGiver then -- placed above
         elseif s.attunement or s.dungeon then
             s.cut = true
-        elseif s.onTheWay and #keep < logRoom then
-            keep[#keep + 1] = s
-        elseif others < cap and #keep < logRoom then
-            keep[#keep + 1] = s
+        elseif s.onTheWay and used < logRoom then
+            take(s)
+        elseif others < cap and used < logRoom then
+            take(s)
             others = others + 1
         else
             s.cut = true
@@ -790,16 +796,15 @@ function Rec.Suggest(plan, settings)
     return keep
 end
 
----After the suggestions are woven in, the route goes places it didn't before. Quests picked up and
----done right next to those stops (IsOnTheWay) are worth adding too.
+---After the suggestions are woven in, the route goes places it didn't before, so quests that were
+---too far from the first route may be close to this one. Every quest not already chosen is weighed
+---again against the new route (the full detour limit), best first.
 ---@param plan table the plan with suggestions woven in
 ---@param chosen table[] the suggestions already in it
----@return table[] more suggestions (may be empty)
-function Rec.SuggestNearRoute(plan, settings, chosen)
+---@return table[] candidates, best first (the caller takes as many as the quest log allows)
+function Rec.SuggestMore(plan, settings, chosen)
     if not Rec.zoneIndex or not plan.player or not plan.stops then return {} end
     local src = S()
-    local room = (plan.questLogRoom or 0) - #chosen - (settings.questLogSpare or 2)
-    if room <= 0 then return {} end
     local seen, anchors, zones = {}, {{loc = plan.player, label = "you"}}, {}
     for _, c in ipairs(chosen) do seen[c.questId] = true end
     for i, stop in ipairs(plan.stops) do
@@ -813,26 +818,67 @@ function Rec.SuggestNearRoute(plan, settings, chosen)
             if not seen[questId] and Rec.IsCandidate(questId, plan.level, settings) then
                 seen[questId] = true
                 local est = estimateDetour(questId, anchors, plan.player, settings.maxDetour)
-                if est and Rec.IsOnTheWay(est, settings) and est.detour < settings.maxDetour then
+                if est and est.detour < settings.maxDetour then
                     local qLevel = src.QuestLevels(questId)
                     if not src.IsReducedXP(qLevel, plan.level) or Rec.IsQuickDetour(questId, est, settings) then
                         local entry = suggestionEntry(questId, est, nil, plan.level)
-                        entry.onTheWay, entry.secondRound = true, true
+                        entry.onTheWay, entry.secondRound = Rec.IsOnTheWay(est, settings), true
                         more[#more + 1] = entry
                     end
                 end
             end
         end
     end
-    table.sort(more, function(a, b)
-        if a.score ~= b.score then return a.score > b.score end
-        return a.questId < b.questId
+    table.sort(more, function(x, y)
+        if x.onTheWay ~= y.onTheWay then return x.onTheWay end -- nearly free: first
+        if x.score ~= y.score then return x.score > y.score end
+        return x.questId < y.questId
     end)
-    while #more > room do table.remove(more) end
-    for _, m in ipairs(more) do
-        if Rec.lastSuggestions then Rec.lastSuggestions[#Rec.lastSuggestions + 1] = m end
-    end
     return more
+end
+
+---Adds the second-round candidates to what /pw debug shows: kept or cut.
+function Rec.RecordWeighed(more, taken)
+    Rec.lastSuggestions = Rec.lastSuggestions or {}
+    for i, m in ipairs(more) do
+        m.cut = i > taken or nil
+        Rec.lastSuggestions[#Rec.lastSuggestions + 1] = m
+    end
+end
+
+---Removes the `n` least worthwhile ordinary suggestions (never attunement or dungeon steps).
+function Rec.DropWorst(suggestions, n)
+    for _ = 1, n do
+        local worst, at
+        for i, s in ipairs(suggestions) do
+            if not (s.attunement or s.dungeon) and (not worst or (s.score or 0) < (worst.score or 0)) then
+                worst, at = s, i
+            end
+        end
+        if not at then return end
+        table.remove(suggestions, at)
+        worst.cut, worst.logFull = true, true
+    end
+end
+
+---The most quests your log will hold at any point along the route: every pickup adds one, every
+---hand-in takes one away. Follow-ups and suggestions are picked up on the way, so a route can need
+---more room than the quests you have now plus what's suggested.
+function Rec.LogPeak(plan)
+    local count = #(plan.log or {})
+    local peak = count
+    for _, stop in ipairs(plan.stops or {}) do
+        for _, step in ipairs(stop.steps) do
+            local kind = step.task.kind
+            if kind == "pickup" then
+                count = count + 1
+                if count > peak then peak = count end
+            elseif kind == "turnin" then
+                count = count - 1
+            end
+        end
+    end
+    return peak
 end
 
 Rec.LATER_LEVELS = 4   -- "for later" quests must be doable within this many levels

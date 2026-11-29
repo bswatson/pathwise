@@ -97,13 +97,17 @@ function Debug.Text(plan)
     add("")
     add(string.format("Quest log: %d of %s quests (room for %s more).", #(plan.log or {}), tostring(plan.questLogMax or "unknown"),
         plan.questLogMax and tostring(plan.questLogRoom) or "any number"))
+    add(string.format("At its fullest along this route your log holds %d (the most Pathwise plans for is %s).",
+        Rec.LogPeak(plan), plan.questLogMax and tostring(plan.questLogMax - (s.questLogSpare or 2)) or "unknown"))
     add("== Suggestions weighed (" .. #weighed .. "), best first. detour = extra yd: giver + objectives + hand-in")
     for _, x in ipairs(weighed) do
         seen[x.questId] = true
         local why = x.unknownGiver and "CUT (giver's place unknown)"
+            or x.logFull and "CUT (log too full along the route)"
             or x.cut and ((plan.questLogRoom or 1) <= 0 and "CUT (log full)" or "CUT (slots)") or "KEPT"
         local tags = {}
         if x.onTheWay then tags[#tags + 1] = "on the way" end
+        if x.secondRound then tags[#tags + 1] = "second pass" end
         if x.later then tags[#tags + 1] = "for later, at " .. tostring(x.readyAt) end
         if x.attunement then tags[#tags + 1] = "attunement: " .. tostring(x.attunement) end
         if x.dungeon then tags[#tags + 1] = "dungeon: " .. tostring(x.dungeon) end
