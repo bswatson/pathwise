@@ -229,6 +229,9 @@ local function build()
     button("Show / hide the window", 180, function() if ns.UI then ns.UI.Toggle() end end)
     button("Reset its position", 140, function() if ns.UI then ns.UI.ResetPosition() end end, 210)
     button("Copy debug info", 140, function() if ns.Debug then ns.Debug.Show() end end, 360)
+    check("debugLog", "Keep a debug log",
+        "Saves what Pathwise planned and what then happened (quests, levels, kills, zones, a snapshot every 10 minutes) "
+            .. "for review afterwards. Written to Pathwise's saved variables on /reload or logout. /pw log clear empties it.")
 
     header("Optional addons")
     note("Pathwise only needs Questie. Each of these adds something when installed:")

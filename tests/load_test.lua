@@ -762,6 +762,31 @@ do
         "where next settles on the level you'll be when the route is done (" .. tostring(endLevel) .. ")")
 end
 
+do
+    -- The debug log: snapshots and events, only while it's on.
+    SlashCmdList.PATHWISE("log on")
+    pump()
+    onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
+    onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
+    onEvent(eventFrame, "QUEST_TURNED_IN", 1, 450)
+    pump()
+    local l = PathwiseDB.debugRecord
+    local last = ""
+    for _, e in ipairs(l and l.events or {}) do if e:find("handed in", 1, true) then last = e end end
+    check(l and #l.snapshots >= 1 and l.snapshots[1].text:find("== Route", 1, true)
+        and not l.snapshots[1].text:find("Other quests near your route", 1, true),
+        "with the log on, a snapshot of the plan is saved (the short version)")
+    check(last:find("handed in", 1, true) and last:find("+450 XP", 1, true) and last:find("(2 kills since the last line)", 1, true),
+        "hand-ins are logged with their XP, kills counted into the next line: " .. last)
+    SlashCmdList.PATHWISE("log off")
+    local n = #l.events
+    onEvent(eventFrame, "QUEST_TURNED_IN", 1, 450)
+    pump()
+    check(#PathwiseDB.debugRecord.events == n, "with the log off, nothing more is written")
+    SlashCmdList.PATHWISE("log clear")
+    check(PathwiseDB.debugRecord == nil, "/pw log clear empties it")
+end
+
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
 do
     local base = ns.state.plan

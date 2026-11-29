@@ -42,7 +42,8 @@ local function stepText(step)
 end
 
 ---The whole picture, as text.
-function Debug.Text(plan)
+---`compact`: leave out the long lists (other quests nearby, flight masters), for the debug log.
+function Debug.Text(plan, compact)
     local Rec, Source, s = ns.Recommender, ns.Source, ns.settings
     local out = {}
     local function add(line) out[#out + 1] = line end
@@ -133,6 +134,7 @@ function Debug.Text(plan)
     end
 
     -- Every other quest given out in the zones the route visits, with why it wasn't weighed.
+    if not compact then
     local zones = {}
     local current = Source.CurrentAreaId()
     if current then zones[current] = true end
@@ -163,9 +165,10 @@ function Debug.Text(plan)
     add(string.format("== Other quests near your route, not weighed (%d)", #rows))
     for i = 1, math.min(#rows, MAX_NEARBY) do add(rows[i].text) end
     if #rows > MAX_NEARBY then add(string.format("  ...and %d more", #rows - MAX_NEARBY)) end
+    end
 
     -- Flight masters on this continent: known or not, and what learning each would cost.
-    if Source.FlightMasters and plan.route then
+    if not compact and Source.FlightMasters and plan.route then
         add("")
         add(string.format("== Flight masters on this continent (learn on the way: %s, up to %s yd extra)",
             s.learnFlightPaths and "on" or "off", tostring(s.flightPathDetour)))
@@ -188,6 +191,95 @@ function Debug.Text(plan)
             q.complete == 1 and " (complete)" or (q.complete == -1 and " (failed)" or "")))
     end
     return table.concat(out, "\n")
+end
+
+---------------------------------------------------------------------------------------------------
+-- The debug log (/pw log on): what Pathwise planned and what then happened, over real play
+---------------------------------------------------------------------------------------------------
+-- Kept in the saved variables (PathwiseDB.debugRecord), which the game writes on /reload and logout, so
+-- it can be read afterwards and plans compared with what actually happened: snapshots of the whole
+-- plan every few minutes and at each level, plus a line for every event that matters (quests taken
+-- and handed in with their XP, levels, zones, kills, and each new first stop of the plan).
+
+Debug.MAX_SNAPSHOTS = 60
+Debug.MAX_EVENTS = 1500
+Debug.SNAPSHOT_EVERY = 10 * 60 -- seconds
+
+local function log()
+    if not (ns.settings and ns.settings.debugLog) then return nil end
+    PathwiseDB.debugRecord = PathwiseDB.debugRecord or {snapshots = {}, events = {}}
+    return PathwiseDB.debugRecord
+end
+
+local function stamp()
+    return date and date("%Y-%m-%d %H:%M:%S") or tostring(GetTime and GetTime() or 0)
+end
+
+local function trim(list, max)
+    while #list > max do table.remove(list, 1) end
+end
+
+---One line in the log: what happened, with your level and XP at that moment.
+function Debug.LogEvent(kind, detail)
+    local l = log()
+    if not l then return end
+    local xp, xpMax = UnitXP and UnitXP("player") or 0, UnitXPMax and UnitXPMax("player") or 0
+    local here = ns.Source.PlayerPosition and ns.Source.PlayerPosition()
+    local zone = ns.Source.CurrentAreaId and ns.Source.ZoneName(ns.Source.CurrentAreaId()) or "?"
+    -- Kills are counted, not listed one by one: each line says how many came since the last line.
+    local kills = l.kills or 0
+    l.kills = 0
+    l.events[#l.events + 1] = string.format("%s L%d %d/%d %s%s | %s %s%s", stamp(), UnitLevel and UnitLevel("player") or 0,
+        xp, xpMax, tostring(zone), here and string.format(" [%.0f,%.0f]", here.x, here.y) or "", kind, detail or "",
+        kills > 0 and string.format(" (%d kill%s since the last line)", kills, kills == 1 and "" or "s") or "")
+    trim(l.events, Debug.MAX_EVENTS)
+end
+
+---A copy of the whole plan as /pw debug shows it (the short version).
+function Debug.Snapshot(reason)
+    local l = log()
+    local plan = ns.state.plan
+    if not l or not plan then return end
+    l.snapshots[#l.snapshots + 1] = {at = stamp(), reason = reason, text = Debug.Text(plan, true)}
+    trim(l.snapshots, Debug.MAX_SNAPSHOTS)
+    l.lastSnapshot = GetTime and GetTime() or 0
+end
+
+---After each plan: note when the plan's first stop changes (what it told you to do next), and take a
+---snapshot when one is due.
+local lastFirst
+function Debug.OnPlan(plan)
+    local l = log()
+    if not l or not plan or plan.error then return end
+    local stop = plan.stops and plan.stops[1]
+    local step = stop and stop.steps[1]
+    local first = step and (tostring(step.task.kind) .. " " .. tostring(step.task.name)) or "nothing"
+    if first ~= lastFirst then
+        lastFirst = first
+        local x = plan.xp
+        Debug.LogEvent("next", string.format("%s (%d stops, %s XP/h planned, next level in %s min)", first,
+            #(plan.stops or {}), x and math.floor(x.xpPerHour or 0) or "?",
+            plan.nextLevelIn and math.floor(plan.nextLevelIn / 60) or "?"))
+    end
+    local now = GetTime and GetTime() or 0
+    if not l.lastSnapshot or now - l.lastSnapshot >= Debug.SNAPSHOT_EVERY then Debug.Snapshot("every 10 min") end
+end
+
+---A kill that gave XP: counted into the next line.
+function Debug.CountKill()
+    local l = log()
+    if l then l.kills = (l.kills or 0) + 1 end
+end
+
+function Debug.ClearLog()
+    if PathwiseDB then PathwiseDB.debugRecord = nil end
+end
+
+---"12 snapshots, 340 events".
+function Debug.LogSummary()
+    local l = PathwiseDB and PathwiseDB.debugRecord
+    if not l then return "empty" end
+    return string.format("%d snapshots, %d events", #l.snapshots, #l.events)
 end
 
 function Debug.Show()

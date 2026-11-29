@@ -23,6 +23,7 @@ local DEFAULTS = {
     includeDungeons = false,
     includePvP = false,     -- PvP, arena and battleground quests
     allowGroup = false,     -- plan quests with elites as if you had a group
+    debugLog = false,        -- keep a log of plans and what happened (PathwiseDB.debugRecord), for review
     preferNewContent = true, -- new WoW Forever quests count as worth more when ranking
     preferGear = true,       -- quests whose rewards are upgrades for you count as worth more
     learnFlightPaths = true, -- add a stop to learn a new flight path near the route
@@ -362,6 +363,7 @@ local function finishRefresh(job, plan)
     if ns.UI then ns.UI.Render(plan) end
     if ns.DungeonsUI then ns.DungeonsUI.Render(plan) end
     if ns.Waypoint then ns.Safe("waypoint", ns.Waypoint.Update)(plan) end
+    if ns.Debug then ns.Safe("debug log", ns.Debug.OnPlan)(plan) end
     if forceAgain then
         forceAgain, refreshAgain = false, false
         startRefresh(true)
@@ -508,7 +510,29 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if ns.Debug and ns.settings.debugLog and ns.state.ready then
+        ns.Safe("debug log", function()
+            if event == "QUEST_TURNED_IN" then
+                ns.Debug.LogEvent("handed in", string.format("%s [%s] +%s XP", tostring(Source.QuestName(arg1)),
+                    tostring(arg1), tostring(arg2)))
+            elseif event == "QUEST_ACCEPTED" then
+                local id = arg2 or arg1 -- (questLogIndex, questID) on older clients, (questID) on newer
+                ns.Debug.LogEvent("accepted", string.format("%s [%s]", tostring(Source.QuestName(id)), tostring(id)))
+            elseif event == "QUEST_REMOVED" then
+                ns.Debug.LogEvent("removed", string.format("[%s]", tostring(arg1)))
+            elseif event == "PLAYER_LEVEL_UP" then
+                ns.Debug.LogEvent("level up", tostring(arg1))
+                After(3, function() ns.Debug.Snapshot("level " .. tostring(arg1)) end)
+            elseif event == "ZONE_CHANGED_NEW_AREA" then
+                ns.Debug.LogEvent("zone", "")
+            elseif event == "TAXIMAP_OPENED" then
+                ns.Debug.LogEvent("flight master", "")
+            elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
+                ns.Debug.CountKill()
+            end
+        end)()
+    end
     if event == "ADDON_LOADED" and arg1 == addonName then
         PathwiseDB = PathwiseDB or {}
         for k, v in pairs(DEFAULTS) do
@@ -664,6 +688,18 @@ SlashCmdList.PATHWISE = function(msg)
         ns.Refresh(true)
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         ns.Options.Open()
+    elseif cmd == "log" then
+        if arg == "on" or arg == "off" then
+            s.debugLog = arg == "on"
+            if s.debugLog then ns.Debug.Snapshot("log turned on"); ns.Debug.LogEvent("log on", "") end
+            print("debug log " .. arg .. ". It's saved when you /reload or log out (" .. ns.Debug.LogSummary() .. ").")
+        elseif arg == "clear" then
+            ns.Debug.ClearLog()
+            print("debug log cleared.")
+        else
+            print("debug log: " .. (s.debugLog and "on" or "off") .. ", " .. ns.Debug.LogSummary()
+                .. ". /pw log on, /pw log off, /pw log clear.")
+        end
     elseif cmd == "debug" then
         ns.Debug.Show()
     elseif cmd == "why" then
@@ -788,6 +824,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
         print("  /pw why <quest>  - why a quest is or isn't suggested")
         print("  /pw options  - the settings panel (also under Options > AddOns > Pathwise)")
+        print("  /pw log on|off|clear  - keep a log of plans and what happened, for review")
         print("  /pw debug  - everything behind the current plan, ready to copy")
         print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
