@@ -62,6 +62,7 @@ end
 ---  when you have enough of them put away
 function Rec.JudgeObjective(need, level, settings, remaining)
     if not need then return {status = "ok"} end
+    if need.kind == "talk" then return {status = "ok"} end -- speaking with someone of your side
     if need.kind == "kill" then
         if #need.mobs == 0 then return {status = "ok"} end
         local v = easiestMob(need.mobs, level)
@@ -101,8 +102,8 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         local price = market and market.AuctionPrice(need.itemId)
         local houses = price and S().AuctionHouses and S().AuctionHouses()
         if houses and #houses > 0 then
-            return {status = "ok", via = "auction", reason = string.format("buy %s at the Auction House (about %dg %ds)",
-                name, math.floor(price / 10000), math.floor(price / 100) % 100)}
+            return {status = "ok", via = "auction",
+                reason = string.format("buy %s at the Auction House (about %s)", name, Rec.Money(price))}
         end
         -- Sold by a vendor of your side: go and buy it (the route goes to the vendor, not the herbs).
         if #need.vendors > 0 then
@@ -113,8 +114,8 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         local profession = market and market.CraftedBy(need.itemId)
         if profession then return {status = "craft", reason = "craft " .. name .. " (" .. profession .. ")"} end
         if price then
-            return {status = "auction", reason = string.format("buy %s on the Auction House (about %dg %ds)",
-                name, math.floor(price / 10000), math.floor(price / 100) % 100)}
+            return {status = "auction",
+                reason = string.format("buy %s on the Auction House (about %s)", name, Rec.Money(price))}
         end
         if fromMobs then return fromMobs end
         return {status = "unknown", reason = "no known way to get " .. name}
@@ -150,6 +151,15 @@ function Rec.ObjectivePoints(verdict, o, questId)
         if #same > 0 then return same end
     end
     return points
+end
+
+---"1g 20s", "35s", "12c".
+function Rec.Money(copper)
+    copper = math.floor(copper or 0)
+    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    if g > 0 then return s > 0 and string.format("%dg %ds", g, s) or (g .. "g") end
+    if s > 0 then return s .. "s" end
+    return c .. "c"
 end
 
 local sourceDepth = 0
@@ -1293,6 +1303,7 @@ function Rec.StepXP(t, level, perKill)
         return 0, 0, 0, 0 -- the run itself depends on the group: not part of the plan's time or XP
     end
     local need, n = t.need, t.remaining or 1
+    if need and need.kind == "talk" then return 0, 0, Rec.SECONDS_PER_TALK, 0 end
     if t.bought then return 0, 0, Rec.SECONDS_PER_TALK, 0 end -- from a vendor or the Auction House
     if need and need.kind == "kill" then
         local mob = lowestLevelMob(need.mobs, level)

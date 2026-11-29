@@ -668,6 +668,12 @@ do
     local root = ns.Source.Requirement("item", 3357)
     local pts = ns.Source.VendorPoints(root)
     check(#root.vendors == 1 and #pts == 1 and math.abs(pts[1].x - 300) < 1, "an item's vendors and where they stand")
+    local talk = ns.Source.Requirement("monster", 401)
+    check(talk.kind == "talk" and ns.Recommender.JudgeObjective(talk, 8, ns.settings).status == "ok",
+        "\"speak with\" a quest giver of your side isn't a fight, whatever their level")
+    check(ns.Source.Requirement("monster", 300).kind == "kill", "a hostile NPC objective is still a kill")
+    check(ns.Recommender.Money(12) == "12c" and ns.Recommender.Money(3500) == "35s" and ns.Recommender.Money(12000) == "1g 20s",
+        "prices read 12c, 35s, 1g 20s")
     local houses = ns.Source.AuctionHouses()
     check(#houses == 1 and math.abs(houses[1].x - 700) < 1, "auction houses: yours and neutral ones, not the other side's")
 end

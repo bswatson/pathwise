@@ -523,10 +523,15 @@ function Source.Requirement(objType, id)
     local key = objType .. ":" .. (type(id) == "table" and table.concat(id, ",") or tostring(id))
     local v = requirementCache[key]
     if v then return v end
-    if objType == "monster" then
-        v = {kind = "kill", mobs = npcList(type(id) == "table" and id or {id})}
-    elseif objType == "killcredit" then
-        v = {kind = "kill", mobs = npcList(type(id) == "table" and id or {id})}
+    if objType == "monster" or objType == "killcredit" then
+        local mobs = npcList(type(id) == "table" and id or {id})
+        -- Questie lists "speak with Rawrk" the same way as "kill 10 boars": an NPC objective. One
+        -- you talk to (a trainer or quest giver of your side) is a conversation, not a fight.
+        local talk = #mobs > 0
+        for _, m in ipairs(mobs) do
+            if not m.friendlyNpc then talk = false break end
+        end
+        v = {kind = talk and "talk" or "kill", mobs = mobs}
     elseif objType == "item" then
         local vendors = {}
         for _, npc in ipairs(npcList(DB.Item.Get(id, "vendors"))) do
