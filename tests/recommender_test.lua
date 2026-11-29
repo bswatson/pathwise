@@ -1195,5 +1195,39 @@ do
     check(#out == 1 and plan.questLogMax == nil, "more quests than the game's stated limit: the limit is wrong, so don't hold back")
 end
 
+print("Suggestions fill the free quest log; a second pass adds what's on the way of the new stops")
+do
+    local quests = {}
+    for i = 1, 9 do
+        quests[2000 + i] = {name = "Worth it " .. i, level = 37, req = 30, area = ZONE_A, starter = {P(400 + i * 10, 300)},
+            finisher = {P(400 + i * 10, 300)}, objectives = {{points = {P(400, 350)}}}, xp = 3000 - i}
+    end
+    -- Given out and done next to where "Worth it 1" sends you, far from the route of your own quests.
+    quests[2050] = {name = "Next door", level = 37, req = 30, area = ZONE_A, starter = {P(420, 330)},
+        finisher = {P(420, 330)}, objectives = {{points = {P(430, 340)}}}, xp = 1000}
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
+    ns.Source = fakeSource(world)
+    ns.Source.QuestLogMax = function() return 20 end
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local log = {}
+    for i = 1, 10 do log[i] = {questId = 8100 + i} end
+    local plan = {player = world.player, level = 37, stops = {{loc = P(0, 0)}}, log = log}
+    local s = settings({maxSuggestions = 6, maxDetour = 2000})
+    local out = Rec.Suggest(plan, s)
+    -- Room for 10, keep 2 spare: 8, not maxSuggestions' 6. "Next door" is 500+ yd away, so it's ranked
+    -- with the rest and cut.
+    check(#out == 8, "with room for 10 quests (2 kept spare), 8 suggestions, not a fixed 6 (got " .. #out .. ")")
+    local cut
+    for _, x in ipairs(Rec.lastSuggestions) do if x.questId == 2050 then cut = x.cut end end
+    -- After weaving in, the route has a stop at the "Worth it" givers.
+    local woven = {player = world.player, level = 37, stops = {{loc = P(0, 0)}, {loc = P(410, 300)}}, log = log,
+        questLogRoom = 12}
+    local more = Rec.SuggestNearRoute(woven, s, {out[1], out[2]})
+    local found
+    for _, m in ipairs(more) do if m.questId == 2050 then found = m end end
+    check(found and found.onTheWay, "the second pass adds a quest right next to a stop the suggestions brought")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

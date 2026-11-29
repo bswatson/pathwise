@@ -627,12 +627,34 @@ end
 
 ---XP per minute, with the new-content bonus. With no XP data (or at max level) every quest is worth
 ---the same, so the ranking falls back to the cheapest detour.
+local suggestionEntry
 local function score(xp, detour, isNew)
     local minutes = detour / Geo.groundSpeed / 60 + Rec.QUEST_MINUTES
     local value = (xp > 0 and xp or 1) * (isNew and Rec.NEW_CONTENT_BONUS or 1)
     return value / minutes
 end
 Rec.Score = score
+
+---One suggestion: the quest, what it's worth, and how far off the route it takes you (`est`).
+suggestionEntry = function(questId, est, attunement, playerLevel)
+    local src = S()
+    local level = src.QuestLevels(questId)
+    local xp = questXP(questId)
+    local isNew = src.IsNewContent(questId)
+    local entry = {
+        questId = questId, name = src.QuestName(questId), level = level, xp = xp, isNew = isNew,
+        attunement = attunement, giver = src.StarterName(questId), detour = Geo.CROSS_CONTINENT_COST,
+    }
+    if est then
+        for k, v in pairs(est) do entry[k] = v end
+    else
+        entry.areaId = src.StarterArea(questId)
+    end
+    entry.score = score(xp, entry.detour, isNew)
+    entry.gear = Rec.RewardValue(questId, playerLevel)
+    if entry.gear then entry.score = entry.score * (1 + entry.gear.value) end
+    return entry
+end
 
 ---Quests worth picking up now, best first by XP per minute of extra time (new Forever content counts
 ---extra). Quests near your route, plus the next steps of your dungeon and raid attunement chains,
@@ -654,22 +676,7 @@ function Rec.Suggest(plan, settings)
 
     local out, seen = {}, {}
     local function add(questId, est, attunement)
-        local level = src.QuestLevels(questId)
-        local xp = questXP(questId)
-        local isNew = src.IsNewContent(questId)
-        local entry = {
-            questId = questId, name = src.QuestName(questId), level = level, xp = xp, isNew = isNew,
-            attunement = attunement, giver = src.StarterName(questId), detour = Geo.CROSS_CONTINENT_COST,
-        }
-        if est then
-            for k, v in pairs(est) do entry[k] = v end
-        else
-            entry.areaId = src.StarterArea(questId)
-        end
-        entry.score = score(xp, entry.detour, isNew)
-        entry.gear = Rec.RewardValue(questId, plan.level)
-        if entry.gear then entry.score = entry.score * (1 + entry.gear.value) end
-        out[#out + 1] = entry
+        out[#out + 1] = suggestionEntry(questId, est, attunement, plan.level)
         seen[questId] = true
     end
 
@@ -715,12 +722,16 @@ function Rec.Suggest(plan, settings)
     -- and done next to stops you already go to: they cost almost nothing), as long as your quest log
     -- has room. The rest fill up to maxSuggestions.
     local keep, others = {}, 0
-    local logMax = Rec.QuestLogSize(settings)
+    local logMax, fromGame = Rec.QuestLogSize(settings)
     local logRoom = logMax - #(plan.log or {})
     -- More quests than the limit we know of: that limit is wrong (a server can raise it), so don't
     -- hold suggestions back on it.
     if logRoom < 0 then logMax, logRoom = nil, math.huge end
     plan.questLogMax, plan.questLogRoom = logMax, logRoom
+    -- How many ordinary suggestions: as many as your quest log has room for (keeping questLogSpare
+    -- free), or maxSuggestions when the game doesn't say how big the log is.
+    local cap = (fromGame and logMax) and math.max(0, logRoom - (settings.questLogSpare or 2)) or settings.maxSuggestions
+    plan.suggestionCap = cap
     -- Attunement and dungeon steps take the room first.
     for _, s in ipairs(out) do
         s.onTheWay = Rec.IsOnTheWay(s, settings)
@@ -737,7 +748,7 @@ function Rec.Suggest(plan, settings)
             s.cut = true
         elseif s.onTheWay and #keep < logRoom then
             keep[#keep + 1] = s
-        elseif others < settings.maxSuggestions and #keep < logRoom then
+        elseif others < cap and #keep < logRoom then
             keep[#keep + 1] = s
             others = others + 1
         else
@@ -779,13 +790,59 @@ function Rec.Suggest(plan, settings)
     return keep
 end
 
+---After the suggestions are woven in, the route goes places it didn't before. Quests picked up and
+---done right next to those stops (IsOnTheWay) are worth adding too.
+---@param plan table the plan with suggestions woven in
+---@param chosen table[] the suggestions already in it
+---@return table[] more suggestions (may be empty)
+function Rec.SuggestNearRoute(plan, settings, chosen)
+    if not Rec.zoneIndex or not plan.player or not plan.stops then return {} end
+    local src = S()
+    local room = (plan.questLogRoom or 0) - #chosen - (settings.questLogSpare or 2)
+    if room <= 0 then return {} end
+    local seen, anchors, zones = {}, {{loc = plan.player, label = "you"}}, {}
+    for _, c in ipairs(chosen) do seen[c.questId] = true end
+    for i, stop in ipairs(plan.stops) do
+        anchors[#anchors + 1] = {loc = stop.loc, label = "stop " .. i, stop = i}
+        if stop.loc.areaId then zones[stop.loc.areaId] = true end
+    end
+    local more = {}
+    for area in pairs(zones) do
+        for _, questId in ipairs(Rec.zoneIndex[area] or {}) do
+            ns.Yield()
+            if not seen[questId] and Rec.IsCandidate(questId, plan.level, settings) then
+                seen[questId] = true
+                local est = estimateDetour(questId, anchors, plan.player, settings.maxDetour)
+                if est and Rec.IsOnTheWay(est, settings) and est.detour < settings.maxDetour then
+                    local qLevel = src.QuestLevels(questId)
+                    if not src.IsReducedXP(qLevel, plan.level) or Rec.IsQuickDetour(questId, est, settings) then
+                        local entry = suggestionEntry(questId, est, nil, plan.level)
+                        entry.onTheWay, entry.secondRound = true, true
+                        more[#more + 1] = entry
+                    end
+                end
+            end
+        end
+    end
+    table.sort(more, function(a, b)
+        if a.score ~= b.score then return a.score > b.score end
+        return a.questId < b.questId
+    end)
+    while #more > room do table.remove(more) end
+    for _, m in ipairs(more) do
+        if Rec.lastSuggestions then Rec.lastSuggestions[#Rec.lastSuggestions + 1] = m end
+    end
+    return more
+end
+
 Rec.LATER_LEVELS = 4   -- "for later" quests must be doable within this many levels
 
 ---How many quests your log holds: the game's own limit when it says, else the setting.
 function Rec.QuestLogSize(settings)
     local src = S()
     local max = src.QuestLogMax and src.QuestLogMax()
-    return (type(max) == "number" and max > 0) and max or settings.questLogSize or 20
+    if type(max) == "number" and max > 0 then return max, true end
+    return settings.questLogSize or 20, false
 end
 
 ---Picked up and done right next to where the route already goes: the giver within onTheWay yards
@@ -898,7 +955,8 @@ function Rec.Explain(questId, plan, settings)
                 if plan.questLogRoom and plan.questLogRoom <= 0 then
                     return no(string.format("your quest log is full (%d of %d)", #(plan.log or {}), plan.questLogMax))
                 end
-                return no(string.format("better quests filled the %d suggestion slots", settings.maxSuggestions))
+                return no(string.format("better quests filled the %d suggestion slots",
+                    plan.suggestionCap or settings.maxSuggestions))
             end
             say("It's suggested in the current plan.")
             return lines

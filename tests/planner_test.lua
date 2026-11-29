@@ -194,5 +194,40 @@ do
     check(c10 < 10000, "the whole zone in under 10,000 yd (it was 11,100)")
 end
 
+print("Scenario 11: Desolace with eight suggestions woven in (50 steps)")
+do
+    local W, H = 4300, 3000
+    local function Z(x, y) return P(x / 100 * W, y / 100 * H) end
+    local T = {}
+    local function t(id, x, y, after) T[#T + 1] = {id = id, candidates = {Z(x, y)}, after = after} end
+    -- log quests
+    t("clam", 30.1, 34.5); t("clam:in", 23.3, 72.9, {"clam"})
+    t("myrm", 31.0, 18.1); t("naga", 35.9, 28.8); t("sorc", 35.9, 28.8); t("fish:in", 23.3, 72.9, {"myrm", "naga", "sorc"})
+    t("box", 55.0, 26.6); t("hand:in", 25.8, 68.2, {"box"}); t("portals:pick", 25.8, 68.2, {"hand:in"})
+    t("portals", 49.8, 75.9, {"portals:pick"}); t("portals:in", 25.3, 67.0, {"portals"})
+    t("ar:in", 52.6, 54.4); t("ar2:pick", 52.6, 54.4, {"ar:in"}); t("ar2:in", 52.6, 54.4, {"ar2:pick"})
+    t("bef:pick", 52.6, 54.4, {"ar:in"}); t("burn:pick", 52.6, 54.4, {"ar2:in"})
+    t("gem", 54.9, 71.7, {"burn:pick"}); t("burn:in", 52.6, 54.4, {"gem"})
+    t("bef1", 73.3, 23.4, {"bef:pick"}); t("bef2", 77.7, 23.9, {"bef:pick"}); t("bef3", 74.7, 26.4, {"bef:pick"})
+    t("bef:in", 52.6, 54.4, {"bef1", "bef2", "bef3"})
+    t("kolkar:in", 56.3, 59.7); t("family:in", 55.4, 55.8)
+    t("hf1", 73.3, 23.4); t("hf2", 77.7, 23.9); t("hf3", 74.7, 26.4)
+    t("hf:in", 25.3, 67.0, {"hf1", "hf2", "hf3"})
+    -- suggestions
+    t("rack:pick", 36.1, 30.4); t("rack1", 34.1, 31.6, {"rack:pick"}); t("rack2", 35.9, 28.8, {"rack:pick"}); t("rack:in", 30.0, 8.7, {"rack1", "rack2"})
+    t("scep:pick", 38.9, 27.2); t("scep", 55.2, 30.1, {"scep:pick"}); t("scep:in", 38.9, 27.2, {"scep"})
+    t("bone:pick", 62.3, 39.0); t("bone", 54.1, 60.9, {"bone:pick"}); t("bone:in", 62.3, 39.0, {"bone"})
+    t("hw:pick", 47.5, 54.6); t("hw:in", 62.3, 39.0, {"hw:pick"})
+    t("giz:pick", 45.4, 75.3); t("giz", 55.7, 67.8, {"giz:pick"}); t("giz:in", 60.9, 61.9, {"giz"})
+    t("kodo:pick", 60.9, 61.9); t("kodo", 54.1, 60.9, {"kodo:pick"}); t("kodo:in", 60.9, 61.9, {"kodo"})
+    t("tot:pick", 56.3, 59.7); t("tot", 70.2, 41.9, {"tot:pick"}); t("tot:in", 56.3, 59.7, {"tot"})
+    t("catch:pick", 55.4, 55.8)
+    local start = Z(26.3, 75.9)
+    local r11 = Planner.Plan(start, T)
+    local c11 = Planner.RouteCost(start, r11)
+    print(string.format("  %.0f yd", c11))
+    check(c11 < 13500, "about 13,400 yd (nearest-first alone: 15,500)")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

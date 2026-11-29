@@ -98,7 +98,8 @@ end
 -- Other places to begin the route: one task for each distinct place where something can be done
 -- straight away (nothing it waits for), nearest first. Each costs a full improvement pass, so a
 -- long route gets fewer.
-local MAX_STARTS, MAX_STARTS_LONG, LONG_ROUTE = 3, 1, 50
+local MAX_STARTS, MAX_STARTS_LONG, LONG_ROUTE = 3, 1, 60
+local QUICK_PASSES = 3
 local SAME_PLACE = 150
 local function firstChoices(start, tasks, present)
     local limit = #tasks > LONG_ROUTE and MAX_STARTS_LONG or MAX_STARTS
@@ -237,8 +238,8 @@ function Planner.Plan(start, tasks)
     table.sort(usable, function(a, b) return a.id < b.id end)
 
     dist = memoDistance()
-    local function improve(route)
-        for _ = 1, 25 do
+    local function improve(route, passes)
+        for _ = 1, passes or 25 do
             ns.Yield()
             local a = reselectCandidates(start, route)
             local b = relocate(start, route, present)
@@ -252,11 +253,14 @@ function Planner.Plan(start, tasks)
     -- work in each of the other places you could go first, and keep the shortest.
     local route = improve(greedy(start, usable, present))
     local best = routeCost(start, route)
+    -- The other starts get a quick improvement only; the winner gets the full one.
+    local winner
     for _, first in ipairs(firstChoices(start, usable, present)) do
-        local other = improve(greedy(start, usable, present, first))
+        local other = improve(greedy(start, usable, present, first), QUICK_PASSES)
         local c = routeCost(start, other)
-        if c < best - 1 then route, best = other, c end
+        if c < best - 1 then route, best, winner = other, c, true end
     end
+    if winner then route = improve(route) end
     dist = Geo.Distance
 
     local prev = start

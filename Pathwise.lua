@@ -186,6 +186,13 @@ local function computePlan(force)
         local logMax, logRoom = plan.questLogMax, plan.questLogRoom
         if #suggestions > 0 or target then
             plan = Rec.Plan(settings, mark, log, suggestions, target)
+            -- The suggestions take the route to new places: pick up what's right on the way there too.
+            plan.questLogRoom = logRoom
+            local more = Rec.SuggestNearRoute(plan, settings, suggestions)
+            if #more > 0 then
+                for _, m in ipairs(more) do suggestions[#suggestions + 1] = m end
+                plan = Rec.Plan(settings, mark, log, suggestions, target)
+            end
         end
         plan.suggestions = suggestions
         plan.questLogMax, plan.questLogRoom = logMax, logRoom
