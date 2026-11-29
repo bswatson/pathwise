@@ -434,6 +434,21 @@ local function npcList(ids)
     return out
 end
 
+-- Every city's auctioneer (one each is enough to find the auction house), plus the neutral goblin
+-- towns and Forever's own (Auctioneer Quickcoin). Only the ones friendly to you are used.
+local AUCTIONEERS = {8719, 8720, 8721, 8722, 8723, 8724, 8661, 9857, 9858, 258878}
+local auctionHouses
+---World points of the auction houses you can use.
+function Source.AuctionHouses()
+    if auctionHouses then return auctionHouses end
+    auctionHouses = {}
+    for _, id in ipairs(AUCTIONEERS) do
+        local info = Source.NpcInfo(id)
+        if info and info.friendly then npcPoints(id, auctionHouses) end
+    end
+    return auctionHouses
+end
+
 ---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
 function Source.VendorPoints(need)
     local out = {}

@@ -823,6 +823,16 @@ do
     ns.Market = {CraftedBy = function() end, AuctionPrice = function() return 5000 end}
     check(Rec.JudgeObjective(gathered("Liferoot", {"Liferoot"}), 36, s).status == "auction",
         "without the skill, the Auction House is still a way to get it")
+    -- With auction houses known, it's a stop: the nearest one you can use, even over a vendor.
+    local savedSource = ns.Source
+    ns.Source = setmetatable({AuctionHouses = function() return {P(5000, 0)} end}, {__index = savedSource})
+    local listed = gathered("Liferoot", {"Liferoot"})
+    listed.vendors = {{id = 4878, name = "Montarr"}}
+    v = Rec.JudgeObjective(listed, 36, s)
+    check(v.status == "ok" and v.via == "auction" and v.reason:find("Auction House", 1, true),
+        "listed on the Auction House: buy it there first, before a vendor (" .. tostring(v.reason) .. ")")
+    check(Rec.ObjectivePoints(v, {need = listed, points = {P(1, 1)}})[1].x == 5000, "the stop is the auction house")
+    ns.Source = savedSource
     ns.Market, ns.Gathering, GetNumSkillLines, GetSkillLineInfo = nil, nil, nil, nil
 end
 

@@ -95,16 +95,23 @@ function Rec.JudgeObjective(need, level, settings, remaining)
             end
             if not blocked then return {status = "ok"} end
         end
+        -- Listed on the Auction House (Auctionator has seen it): buy it there, with a stop at the nearest
+        -- auction house you can use. Quicker than a vendor across the map or farming what you can't.
+        local market = M()
+        local price = market and market.AuctionPrice(need.itemId)
+        local houses = price and S().AuctionHouses and S().AuctionHouses()
+        if houses and #houses > 0 then
+            return {status = "ok", via = "auction", reason = string.format("buy %s at the Auction House (about %dg %ds)",
+                name, math.floor(price / 10000), math.floor(price / 100) % 100)}
+        end
         -- Sold by a vendor of your side: go and buy it (the route goes to the vendor, not the herbs).
         if #need.vendors > 0 then
             return {status = "ok", via = "vendor", reason = "buy " .. name .. " from " .. tostring(need.vendors[1].name)}
         end
         if need.containers > 0 then return {status = "ok"} end
         if blocked then fromMobs = fromMobs or blocked end
-        local market = M()
         local profession = market and market.CraftedBy(need.itemId)
         if profession then return {status = "craft", reason = "craft " .. name .. " (" .. profession .. ")"} end
-        local price = market and market.AuctionPrice(need.itemId)
         if price then
             return {status = "auction", reason = string.format("buy %s on the Auction House (about %dg %ds)",
                 name, math.floor(price / 10000), math.floor(price / 100) % 100)}
@@ -115,6 +122,15 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         return {status = "unknown", reason = "needs reputation"}
     end
     return {status = "ok"}
+end
+
+---Where an objective is done: at a vendor or an auction house when that's how you'll get it
+---(JudgeObjective's `via`), else where its mobs and objects are.
+function Rec.ObjectivePoints(verdict, o)
+    local src = S()
+    if verdict.via == "vendor" and src.VendorPoints then return src.VendorPoints(o.need) end
+    if verdict.via == "auction" and src.AuctionHouses then return src.AuctionHouses() end
+    return o.points
 end
 
 local sourceDepth = 0
@@ -253,7 +269,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
     local viaDeps = {}
     for i, o in ipairs(objectives) do
         local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
-        local c = candidatesFor(jv and jv.via == "vendor" and src.VendorPoints(o.need) or o.points, anchor)
+        local c = candidatesFor(jv and Rec.ObjectivePoints(jv, o) or o.points, anchor)
         if jv and jv.viaQuest then
             local units = Rec.ObjectiveCount(questId, o, #objectives)
             viaDeps[#viaDeps + 1] = addSourceQuest(tasks, ctx, jv.viaQuest, units, name, o.need.name, pickupId)
@@ -337,7 +353,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                     if not o.done then
                         local jv = Rec.JudgeObjective(o.need, level, settings, o.remaining)
                         local judged = jv.status
-                        local c = candidatesFor(jv.via == "vendor" and src.VendorPoints(o.need) or o.points, player)
+                        local c = candidatesFor(Rec.ObjectivePoints(jv, o), player)
                         local inDungeon = #c > 0
                         for _, loc in ipairs(c) do
                             if not loc.dungeon then inDungeon = false break end
@@ -358,7 +374,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                                 id = tid, kind = "objective", questId = id, name = q.name,
                                 text = o.text, progress = o.progress, candidates = c,
                                 need = o.need, remaining = o.remaining,
-                                source = jv.via == "vendor" and jv.reason or nil, -- "buy Liferoot from Kixxle"
+                                source = jv.via and jv.reason or nil, -- "buy Liferoot from Kixxle"
                             }
                             deps[#deps + 1] = tid
                         else

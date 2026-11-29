@@ -113,6 +113,8 @@ local npcs = {
     [401] = {name = "Jinar'Zillen", spawns = {[12] = {{22, 73}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 3},
     [402] = {name = "Magrami Spectre", spawns = {[12] = {{64, 91}}}, zoneID = 12, friendlyToFaction = "AH"}, -- hostile, oddly marked
     [403] = {name = "Montarr", spawns = {[12] = {{30, 30}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 4},
+    [8724] = {name = "Auctioneer Wabang", spawns = {[12] = {{70, 70}}}, zoneID = 12, friendlyToFaction = "H", npcFlags = 4096},
+    [8719] = {name = "Auctioneer Fitch", spawns = {[12] = {{10, 10}}}, zoneID = 12, friendlyToFaction = "A", npcFlags = 4096},
 }
 local function getter(t) return function(id, key) return t[id] and t[id][key] end end
 LibQuestieDB = {
@@ -638,6 +640,8 @@ do
     local root = ns.Source.Requirement("item", 3357)
     local pts = ns.Source.VendorPoints(root)
     check(#root.vendors == 1 and #pts == 1 and math.abs(pts[1].x - 300) < 1, "an item's vendors and where they stand")
+    local houses = ns.Source.AuctionHouses()
+    check(#houses == 1 and math.abs(houses[1].x - 700) < 1, "auction houses: yours and neutral ones, not the other side's")
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
