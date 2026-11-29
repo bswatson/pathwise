@@ -1480,5 +1480,16 @@ do
     Rec.zoneIndex = nil
 end
 
+print("Preferring new content and gear can be turned off")
+do
+    local saved = ns.settings
+    ns.settings = {}
+    local on = Rec.Score(1000, 0, true)
+    ns.settings = {preferNewContent = false}
+    local off = Rec.Score(1000, 0, true)
+    check(on > off and off == Rec.Score(1000, 0, false), "with it off, a new Forever quest scores like any other")
+    ns.settings = saved
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

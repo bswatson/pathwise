@@ -942,6 +942,13 @@ end
 Rec.QUEST_MINUTES = 3              -- rough time to do a quest's objectives once you are there
 Rec.NEW_CONTENT_BONUS = 1.5        -- new (Forever) quests count as worth this much more XP
 
+-- Both preferences can be turned off in the settings (preferNewContent, preferGear).
+local function newBonus(isNew)
+    if not isNew or (ns.settings and ns.settings.preferNewContent == false) then return 1 end
+    return Rec.NEW_CONTENT_BONUS
+end
+local function gearCounts() return not (ns.settings and ns.settings.preferGear == false) end
+
 ---Estimates how much extra travel a quest adds to the plan (ground yards), and where it fits.
 ---Each leg is one way (the walk back to the route is not counted), so a quest whose work is off the
 ---route reads as roughly half its real cost. It ranks quests fairly against each other.
@@ -1040,7 +1047,7 @@ end
 local suggestionEntry
 local function score(xp, detour, isNew)
     local minutes = detour / Geo.groundSpeed / 60 + Rec.QUEST_MINUTES
-    local value = (xp > 0 and xp or 1) * (isNew and Rec.NEW_CONTENT_BONUS or 1)
+    local value = (xp > 0 and xp or 1) * newBonus(isNew)
     return value / minutes
 end
 Rec.Score = score
@@ -1062,7 +1069,7 @@ suggestionEntry = function(questId, est, attunement, playerLevel)
     end
     entry.score = score(xp, entry.detour, isNew)
     entry.gear = Rec.RewardValue(questId, playerLevel)
-    if entry.gear then entry.score = entry.score * (1 + entry.gear.value) end
+    if entry.gear and gearCounts() then entry.score = entry.score * (1 + entry.gear.value) end
     return entry
 end
 
@@ -1965,7 +1972,7 @@ function Rec.BuildZoneSummaryAsync(level, settings)
                     -- What it pays at that level: low quests pay little even at full XP.
                     local q = Rec.QuestXPAt(questId, level)
                     xp = xp + q
-                    weight = weight + q * (isNew and Rec.NEW_CONTENT_BONUS or 1)
+                    weight = weight + q * newBonus(isNew)
                 end
             end
         end
@@ -1974,7 +1981,7 @@ function Rec.BuildZoneSummaryAsync(level, settings)
                 areaId = area, count = count, newCount = newCount, minLevel = minL, maxLevel = maxL, xp = xp,
                 -- Ranked by the XP its quests pay at that level (new content counts extra). With no XP data,
                 -- by how many quests.
-                weight = weight > 0 and weight or (count + (Rec.NEW_CONTENT_BONUS - 1) * newCount),
+                weight = weight > 0 and weight or (count + (newBonus(true) - 1) * newCount),
             }
         end
     end

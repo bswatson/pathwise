@@ -11,7 +11,8 @@ local outer, panel, category -- outer: what the Options window shows; panel: the
 local controls = {} -- {refresh = fn} for each control, so the panel shows current values when opened
 
 -- Settings that change which quests can be suggested at all: the cached answers must go.
-local AFFECTS_CANDIDATES = {maxLevelAbove = true, includeDungeons = true, includePvP = true, allowGroup = true}
+local AFFECTS_CANDIDATES = {maxLevelAbove = true, includeDungeons = true, includePvP = true, allowGroup = true,
+    preferNewContent = true} -- "Where next" is ranked with it
 
 local replanPending = false
 local pendingLabels = {}
@@ -207,6 +208,10 @@ local function build()
     check("allowGroup", "Quests that need a group (elites)",
         "Plan quests with elite mobs or bosses as if you had a group with you.")
     check("includePvP", "PvP and battleground quests", "Off by default.")
+    check("preferNewContent", "Prefer new WoW Forever quests",
+        "New Forever quests count as worth 50% more XP when choosing which quests to suggest and where to go next.")
+    check("preferGear", "Prefer quests with gear upgrades",
+        "Quests whose rewards are upgrades for your Pawn build, or GearQuest picks for your spec, rank higher.")
 
     header("Route")
     slider("xpTravelSlack", "Extra travel allowed to earn more XP an hour",
