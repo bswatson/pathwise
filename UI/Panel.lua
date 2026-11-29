@@ -526,7 +526,7 @@ local function renderPlan(plan)
     gap(8)
     if #notNow > 0 and section("notNow", "Not now", #notNow, "in your log, not planned", false) then
         local label = {hard = "too hard", skill = "needs a gathering skill", group = "needs a group",
-            unknown = "can't get what it needs"}
+            unknown = "can't get what it needs", dungeon = "needs the dungeon run"}
         for _, n in ipairs(notNow) do
             local q = n.quest
             local tip = {q.name, "Left out of the plan: " .. label[n.status] .. "."}

@@ -144,7 +144,10 @@ do
     check(t["2:turnin"] and t["2:turnin"].ready and #t["2:turnin"].after == 0, "complete quest is a ready turn-in")
     check(#info.failed == 1 and info.failed[1].questId == 3 and t["3:turnin"] == nil, "failed quest is reported, not planned")
     check(#info.unlocated == 1 and info.unlocated[1].quest.questId == 4, "objective without spawns is reported as unlocated")
-    check(t["4:turnin"] ~= nil, "quest with an unlocated objective can still be handed in")
+    check(t["4:turnin"] == nil, "a quest whose open objective can't be routed is not handed in (nothing to hand in yet)")
+    local lost
+    for _, n in ipairs(info.notNow) do if n.quest.questId == 4 then lost = n end end
+    check(lost and lost.status == "unknown" and lost.reasons[1]:find("Find the thing"), "it is under Not now, saying which objective")
     check(#info.noFinisher == 1 and info.noFinisher[1].questId == 5, "quest without a finisher location is reported")
 end
 
@@ -1045,6 +1048,34 @@ do
     check(byName["Onyxia's Lair"].status == "ready" and byName["Onyxia's Lair"].next[1].state == "pickup",
         "at 55 the level step counts as done and the quest is next to pick up")
     ns.Providers = nil
+end
+
+---------------------------------------------------------------------------------------------------
+print("Dungeon quests in your log")
+---------------------------------------------------------------------------------------------------
+do
+    -- Ancient Gurubashi Idol: level 40 at 37, objective inside The Drowned City (no routable spot).
+    local world = {player = P(0, 0), quests = {[1601] = {name = "Ancient Gurubashi Idol", finisher = {P(5000, 0)}, dungeon = true}}}
+    world.log = {{questId = 1601, name = "Ancient Gurubashi Idol", level = 40, complete = 0, objectives = {
+        {index = 1, text = "Ancient Gurubashi Idol", done = false, points = {},
+         need = {kind = "item", itemId = 1, name = "Ancient Gurubashi Idol", drops = {}, objects = 0, vendors = {}, containers = 0}}}}}
+    ns.Source = fakeSource(world)
+    local tasks, info = Rec.BuildTasks(world.log, world.player, 37, settings())
+    check(byId(tasks)["1601:turnin"] == nil, "no flying off to hand in a dungeon quest you haven't done")
+    check(info.notNow[1] and info.notNow[1].quest.questId == 1601, "it waits under Not now")
+end
+
+do
+    -- Objective spawns inside a dungeon map to its entrance: that's the dungeon run, not a stop.
+    local entrance = P(300, 0); entrance.dungeon = 717
+    local world = {player = P(0, 0), quests = {[1602] = {name = "In the Stockade", finisher = {P(100, 0)}}}}
+    world.log = {{questId = 1602, name = "In the Stockade", level = 37, complete = 0, objectives = {
+        {index = 1, text = "Targorr slain", done = false, points = {entrance}, need = {kind = "event"}}}}}
+    ns.Source = fakeSource(world)
+    local tasks, info = Rec.BuildTasks(world.log, world.player, 37, settings())
+    local t = byId(tasks)
+    check(t["1602:obj1"] == nil and t["1602:turnin"] == nil, "objectives inside a dungeon aren't routed, nor the hand-in")
+    check(info.notNow[1] and info.notNow[1].status == "dungeon", "it waits for the dungeon run")
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

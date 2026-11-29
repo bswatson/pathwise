@@ -234,11 +234,23 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
             info.notNow[#info.notNow + 1] = {quest = q, status = verdict.status, reasons = verdict.reasons}
         else
             local deps = {}
+            local stuck = {} -- open objectives the route can't take you to
             if q.complete ~= 1 then
                 for _, o in ipairs(q.objectives) do
                     if not o.done then
                         local c = candidatesFor(o.points, player)
-                        if #c > 0 then
+                        local judged = Rec.JudgeObjective(o.need, level, settings).status
+                        local inDungeon = #c > 0
+                        for _, loc in ipairs(c) do
+                            if not loc.dungeon then inDungeon = false break end
+                        end
+                        if judged == "craft" or judged == "auction" or judged == "bank" then
+                            -- Done off the route (crafted, bought, fetched): the hand-in says so.
+                        elseif inDungeon then
+                            -- Its spawns are inside a dungeon: the work is the dungeon run, not a stop.
+                            stuck[#stuck + 1] = o.text or "an objective"
+                            stuck.dungeon = true
+                        elseif #c > 0 then
                             local tid = id .. ":obj" .. o.index
                             tasks[#tasks + 1] = {
                                 id = tid, kind = "objective", questId = id, name = q.name,
@@ -248,13 +260,20 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                             deps[#deps + 1] = tid
                         else
                             info.unlocated[#info.unlocated + 1] = {quest = q, objective = o}
+                            stuck[#stuck + 1] = o.text or "an objective"
                         end
                     end
                 end
             end
             local finishers = candidatesFor(src.FinisherPoints(id), player)
             local turninId = id .. ":turnin"
-            if #finishers > 0 then
+            if #stuck > 0 then
+                -- Its work can't be routed (inside a dungeon, or nowhere known): handing it in would send
+                -- you somewhere for nothing. Keep it off the route until the objectives are done.
+                local dungeon = stuck.dungeon or (src.IsDungeonQuest and src.IsDungeonQuest(id))
+                info.notNow[#info.notNow + 1] = {quest = q, status = dungeon and "dungeon" or "unknown",
+                    reasons = {(dungeon and "done in the dungeon: " or "no known place for: ") .. table.concat(stuck, ", ")}}
+            elseif #finishers > 0 then
                 tasks[#tasks + 1] = {
                     id = turninId, kind = "turnin", questId = id, name = q.name, ready = q.complete == 1,
                     candidates = finishers, after = deps, who = src.FinisherName(id),
