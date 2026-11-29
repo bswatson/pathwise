@@ -16,6 +16,7 @@ local DEFAULTS = {
     questLogSpare = 2,       -- slots "for later" pickups leave free
     maxLater = 3,            -- "for later" pickups at most in one plan
     tomtom = true,           -- keep a TomTom waypoint on your next stop (when TomTom is installed)
+    onTheWay = 150,          -- yards: a quest picked up and done this close to your route is always suggested
     laterPickupRange = 200,  -- yards: a "for later" quest's giver must be this close to your route
     lowLevelMaxDetour = 150, -- yards: reduced-XP quests only when pickup and hand-in are this close to your route
     lowLevelMaxSeconds = 120, -- seconds: ... and their objectives take no longer than this
@@ -536,6 +537,15 @@ SlashCmdList.PATHWISE = function(msg)
         Rec.ClearCaches()
         rebuildZoneSummary()
         ns.Refresh()
+    elseif cmd == "why" then
+        local text = arg or ""
+        if text == "" then print("Pathwise: /pw why <quest name or id>"); return end
+        local found = Rec.FindQuests(text, ns.state.plan)
+        if #found == 0 then print("Pathwise: no quest near you or in your log matches \"" .. text .. "\".") return end
+        for i = 1, math.min(#found, 3) do
+            for _, line in ipairs(Rec.Explain(found[i], ns.state.plan, s)) do print("  " .. line) end
+        end
+        if #found > 3 then print(string.format("  ...and %d more. Use the quest's id to pick one.", #found - 3)) end
     elseif cmd == "arrow" or cmd == "tomtom" then
         s.tomtom = not s.tomtom
         if not (TomTom and TomTom.AddWaypoint) then
@@ -647,6 +657,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw dg  - the Dungeons window: every dungeon at or near your level, and its quests")
         print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
         print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
+        print("  /pw why <quest>  - why a quest is or isn't suggested")
         print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")

@@ -336,7 +336,7 @@ do
     check(got[105] == nil, "quest in an unvisited zone is not considered")
     check(got[106] and got[106].areaId == ZONE_B, "quest in a zone the plan visits is considered")
 
-    out = Rec.Suggest(plan, settings({maxSuggestions = 1}))
+    out = Rec.Suggest(plan, settings({maxSuggestions = 1, onTheWay = -1}))
     check(#out == 1 and out[1].questId == 106, "list is cut to maxSuggestions, cheapest kept")
     out = Rec.Suggest(plan, settings({maxDetour = 50}))
     for _, s in ipairs(out) do check(s.detour < 50, "tight detour limit respected for " .. s.questId) end
@@ -1131,6 +1131,44 @@ do
     local _, info = Rec.BuildTasks(log, world.player, 37, settings())
     check(#info.abandon == 1 and info.abandon[1].questId == 1801, "an outlevelled quest nothing needs: abandon it")
     Rec.protectedQuests = nil
+end
+
+---------------------------------------------------------------------------------------------------
+print("Quests right on the way are always suggested; /pw why explains")
+---------------------------------------------------------------------------------------------------
+do
+    local quests = {}
+    -- Three rich quests a short way off the route fill the two suggestion slots...
+    for i = 1, 3 do
+        quests[1900 + i] = {name = "Rich " .. i, level = 37, req = 30, area = ZONE_A, starter = {P(500, 300)},
+            finisher = {P(500, 300)}, objectives = {{points = {P(500, 350)}}}, xp = 9000}
+    end
+    -- ...and a modest one picked up where you stand, done next to stop 1, beats nothing on XP.
+    quests[1910] = {name = "Hand of Something", level = 38, req = 32, area = ZONE_A, starter = {P(0, 0)},
+        finisher = {P(0, 0)}, objectives = {{points = {P(1000, 20)}}}, xp = 2850}
+    quests[1911] = {name = "Too high", level = 45, req = 40, area = ZONE_A, starter = {P(0, 0)}, finisher = {P(0, 0)}}
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = quests}
+    ns.Source = fakeSource(world)
+    Rec.zoneIndex = nil
+    runCoroutine(Rec.BuildZoneIndexAsync)
+    local plan = {player = world.player, level = 37, stops = {{loc = P(1000, 0)}}, log = {}}
+    local s = settings({maxSuggestions = 2, onTheWay = 150})
+    local out = Rec.Suggest(plan, s)
+    local got = {}
+    for _, x in ipairs(out) do got[x.questId] = x end
+    check(got[1910] and got[1910].onTheWay, "a quest picked up where you are and done at a stop is suggested")
+    local rich = (got[1901] and 1 or 0) + (got[1902] and 1 or 0) + (got[1903] and 1 or 0)
+    check(rich == 2, "and it doesn't take one of the limited suggestion slots")
+    local text = table.concat(Rec.Explain(1911, plan, s), "\n")
+    check(text:find("can't take it until level 40", 1, true), "/pw why: a quest you're too low for says so")
+    text = table.concat(Rec.Explain(1903, plan, s), "\n")
+    local cutOne = not got[1903] and 1903 or (not got[1902] and 1902 or 1901)
+    text = table.concat(Rec.Explain(cutOne, plan, s), "\n")
+    check(text:find("suggestion slots", 1, true), "/pw why: a quest left out for better ones says so")
+    text = table.concat(Rec.Explain(1910, plan, s), "\n")
+    check(text:find("suggested in the current plan", 1, true) and text:find("right on the way", 1, true),
+        "/pw why: a suggested quest says it is")
+    check(#Rec.FindQuests("hand of", plan) == 1 and Rec.FindQuests("hand of", plan)[1] == 1910, "quests are found by part of their name")
 end
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))

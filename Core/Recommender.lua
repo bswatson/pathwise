@@ -711,16 +711,25 @@ function Rec.Suggest(plan, settings)
         if math.abs(a.detour - b.detour) > 1 then return a.detour < b.detour end
         return a.questId < b.questId
     end)
-    -- Attunement and dungeon steps never get cut; the rest fill up to maxSuggestions.
+    -- Attunement and dungeon steps never get cut, nor quests that are right on the way (picked up
+    -- and done next to stops you already go to: they cost almost nothing), as long as your quest log
+    -- has room. The rest fill up to maxSuggestions.
     local keep, others = {}, 0
+    local logRoom = (settings.questLogSize or 20) - #(plan.log or {})
     for _, s in ipairs(out) do
+        s.onTheWay = Rec.IsOnTheWay(s, settings)
         if s.attunement or s.dungeon then
             keep[#keep + 1] = s
-        elseif others < settings.maxSuggestions then
+        elseif s.onTheWay and #keep < logRoom then
+            keep[#keep + 1] = s
+        elseif others < settings.maxSuggestions and #keep < logRoom then
             keep[#keep + 1] = s
             others = others + 1
+        else
+            s.cut = true
         end
     end
+    Rec.lastSuggestions = out
 
     -- Pick up for later: quests whose giver is right on your route, that you can take now but not yet
     -- do, and will be able to within a few levels. You're unlikely to pass this way again, so grab them
@@ -753,6 +762,13 @@ end
 
 Rec.LATER_LEVELS = 4   -- "for later" quests must be doable within this many levels
 
+---Picked up and done right next to where the route already goes: the giver within onTheWay yards
+---of you or a stop, and every objective within onTheWay yards of a stop (or of the giver).
+function Rec.IsOnTheWay(s, settings)
+    local near = settings.onTheWay or 150
+    return s.startDistance ~= nil and s.startDistance <= near and (s.objectiveDistance or 0) <= near
+end
+
 ---The level at which you could do this quest (its objectives and its own level), or nil if not within
 ---LATER_LEVELS.
 function Rec.ReadyLevel(questId, level, settings)
@@ -774,6 +790,93 @@ function Rec.IsLaterCandidate(questId, level, settings)
     local ready = Rec.ReadyLevel(questId, level, settings)
     if not ready then return false end
     return src.IsDoable(questId)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Why (or why not): /pw why <quest>
+---------------------------------------------------------------------------------------------------
+
+---Finds quests by id, or by name (whole or part, any case) among the quests near you and in your log.
+---@return integer[] questIds
+function Rec.FindQuests(text, plan)
+    local id = tonumber(text)
+    if id then return {id} end
+    local src, needle, out, seen = S(), text:lower(), {}, {}
+    local function try(questId)
+        if seen[questId] then return end
+        seen[questId] = true
+        local name = src.QuestName(questId)
+        if name and name:lower():find(needle, 1, true) then out[#out + 1] = questId end
+    end
+    for _, q in ipairs(plan and plan.log or {}) do try(q.questId) end
+    for _, list in pairs(Rec.zoneIndex or {}) do
+        for _, questId in ipairs(list) do try(questId) end
+    end
+    table.sort(out)
+    return out
+end
+
+---Every check a quest goes through to be suggested, with the first one it fails.
+---@return string[] lines
+function Rec.Explain(questId, plan, settings)
+    local src = S()
+    local level = plan and plan.level or (UnitLevel and UnitLevel("player")) or 1
+    local lines = {}
+    local function say(text) lines[#lines + 1] = text end
+    local qLevel, req = src.QuestLevels(questId)
+    say(string.format("%s (%d): level %d, you can take it from %d. You're %d.",
+        tostring(src.QuestName(questId)), questId, qLevel or 0, req or 0, level))
+    local function no(text) say("Not suggested: " .. text); return lines end
+    if src.IsCompleted(questId) then return no("you've done it") end
+    local inLog = src.InLog(questId)
+    if inLog then say("It's in your quest log, so it's planned as one of your quests. Checks as if it weren't:") end
+    if req > level then return no("you can't take it until level " .. req) end
+    if qLevel > level + settings.maxLevelAbove then
+        return no(string.format("it's more than %d levels above you", settings.maxLevelAbove))
+    end
+    if src.IsTrivial(qLevel) then return no("it's grey for you") end
+    if src.IsRepeatable(questId) then return no("it's repeatable") end
+    if not settings.includeDungeons and src.IsDungeonOrRaid(questId) then return no("it's a dungeon quest (/pw dungeons)") end
+    if not settings.includePvP and src.IsPvP(questId) then return no("it's a PvP quest (/pw pvp)") end
+    if not src.HasWorldStarter(questId) then return no("it isn't started by someone in the world") end
+    if not src.IsStarterFriendly(questId) then return no("its giver isn't friendly to you") end
+    local can, verdict = Rec.CanComplete(questId, level, settings)
+    if not can then return no("you can't do it yet: " .. table.concat(verdict.reasons, "; ")) end
+    if not src.IsDoable(questId) then return no("Questie says it isn't available to you (an earlier quest, race, class, reputation or profession)") end
+    say("It passes every check: you can take it and do it.")
+    if not plan or not plan.stops then return lines end
+    local area = src.StarterArea(questId)
+    local zones = {}
+    local current = src.CurrentAreaId()
+    if current then zones[current] = true end
+    local anchors = {{loc = plan.player, label = "you"}}
+    for i, stop in ipairs(plan.stops) do
+        anchors[#anchors + 1] = {loc = stop.loc, label = "stop " .. i, stop = i}
+        if stop.loc.areaId then zones[stop.loc.areaId] = true end
+    end
+    if not (area and zones[area]) then
+        return no("its giver is in " .. tostring(src.ZoneName(area)) .. ", a zone your route doesn't go through")
+    end
+    local est = estimateDetour(questId, anchors, plan.player)
+    if not est then return no("Pathwise doesn't know where its giver is") end
+    local function from(anchor) return anchor and anchor.label or "the giver" end
+    say(string.format("Giver: %d yd from %s. Objectives: %d yd from %s. Hand-in: %s.",
+        math.floor(est.startDistance), from(est.startAnchor), math.floor(est.objectiveDistance or 0), from(est.objAnchor),
+        est.finishDistance and string.format("%d yd from your route", math.floor(est.finishDistance)) or "unknown"))
+    say(string.format("Extra travel: about %d yd (the most for a suggestion is %d).", math.floor(est.detour), settings.maxDetour))
+    if Rec.IsOnTheWay(est, settings) then say("It's right on the way, so it isn't held back by the suggestion limit.") end
+    if est.detour >= settings.maxDetour and not inLog then return no("it's too far off your route") end
+    for _, s in ipairs(Rec.lastSuggestions or {}) do
+        if s.questId == questId then
+            if s.cut then
+                return no(string.format("better quests filled the %d suggestion slots, or your quest log is full", settings.maxSuggestions))
+            end
+            say("It's suggested in the current plan.")
+            return lines
+        end
+    end
+    if not inLog then say("The last plan didn't consider it (Refresh to plan again).") end
+    return lines
 end
 
 ---------------------------------------------------------------------------------------------------
