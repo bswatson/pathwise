@@ -102,6 +102,7 @@ local function actionButton(row, i)
     if not b then
         b = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         b:SetSize(74, 18)
+        if b.GetFontString and b:GetFontString() then b:GetFontString():SetFontObject("GameFontNormalSmall") end
         b:SetScript("OnClick", ns.Safe("button", function(self) if self.fn then self.fn() end end))
         row.actions[i] = b
     end
@@ -206,15 +207,19 @@ local function addRow(spec)
     end
 
     for _, b in ipairs(type(row.actions) == "table" and row.actions or {}) do b:Hide() end
+    -- Buttons sized to their labels, right to left.
     local ax = -4
     for i, a in ipairs(spec.actions or {}) do
         local b = actionButton(row, i)
         b:SetText(a[1])
+        local tw = b.GetTextWidth and b:GetTextWidth()
+        local w = type(tw) == "number" and tw > 0 and math.max(44, math.floor(tw + 18)) or 74
+        b:SetWidth(w)
         b.fn = a[2]
         b:ClearAllPoints()
         b:SetPoint("RIGHT", ax, 0)
         b:Show()
-        ax = ax - 78
+        ax = ax - w - 4
     end
 
     row.tooltip, row.onClick = spec.tooltip, spec.onClick
@@ -1042,10 +1047,10 @@ local function renderDungeons(plan)
             local areaId = d.areaId
             actions[#actions + 1] = {mine and "Stop run" or "Plan run", function() ns.SetDungeonFocus(not mine and areaId or nil) end}
         end
-        if d.journal then actions[#actions + 1] = {"Journal", openPage} end
-        if d.attuneId then actions[#actions + 1] = {"Attune", function() ns.Providers.OpenAttune(d.attuneId) end} end
+        -- The dungeon's name already opens its Journal page (or the map): no button for that.
         if d.status == "now" then actions[#actions + 1] = {"Find group", openGroupFinder} end
-        if entrance then actions[#actions + 1] = {"Map", function() openMap(entrance) end} end
+        if d.attuneId then actions[#actions + 1] = {"Attune", function() ns.Providers.OpenAttune(d.attuneId) end} end
+        if d.journal and entrance then actions[#actions + 1] = {"Map", function() openMap(entrance) end} end
         if #actions > 0 then addRow({indent = 1, actions = actions, height = 22}) end
     end
 end
