@@ -685,6 +685,18 @@ check(ns.Flights.Knows({x = 400, y = 850, inst = 0}) == true,
     "a flight master a few hundred yards from its node on the flight map (Ratchet's), clearly the nearest: known")
 check(ns.Flights.Knows({x = 650, y = 600, inst = 0}) == nil or ns.Flights.Knows({x = 650, y = 600, inst = 0}) == false,
     "halfway between two nodes: not taken as either")
+do
+    -- Forever's flight map puts Ratchet's node far from Bragok: matched by the zone in its name.
+    local zone = ns.Source.ZoneName(12)
+    local saved = PathwiseDB.taxi
+    PathwiseDB.taxi = {
+        ["1414:Far Town, " .. zone] = {map = 1414, x = 0.10, y = 0.90, name = "Far Town, " .. zone, known = true},
+        ["1414:Elsewhere, Other Zone"] = {map = 1414, x = 0.50, y = 0.50, name = "Elsewhere, Other Zone", known = false},
+    }
+    check(ns.Flights.Knows({x = 450, y = 600, inst = 0, areaId = 12}) == true,
+        "a flight master is matched to the node named for its zone, even when another node is nearer")
+    PathwiseDB.taxi = saved
+end
 check(ns.Flights.Knows({x = 100, y = 120, inst = 1}) == nil, "on a continent whose flight map you haven't seen: can't tell")
 C_TaxiMap = {GetTaxiNodesForMap = function() return {{position = {x = 0.7, y = 0.3}, state = 1, name = "Every FP"}} end}
 check(ns.Flights.Knows({x = 700, y = 300, inst = 0}) ~= true, "the game map calling a flight point reachable doesn't mean you know it")

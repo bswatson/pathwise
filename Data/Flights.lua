@@ -60,28 +60,46 @@ end
 local KNOWN_NEAR = 150 -- yards between a flight master and the flight path node it serves
 local KNOWN_FAR = 600  -- ... at most, when that node is clearly the nearest
 
----Do you know the flight path a flight master at `point` serves? true or false when Pathwise can
----tell (from the flight map you opened, or the game's map of flight points), nil when it can't.
-function Flights.Knows(point)
-    -- The flight map's node nearest the flight master is the one it serves. Node positions on the
-    -- continent's flight map can sit a few hundred yards from the NPC (Ratchet's), so the nearest one
-    -- counts as long as it's clearly nearer than any other.
-    local seenHere, best, bestD, secondD = false, nil, nil, nil
+-- The flight map node a flight master serves. Node positions on Forever's flight map (map 1464) can
+-- sit far from the NPC (Ratchet's), so nodes named for the flight master's own zone ("Ratchet, The
+-- Barrens" for a flight master in The Barrens) are matched first, the nearest of them; otherwise the
+-- nearest node of all, when it's close or clearly the nearest.
+---@return table? node, number? yards, string? how ("zone" or "near")
+function Flights.NodeFor(point)
+    local zone = point.areaId and ns.Source.ZoneName and ns.Source.ZoneName(point.areaId)
+    local best, bestD, secondD, zoneBest, zoneD
     for _, n in pairs(store()) do
         local p = ns.Source.MapToWorld(n.map, n.x, n.y)
         if p and p.inst == point.inst then
-            seenHere = true
             local d = ns.Geo.Straight(p, point)
             if not bestD or d < bestD then
                 best, bestD, secondD = n, d, bestD
             elseif not secondD or d < secondD then
                 secondD = d
             end
+            local name = n.name or ""
+            if zone and (name == zone or name:sub(-(#zone + 2)) == ", " .. zone) and (not zoneD or d < zoneD) then
+                zoneBest, zoneD = n, d
+            end
         end
     end
+    if zoneBest then return zoneBest, zoneD, "zone" end
     if best and (bestD <= KNOWN_NEAR or (bestD <= KNOWN_FAR and (not secondD or secondD >= 2 * bestD))) then
-        return best.known and true or false
+        return best, bestD, "near"
     end
+    return nil, bestD
+end
+
+---Do you know the flight path a flight master at `point` serves? true or false when Pathwise can
+---tell (from the flight map you opened, or the game's map of flight points), nil when it can't.
+function Flights.Knows(point)
+    local seenHere = false
+    for _, n in pairs(store()) do
+        local p = ns.Source.MapToWorld(n.map, n.x, n.y)
+        if p and p.inst == point.inst then seenHere = true break end
+    end
+    local node = Flights.NodeFor(point)
+    if node then return node.known and true or false end
     -- The game's own list of flight points on the continent map: it can say you don't know one.
     if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
         for _, mapId in ipairs({1414, 1415}) do

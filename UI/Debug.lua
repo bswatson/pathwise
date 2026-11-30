@@ -194,9 +194,10 @@ function Debug.Text(plan, compact)
                 local known = ns.Flights.Knows(fm.loc)
                 local _, cost = Rec.InsertionCost(plan.player, plan.route, fm.loc)
                 local loc = {x = fm.loc.x, y = fm.loc.y, inst = fm.loc.inst, areaId = fm.loc.areaId}
-                add(string.format("  %s at %s: %s, %s yd extra", fm.name, place(loc),
+                local node, d, how = ns.Flights.NodeFor(fm.loc)
+                add(string.format("  %s at %s: %s, %s yd extra (node: %s, %s yd%s)", fm.name, place(loc),
                     known == true and "known" or known == false and "not known" or "can't tell",
-                    yd(cost)))
+                    yd(cost), node and tostring(node.name) or "none", d and yd(d) or "?", how and (", by " .. how) or ""))
             end
         end
     end
