@@ -1,19 +1,20 @@
--- Pathwise: the window. One frame built on Blizzard's own templates (the quest log and Dungeon Journal
--- style: stone border, portrait, title, inset), with three tabs: Plan, Dungeons and Attunements.
--- Rows use the game's fonts, the ! and ? quest icons, quest difficulty colours and status bars.
---
--- The rows are secure buttons so a right-click can /target a quest giver, which means the window can't
--- be redrawn, opened or closed during combat; it catches up as soon as the fight ends.
+-- Pathwise: the planner. A flat dark window (UI/Theme.lua) with its sections down the left (Route,
+-- Goals, Quest log, Where next, Settings), the selected section in the middle, and a detail pane on the
+-- right for whatever you click: a stop, a quest or a dungeon, with what you can do about it.
+-- Doing the route is the guide's job (UI/Guide.lua): this window is for deciding.
 local _, ns = ...
 
 local UI = {}
 ns.UI = UI
 
-local WIDTH, HEIGHT = 400, 560
-local ROW = 16
-local frame, scroll, content
+local WIDTH, HEIGHT = 880, 600
+local NAV_W, DETAIL_W = 150, 290
+local ROW = 18
+local Theme = ns.Theme
+local frame, scroll, content, nav, detail
 local rows, used, y = {}, 0, 0
-local currentTab = "plan"
+local currentTab = "route"
+local selection -- what the detail pane shows: {kind = "stop"|"quest"|"dungeon", ...}
 local lastPlan, pendingPlan
 
 local ICON = {
@@ -32,8 +33,9 @@ local ICON = {
 -- so they're kept for that: headings and places are neutral, labels blue, dungeon and attunement tags
 -- purple, problems red, good things green.
 local COLOR = {
-    head = "ffffff", place = "e6dcc8", white = "ffffff", grey = "9d9d9d", dim = "808080", green = "40c040",
-    blue = "69ccf0", label = "69ccf0", tag = "c69bff", warn = "ff5a5a", new = "7fff7f", gear = "a8d8ff",
+    head = "e8e6e1", place = "e8e6e1", white = "e8e6e1", grey = "a9a69e", dim = "8f8c85", green = "8bd17c",
+    blue = "7cc0ff", label = "7cc0ff", tag = "b9a2ff", warn = "f07a6a", new = "8bd17c", gear = "a8d8ff",
+    gold = "e5c26b",
 }
 local function c(key, text) return "|cff" .. (COLOR[key] or key) .. text .. "|r" end
 
@@ -100,25 +102,30 @@ local function actionButton(row, i)
     if type(row.actions) ~= "table" then row.actions = {} end
     local b = row.actions[i]
     if not b then
-        b = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        b:SetSize(74, 18)
-        if b.GetFontString and b:GetFontString() then b:GetFontString():SetFontObject("GameFontNormalSmall") end
-        b:SetScript("OnClick", ns.Safe("button", function(self) if self.fn then self.fn() end end))
+        b = Theme.Button(row, "", "plain")
         row.actions[i] = b
     end
     return b
 end
 
+-- The game's font names the rows were written with, as the planner's own.
+local FONTS = {GameFontNormal = "heading", GameFontNormalSmall = "heading", GameFontHighlightSmall = "body"}
+
 local function getRow()
     used = used + 1
     local row = rows[used]
     if not row then
-        -- Secure buttons, so a right-click can /target a quest giver (addons may only target through a
-        -- secure button the player clicks).
-        row = CreateFrame("Button", nil, content, "SecureActionButtonTemplate")
-        -- Both presses: the game runs a secure action on the press its "cast on key down" setting
-        -- picks (down, by default), and a button registered for the release alone never fires it.
-        row:RegisterForClicks("AnyUp", "AnyDown")
+        -- Plain buttons: targeting is the guide's target button (UI/Target.lua), so the planner has no
+        -- secure parts and works in combat like any window.
+        row = CreateFrame("Button", nil, content)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row.bg = row:CreateTexture(nil, "BACKGROUND")
+        row.bg:SetAllPoints()
+        row.edge = row:CreateTexture(nil, "BORDER")
+        row.edge:SetPoint("TOPLEFT")
+        row.edge:SetPoint("BOTTOMLEFT")
+        row.edge:SetWidth(2)
+        row.ctl = {} -- a setting's checkbox or slider, made when first needed
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.text:SetJustifyH("LEFT")
@@ -131,12 +138,13 @@ local function getRow()
         row.bar.bg:SetColorTexture(0, 0, 0, 0.6)
         row.bar.extra = row.bar:CreateTexture(nil, "ARTWORK")
         row.bar.extra:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
-        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.04)
         row:SetScript("OnEnter", showTooltip)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        -- HookScript, not SetScript: the secure click handler (the right-click target) must stay.
-        row:HookScript("OnClick", ns.Safe("click", function(self, button, down)
-            if not down and button ~= "RightButton" and self.onClick then self.onClick() end
+        row:SetScript("OnClick", ns.Safe("click", function(self, button)
+            if button ~= "RightButton" and self.onClick then self.onClick() end
         end))
         rows[used] = row
     end
@@ -155,7 +163,7 @@ local function addRow(spec)
     row:SetHeight(height)
     y = y + height
 
-    local x = indent
+    local x = indent + (spec.bg and 10 or 4)
     if spec.icon then
         local size = spec.iconSize or 12
         row.icon:SetTexture(spec.icon)
@@ -168,14 +176,19 @@ local function addRow(spec)
         row.icon:Hide()
     end
 
-    row.text:SetFontObject(spec.font or "GameFontHighlightSmall")
+    row.text:SetFontObject(Theme.Font(FONTS[spec.font] or spec.font or "body"))
+    row.right:SetFontObject(Theme.Font("small"))
+    local bg = spec.bg and Theme.C[spec.bg] or spec.bg
+    if type(bg) == "table" then row.bg:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 1); row.bg:Show() else row.bg:Hide() end
+    local edge = spec.edge and Theme.C[spec.edge] or spec.edge
+    if type(edge) == "table" then row.edge:SetColorTexture(edge[1], edge[2], edge[3], edge[4] or 1); row.edge:Show() else row.edge:Hide() end
     row.text:ClearAllPoints()
     row.text:SetPoint("LEFT", x, 0)
-    row.text:SetPoint("RIGHT", row, "RIGHT", spec.right and -70 or -4, 0)
+    row.text:SetPoint("RIGHT", row, "RIGHT", spec.right and -90 or -6, 0)
     row.text:SetWordWrap(height > ROW)
     row.text:SetText(spec.text or "")
     row.right:ClearAllPoints()
-    row.right:SetPoint("RIGHT", -4, 0)
+    row.right:SetPoint("RIGHT", -8, 0)
     row.right:SetText(spec.right or "")
 
     if spec.bar then
@@ -208,24 +221,87 @@ local function addRow(spec)
 
     for _, b in ipairs(type(row.actions) == "table" and row.actions or {}) do b:Hide() end
     -- Buttons sized to their labels, right to left.
-    local ax = -4
+    local ax = -6
     for i, a in ipairs(spec.actions or {}) do
         local b = actionButton(row, i)
-        b:SetText(a[1])
-        local tw = b.GetTextWidth and b:GetTextWidth()
-        local w = type(tw) == "number" and tw > 0 and math.max(44, math.floor(tw + 18)) or 74
-        b:SetWidth(w)
-        b.fn = a[2]
+        Theme.StyleButton(b, a[3] or "plain")
+        Theme.SetButton(b, a[1], a[2])
         b:ClearAllPoints()
         b:SetPoint("RIGHT", ax, 0)
         b:Show()
-        ax = ax - w - 4
+        local w = b:GetWidth()
+        ax = ax - ((type(w) == "number" and w) or 80) - 6
     end
 
+    -- A setting's control: a checkbox or a slider at the right.
+    if row.ctl.check then row.ctl.check:Hide() end
+    if row.ctl.slider then row.ctl.slider:Hide() end
+    local ctl = spec.control
+    if ctl and ctl.kind == "check" then
+        if not row.ctl.check then
+            row.ctl.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+            row.ctl.check:SetSize(24, 24)
+            row.ctl.check:SetScript("OnClick", ns.Safe("setting", function(self)
+                UI.SetSetting(self.key, self:GetChecked() and true or false, self.label)
+            end))
+        end
+        row.ctl.check.key, row.ctl.check.label = ctl.key, ctl.label
+        row.ctl.check:SetChecked(ctl.value and true or false)
+        row.ctl.check:ClearAllPoints()
+        row.ctl.check:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        row.ctl.check:Show()
+        row.text:SetPoint("RIGHT", row, "RIGHT", -60, 0)
+    elseif ctl and ctl.kind == "slider" then
+        if not row.ctl.slider then
+            local ok, sl = pcall(CreateFrame, "Slider", nil, row, "OptionsSliderTemplate")
+            if not ok or not sl then
+                sl = CreateFrame("Slider", nil, row, "BackdropTemplate")
+                sl:SetOrientation("HORIZONTAL")
+                sl:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+            end
+            sl:SetSize(150, 16)
+            sl.valueText = row:CreateFontString(nil, "OVERLAY")
+            sl.valueText:SetFontObject(Theme.Font("body"))
+            sl.valueText:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+            sl.valueText:SetWidth(56)
+            sl.valueText:SetJustifyH("RIGHT")
+            -- The template's own labels (Low, High, the title) aren't used.
+            for _, k in ipairs({"Low", "High", "Text"}) do
+                local r = sl[k] or (sl.GetName and sl:GetName() and _G[sl:GetName() .. k])
+                if type(r) == "table" and r.Hide then r:Hide() end
+            end
+            sl:SetScript("OnValueChanged", ns.Safe("setting", function(self, value)
+                if self.updating then return end
+                local v = math.floor(value / self.step + 0.5) * self.step
+                self.valueText:SetText(self.format(v))
+                UI.SetSetting(self.key, v, self.label)
+            end))
+            row.ctl.slider = sl
+        end
+        local sl = row.ctl.slider
+        sl.key, sl.label, sl.step = ctl.key, ctl.label, ctl.step
+        local scale, unit = ctl.scale or 1, ctl.unit or ""
+        sl.format = function(v)
+            local shownV = v * scale
+            return (ctl.step * scale < 1 and string.format("%.1f", shownV) or tostring(math.floor(shownV + 0.5))) .. unit
+        end
+        sl.updating = true
+        sl:SetMinMaxValues(ctl.min, ctl.max)
+        sl:SetValueStep(ctl.step)
+        if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+        sl:SetValue(tonumber(ctl.value) or ctl.min)
+        sl.updating = false
+        sl.valueText:SetText(sl.format(tonumber(ctl.value) or ctl.min))
+        sl:ClearAllPoints()
+        sl:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+        sl:Show()
+        sl.valueText:Show()
+        row.text:SetPoint("RIGHT", row, "RIGHT", -230, 0)
+    end
+    if not (ctl and ctl.kind == "slider") and row.ctl.slider then row.ctl.slider.valueText:Hide() end
+
     row.tooltip, row.onClick = spec.tooltip, spec.onClick
-    row:SetAttribute("type2", spec.target and "macro" or nil)
-    row:SetAttribute("macrotext2", spec.target and ("/target " .. spec.target) or nil)
-    row:EnableMouse(spec.tooltip ~= nil or spec.onClick ~= nil or spec.target ~= nil)
+    row:EnableMouse(spec.tooltip ~= nil or spec.onClick ~= nil or ctl ~= nil)
     row:Show()
     return row
 end
@@ -237,9 +313,10 @@ local function section(key, label, count, note, defaultOpen)
     ns.settings.folded = ns.settings.folded or {}
     local folded = ns.settings.folded[key]
     if folded == nil then folded = not defaultOpen end
+    gap(6)
     addRow({
-        text = c("head", label) .. (count and c("grey", " (" .. count .. ")") or ""), right = note and c("grey", note),
-        icon = folded and ICON.plus or ICON.minus, iconSize = 12, font = "GameFontNormalSmall",
+        text = c("dim", label:upper()) .. (count and c("dim", "  " .. count) or ""), right = note and c("dim", note),
+        icon = folded and ICON.plus or ICON.minus, iconSize = 10, font = "label", height = 20,
         tooltip = {label, folded and "Click to show." or "Click to hide."},
         onClick = function()
             ns.settings.folded[key] = not folded
@@ -393,19 +470,15 @@ local function stepTooltip(step)
         for _, q in ipairs(t.dungeon.available) do tip[#tip + 1] = c("blue", "Picked up on the way: ") .. questName(q.name, q.level) end
         for _, name in ipairs(t.inside or {}) do tip[#tip + 1] = c("blue", "Picked up inside: ") .. name end
         if t.dungeon.lastChance then tip[#tip + 1] = c("warn", "You're at the top of its level range: run it soon.") end
-        tip[#tip + 1] = "Use Find group when you're close. "
-            .. (ns.Providers.HasJournal and ns.Providers.HasJournal() and "Click for its page in the Dungeon Journal."
-                or "Click to open the map at the entrance.")
+        tip[#tip + 1] = "Click for details."
         return tip
     end
     if t.kind == "trainer" then
-        return {"Train new abilities", "You have new abilities to learn at your class trainer" .. (t.who and (", " .. t.who) or "") .. ".",
-            c("grey", "Right-click to target " .. tostring(t.who) .. " when they're nearby.")}
+        return {"Train new abilities", "You have new abilities to learn at your class trainer" .. (t.who and (", " .. t.who) or "") .. "."}
     end
     if t.kind == "flightpath" then
         tip[#tip + 1] = "A flight path you don't have yet, close to your route. Talk to " .. tostring(t.who)
             .. " to learn it: later trips can fly from here."
-        tip[#tip + 1] = "Right-click to target " .. tostring(t.who) .. "."
         return tip
     end
     if t.kind == "turnin" then
@@ -428,12 +501,9 @@ local function stepTooltip(step)
     if t.leadsAway then tip[#tip + 1] = "Its work continues in " .. ns.Source.ZoneName(t.leadsTo) .. "." end
     if t.attunement then tip[#tip + 1] = c("tag", "Step toward " .. t.attunement .. ".") end
     if t.isNew then tip[#tip + 1] = c("new", "New in WoW Forever.") end
-    if (t.kind == "pickup" or t.kind == "turnin") and t.who then
-        tip[#tip + 1] = c("grey", "Right-click to target " .. t.who .. " when they're nearby.")
-    end
     gearLines(tip, t.gear or (t.suggested and t.suggested.gear))
     if t.suggested then suggestionLines(tip, t.suggested) end
-    tip[#tip + 1] = t.projected and "Click to show it on the map." or "Click to open it in your quest log and on the map."
+    tip[#tip + 1] = "Click for details."
     return tip
 end
 
@@ -490,39 +560,31 @@ local VERB_TEXT = {pickup = "pick up", turnin = "hand in", objective = "do", dun
 local function addStep(step, stop)
     local t = step.task
     local questId, areaId = t.questId, stop.loc.areaId
-    local spec = {indent = 1, tooltip = stepTooltip(step), onClick = function() showQuest(questId, areaId) end}
+    local spec = {indent = 1, tooltip = stepTooltip(step), height = 20,
+        onClick = function() UI.Select({kind = "quest", questId = questId, task = t, areaId = areaId}) end}
     if t.kind == "dungeon" then
         local d = t.dungeon
         local n = #d.inLog + #d.available
         spec.icon, spec.iconSize = d.icon or ICON.dungeon, 14
         spec.text = c("tag", "Run " .. t.name) .. c("grey", string.format("  %d quest%s", n, n == 1 and "" or "s"))
             .. (t.inside and c("blue", string.format("  +%d to pick up inside", #t.inside)) or "")
-        spec.actions = {{"Find group", openGroupFinder}}
-        -- Its page in the Dungeon Journal (its quests, bosses and loot); the map at its entrance without one.
         local name = t.name
-        spec.onClick = function()
-            if ns.Providers.OpenJournal(name) then return end
-            openMap(areaId)
-        end
+        spec.onClick = function() UI.Select({kind = "dungeon", name = name}) end
     elseif t.kind == "trainer" then
         spec.icon = ICON.turnin
         spec.text = c("blue", "Train new abilities") .. (t.who and c("grey", "  " .. t.who) or "")
-        spec.target = t.who
         spec.onClick = function() openMap(areaId) end
     elseif t.kind == "flightpath" then
         spec.icon = ICON.flight
         spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
-        spec.target = t.who
         spec.onClick = function() openMap(areaId) end
     elseif t.kind == "pickup" then
         spec.icon = ICON.pickup
         spec.text = questName(t.name, t.level) .. (t.who and c("grey", "  " .. t.who) or "") .. tags(t)
-        spec.target = t.who
     elseif t.kind == "turnin" then
         spec.icon = ICON.turnin
         spec.text = questName(t.name, t.level) .. (t.who and c("grey", "  " .. t.who) or "") .. tags(t)
             .. (t.offRoute and c("warn", "  " .. t.offRoute[1] .. " first") or "")
-        spec.target = t.who
         if not t.ready then spec.right = c("grey", "after") end
     else
         spec.icon = ICON.objective
@@ -547,81 +609,65 @@ function UI.RouteHasDungeon(plan)
     return false
 end
 
+-- The top of the Route section: what the route is, what it's worth, and the run you chose.
+local legFoldedRef -- set below (the areas folded or open)
 local function summary(plan)
-    local level = plan.level or 0
-    local xp, xpMax = UnitXP and UnitXP("player") or 0, UnitXPMax and UnitXPMax("player") or 1
-    local rested = GetXPExhaustion and GetXPExhaustion() or 0
-    local rate = plan.rate
-    local tip = {string.format("Level %d: %s / %s XP", level, thousands(xp), thousands(xpMax))}
-    if rested > 0 then tip[#tip + 1] = c("blue", "Rested: " .. thousands(rested) .. " XP") end
-    if rate then
-        tip[#tip + 1] = rate.source == "recent"
-            and string.format("Your pace: %s XP an hour over your last %d minutes of play", thousands(rate.xpPerHour), rate.minutes)
-            or string.format("This plan's pace: %s XP an hour (your own pace is used after 15 minutes of play)", thousands(rate.xpPerHour))
-    end
+    local stops = plan.stops or {}
+    local legs = UI.Legs(stops)
     local p = plan.xp
-    if p then
-        tip[#tip + 1] = string.format("This plan: about %s XP (%s from hand-ins, %s from about %d kills)",
-            thousands(p.totalXP), thousands(p.questXP), thousands(p.mobXP + p.restedBonus), p.kills)
-        local pace = p.pace
-        tip[#tip + 1] = c("grey", pace and string.format("Kill time from your last %d fights: %.0f s a kill.", pace.fights, pace.secondsPerKill)
-            or string.format("Using %d s a kill until Pathwise has timed 5 of your fights.", ns.Recommender.SECONDS_PER_KILL))
+    local bits = {string.format("%d stop%s", #stops, #stops == 1 and "" or "s")}
+    if #legs > 1 then bits[#bits + 1] = string.format("in %d areas", #legs) end
+    bits[#bits + 1] = "about " .. duration(UI.LegsSeconds(legs))
+    if p and p.endLevel and p.endLevel > (plan.level or 0) then bits[#bits + 1] = "to level " .. p.endLevel end
+    if p and p.xpPerHour then bits[#bits + 1] = thousands(p.xpPerHour) .. " XP an hour" end
+    local guided = ns.Waypoint and ns.Waypoint.Following and ns.Waypoint.Following()
+    local allOpen = true
+    for li = 1, #legs do
+        local folded = legFoldedRef and legFoldedRef[legs[li].key]
+        if folded == nil then folded = li > 2 end
+        if folded then allOpen = false end
     end
-    addRow({
-        text = c("head", "Level " .. level), font = "GameFontNormal", height = 18,
-        right = plan.nextLevelIn and c("white", duration(plan.nextLevelIn) .. " to level " .. (level + 1)) or nil,
-        tooltip = tip,
-    })
-    addRow({bar = {value = xp, max = xpMax, extra = rested}, height = 12, tooltip = tip})
+    local actions = {}
+    if #stops > 0 then
+        actions[#actions + 1] = {guided and "Guiding" or "Guide route", function() guideFrom(stops, 1) end, "primary"}
+    end
+    if #legs > 2 then
+        actions[#actions + 1] = {allOpen and "Fold all" or "Open all", function()
+            for li = 1, #legs do legFoldedRef[legs[li].key] = allOpen end
+            UI.Render(lastPlan)
+        end}
+    end
+    addRow({text = c("head", "Route"), font = "big", height = 30, actions = actions})
+    addRow({text = c("grey", table.concat(bits, " · ")), height = 18,
+        tooltip = p and {"This route", string.format("About %s XP: %s from hand-ins, %s from about %d kills.",
+            thousands(p.totalXP), thousands(p.questXP), thousands(p.mobXP + p.restedBonus), p.kills),
+            p.pace and string.format("Kill time from your last %d fights: %.0f s a kill.", p.pace.fights, p.pace.secondsPerKill)
+                or string.format("Using %d s a kill until Pathwise has timed 5 of your fights.", ns.Recommender.SECONDS_PER_KILL)} or nil})
     if plan.questLogRoom and plan.questLogRoom <= 0 then
-        addRow({text = c("warn", string.format("Quest log full (%d of %d): no new quests suggested. See Abandon and Not now.",
-            #(plan.log or {}), plan.questLogMax or 0)), height = 16})
+        addRow({text = c("warn", string.format("Quest log full (%d of %d): no new quests suggested. See Quest log.",
+            #(plan.log or {}), plan.questLogMax or 0)), height = 18, onClick = function() UI.ShowTab("log") end})
     end
     local trip = ns.Transit and ns.Transit.Trip()
     if trip then
         local what = trip.kind == "flight" and "flight" or trip.kind
-        addRow({icon = ICON.flight, text = c("blue", "Planned from where your " .. what .. " lands: " .. tostring(trip.name)), height = 16})
+        addRow({icon = ICON.flight, text = c("blue", "Planned from where your " .. what .. " lands: " .. tostring(trip.name)), height = 18})
     end
     local target = plan.dungeonTarget
     if target then
         local focused = ns.settings.dungeonFocus == target.areaId
         local n = #(target.available or {}) + #(target.inLog or {}) + #(target.chain or {})
+        gap(6)
         addRow({
-            icon = target.icon or ICON.dungeon, iconSize = 14,
-            text = c("label", focused and "Your run: " or "Run now: ") .. c("white", target.name)
-                .. c("grey", UI.RouteHasDungeon(plan) and string.format("  %d quest%s, in your plan", n, n == 1 and "" or "s")
-                    or "  (entrance not known: see Dungeons)"),
-            tooltip = {target.name, focused and "You chose to run it: the plan picks up its quests (and the chains that open more of them) and takes you to the entrance."
-                    or "A dungeon at your level: the plan picks up its quests and takes you to the entrance.",
-                "Click for its page in the Dungeon Journal."},
-            actions = focused and {{"Stop run", function() ns.SetDungeonFocus(nil) end}} or nil,
-            onClick = function()
-                if ns.Providers.OpenJournal(target.name) then return end
-                UI.ShowTab("dungeons")
-            end,
-        })
-    end
-    -- The other dungeons to run at your level: the ones the Dungeon Journal hasn't seen you clear.
-    local others, cleared = {}, 0
-    for _, dg in ipairs(plan.dungeons or {}) do
-        if not (target and dg.name == target.name) then
-            if dg.cleared then cleared = cleared + 1 else others[#others + 1] = dg end
-        end
-    end
-    if #others > 0 then
-        local names, tip = {}, {"Dungeons at your level you haven't cleared"}
-        for i, dg in ipairs(others) do
-            local n = #dg.available + #dg.inLog + #(dg.chain or {})
-            if i <= 3 then names[#names + 1] = dg.name .. (n > 0 and string.format(" (%d)", n) or "") end
-            tip[#tip + 1] = string.format("%s: %d quest%s%s", dg.name, n, n == 1 and "" or "s", dg.lastChance and c("warn", ", last chance") or "")
-        end
-        if cleared > 0 then tip[#tip + 1] = c("grey", string.format("%d more you've cleared.", cleared)) end
-        tip[#tip + 1] = "Click for the Dungeons tab, where you can choose one to plan a run for."
-        addRow({
-            icon = ICON.dungeon, iconSize = 14,
-            text = c("label", "Also at your level: ") .. c("white", table.concat(names, ", "))
-                .. (#others > 3 and c("grey", string.format(" +%d", #others - 3)) or ""),
-            tooltip = tip, onClick = function() UI.ShowTab("dungeons") end,
+            bg = focused and "runBg" or "panel", edge = focused and "run" or nil, height = 40, indent = 0,
+            icon = target.icon or ICON.dungeon, iconSize = 22,
+            text = c("tag", focused and "YOUR RUN · FIRST" or "DUNGEON AT YOUR LEVEL") .. "\n" .. c("head", target.name)
+                .. c("grey", UI.RouteHasDungeon(plan) and string.format("  %d quest%s, in your route", n, n == 1 and "" or "s")
+                    or "  entrance not known"),
+            tooltip = {target.name, focused and "You chose to run it: its quests, and the chains that open more of them, come first, then the entrance."
+                or "The plan picks up its quests and takes you to the entrance. Plan run (in Goals) puts it first.", "Click for details."},
+            actions = focused and {{"Stop run", function() ns.SetDungeonFocus(nil) end}, {"Find group", openGroupFinder, "run"}}
+                or {{"Plan run", function() ns.SetDungeonFocus(target.areaId) end, "run"}},
+            onClick = function() UI.Select({kind = "dungeon", name = target.name}) end,
         })
     end
     gap(6)
@@ -630,6 +676,7 @@ end
 -- Areas of the route ("legs"), folded or not for this session. The key is where the leg starts, so
 -- the choice survives re-plans that keep the same areas.
 local legFolded = {}
+legFoldedRef = legFolded
 local LEG_GAP = 400 -- yards between stops that start a new area
 
 local function stopSeconds(stop)
@@ -698,20 +745,13 @@ local function renderStop(stops, i)
         tip[#tip + 1] = "Time here: about " .. duration(stop.workSeconds)
             .. ((stop.kills or 0) > 0 and string.format(" (about %d kills at your pace)", stop.kills) or "")
     end
-    if ns.Providers.HasTravel() then
-        tip[#tip + 1] = "Click to be guided from here through the rest of the plan (Shortest Path Forever)."
-    elseif TomTom then
-        tip[#tip + 1] = "Click to set a TomTom waypoint."
-    end
-    gap(3)
+    tip[#tip + 1] = "Click for details and to be guided from here."
+    local picked = selection and selection.kind == "stop" and selection.index == i
     addRow({
-        text = c("place", i .. ".  " .. place), font = "GameFontNormalSmall",
+        text = c("dim", i .. "   ") .. c("place", place), font = "body",
         right = c("grey", legTime .. ((stop.workSeconds or 0) >= 60 and (" + " .. duration(stop.workSeconds) .. " there") or "")),
-        tooltip = tip, height = 17,
-        onClick = function()
-            if guideFrom(stops, i) then return end
-            setWaypoint(stop.loc, "Pathwise stop " .. i)
-        end,
+        tooltip = tip, height = 22, bg = picked and "selected" or nil, edge = picked and "blue" or nil,
+        onClick = function() UI.Select({kind = "stop", index = i}) end,
     })
     if stop.crossing then
         addRow({indent = 1, icon = ICON.flight, text = c("blue", "Cross the sea to " .. ns.Source.ZoneName(stop.loc.areaId)
@@ -749,26 +789,18 @@ local function renderPlan(plan)
     levelUpAt = {}
     for _, u in ipairs(plan.xp and plan.xp.levelUps or {}) do levelUpAt[u.stop] = u.level end
     local legs = UI.Legs(stops)
-    if #legs > 2 then
-        local allOpen = true
-        for li = 1, #legs do if not legOpen(legs[li], li) then allOpen = false end end
-        addRow({text = c("grey", string.format("Route: %d stops in %d areas, about %s.", #stops, #legs,
-            duration(UI.LegsSeconds(legs)))), right = c("blue", allOpen and "Fold all" or "Show all"), height = 16,
-            tooltip = {"The whole route", allOpen and "Click to fold every area." or "Click to open every area."},
-            onClick = function()
-                for li = 1, #legs do legFolded[legs[li].key] = allOpen end
-                UI.Render(lastPlan)
-            end})
-    end
     for li, leg in ipairs(legs) do
         local open = legOpen(leg, li)
         local quests = {}
         for _, name in ipairs(leg.quests) do quests[#quests + 1] = name end
-        gap(4)
+        gap(6)
         addRow({
-            icon = open and ICON.minus or ICON.plus, iconSize = 12, font = "GameFontNormalSmall",
-            text = c("head", leg.name) .. c("grey", leg.first == leg.last and string.format("  stop %d", leg.first)
-                or string.format("  stops %d-%d", leg.first, leg.last)),
+            bg = "panel", height = open and 26 or 40,
+            icon = open and ICON.minus or ICON.plus, iconSize = 10, font = "heading",
+            text = c("head", leg.name) .. c("dim", leg.first == leg.last and string.format("  stop %d", leg.first)
+                or string.format("  stops %d-%d", leg.first, leg.last))
+                .. (open and "" or ("\n" .. c("grey", (#quests > 4 and (table.concat({quests[1], quests[2], quests[3]}, ", ") .. string.format(" +%d", #quests - 3))
+                    or table.concat(quests, ", "))))),
             right = c("grey", duration(leg.seconds)),
             tooltip = {leg.name, string.format("%d quest%s: %s", #quests, #quests == 1 and "" or "s", table.concat(quests, ", ")),
                 string.format("About %s: %s getting there and between stops, %s there%s.", duration(leg.seconds),
@@ -781,8 +813,6 @@ local function renderPlan(plan)
         })
         if open then
             for i = leg.first, leg.last do renderStop(stops, i) end
-        else
-            addRow({indent = 1, text = c("grey", table.concat(quests, ", ")), height = 15 * math.max(1, math.ceil(#table.concat(quests, ", ") / 60))})
         end
     end
     if #plan.elsewhere > 0 then
@@ -805,10 +835,22 @@ local function renderPlan(plan)
         addRow({text = c("grey", "Reading the quest database: quests worth picking up will join the plan shortly."), indent = 1})
     end
 
+end
+
+-- Quest log: what's in your log and not planned, and why; what to abandon; what you skipped.
+local function renderLog(plan)
+    local log = plan.log or {}
+    local max = plan.questLogMax
+    gap(4)
+    addRow({text = c("head", "Quest log"), font = "big", height = 26})
+    addRow({text = c("grey", string.format("%d quests%s%s", #log, max and (" of " .. max) or "",
+        plan.logPeak and string.format(" · at its fullest along the route: %d", plan.logPeak) or "")), height = 18})
+    if max and max > 0 then
+        addRow({bar = {value = #log, max = max, r = 0.55, g = 0.82, b = 0.49}, height = 8})
+    end
     local info = plan.info
     local notNow = info.notNow or {}
-    gap(8)
-    if #notNow > 0 and section("notNow", "Not now", #notNow, "in your log, not planned", false) then
+    if #notNow > 0 and section("notNow", "Not now", #notNow, "in your log, not planned", true) then
         local label = {hard = "too hard", skill = "needs a gathering skill", group = "needs a group",
             unknown = "can't get what it needs", dungeon = "needs the dungeon run"}
         for _, n in ipairs(notNow) do
@@ -857,11 +899,17 @@ local function renderPlan(plan)
         addRow({text = c("warn", #info.failed .. " failed quest(s): abandon and pick up again"), indent = 1, tooltip = tip})
     end
 
+end
+
+-- Where next: zones ranked by XP an hour for when this area runs dry.
+local function renderZones(plan)
+    gap(4)
+    addRow({text = c("head", "Where next"), font = "big", height = 26})
     local z = plan.zones
     if z and #z.best > 0 then
         local note = z.moveOn and "time to move on" or string.format("%s: %d left", z.current.name, z.current.count)
         local title = (z.level and z.level > (plan.level or 0)) and ("Where next, at level " .. z.level) or "Where next"
-        if section("zones", title, #z.best, note, z.moveOn) then
+        if section("zones", title, #z.best, note, true) then
             for _, best in ipairs(z.best) do
                 local range = best.minLevel == best.maxLevel and tostring(best.minLevel) or (best.minLevel .. "-" .. best.maxLevel)
                 local extra = {}
@@ -885,6 +933,9 @@ local function renderPlan(plan)
                     onClick = function() openMap(areaId) end})
             end
         end
+    end
+    if not (z and #z.best > 0) then
+        addRow({text = c("grey", "Pathwise is still reading the quest database, or no zone at your level has quests left."), height = 32})
     end
 end
 
@@ -913,7 +964,7 @@ local function questRow(q, label, extra)
     tip[#tip + 1] = "Click to show it on the map."
     local questId, area = q.questId, q.giverArea
     addRow({indent = 1, icon = icon, text = text, right = label, tooltip = tip,
-        onClick = function() showQuest(questId, area) end, target = q.state == "available" and q.giver or nil})
+        onClick = function() showQuest(questId, area) end})
 end
 
 ---"~3 h 20 min" once Pathwise knows your real pace and it's less than half a day away; otherwise how
@@ -963,7 +1014,6 @@ local function dungeonQuestRow(d, q)
     addRow({indent = 1, icon = q.state == "log" and ICON.turnin or ICON.pickup,
         text = questName(q.name, q.level) .. (q.state == "available" and giver and c("grey", "  " .. giver) or ""),
         right = q.state == "log" and c("green", "in log") or nil, tooltip = tip,
-        target = q.state == "available" and q.giver or nil,
         onClick = function() open(questId, area) end})
 end
 
@@ -982,7 +1032,8 @@ local function renderDungeons(plan)
         if not headed[key] then
             headed[key] = true
             gap(4)
-            addRow({text = c("head", key == "now" and "At your level now" or "Coming up"), font = "GameFontNormal", height = 18})
+            gap(8)
+            addRow({text = c("dim", key == "now" and "AT YOUR LEVEL NOW" or "COMING UP"), font = "label", height = 18})
         end
         local ready, later, doneCount = {}, {}, 0
         for _, q in ipairs(d.quests) do
@@ -1001,63 +1052,29 @@ local function renderDungeons(plan)
             status = c("green", "now") .. (wait and c("grey", ", " .. wait .. " left") or "")
         end
         local isTarget = target and target.name == d.name
+        local mine = ns.settings.dungeonFocus == d.areaId
+        local cleared = ns.Providers.DungeonCleared and ns.Providers.DungeonCleared(d.name)
         local where = d.location or (d.entranceAreaId and ns.Source.ZoneName(d.entranceAreaId))
-        local tip = {d.name .. string.format(" (%d-%d)", d.minLevel, d.maxLevel)}
-        if where then tip[#tip + 1] = where end
-        tip[#tip + 1] = string.format("Quests: %d ready, %d later, %d done", #ready, #later, doneCount)
-        if isTarget then tip[#tip + 1] = c("green", "In your plan: its quests are picked up on the way to the entrance.") end
-        if d.cleared then tip[#tip + 1] = c("grey", "The Dungeon Journal has you down as having cleared it.") end
-        if d.status == "now" then tip[#tip + 1] = c("grey", "Plan run: the route picks up its quests and the chains that open more, then takes you to the entrance.") end
-        tip[#tip + 1] = d.journal and "Click for its page in the Dungeon Journal." or "Click to open the map at its entrance."
-        local entrance, name = d.entranceAreaId, d.name
-        local function openPage()
-            if d.journal and ns.Providers.OpenJournal(name) then return end
-            openMap(entrance)
-        end
-        gap(4)
+        local inLog, toGet = 0, 0
+        for _, q in ipairs(ready) do if q.state == "log" then inLog = inLog + 1 else toGet = toGet + 1 end end
+        local bits = {}
+        if inLog > 0 then bits[#bits + 1] = inLog .. " in your log" end
+        if toGet > 0 then bits[#bits + 1] = toGet .. " to pick up" end
+        if #later > 0 then bits[#bits + 1] = #later .. " unlock later" end
+        if #d.quests == 0 then bits[#bits + 1] = "no quests for you: run it for the gear" end
+        local picked = selection and selection.kind == "dungeon" and selection.name == d.name
+        gap(6)
         addRow({
-            icon = d.icon or ICON.dungeon, iconSize = 28, height = 32, font = "GameFontNormal",
-            text = c("head", d.name) .. (isTarget and c("green", ns.settings.dungeonFocus == d.areaId and "  your run" or "  in your plan") or "")
-                .. (d.cleared and c("grey", "  cleared") or "") .. "\n"
-                .. c("grey", string.format("Level %d-%d", d.minLevel, d.maxLevel) .. (where and (" · " .. where) or "")),
-            right = status, tooltip = tip, onClick = openPage,
+            bg = mine and "runBg" or (picked and "selected" or "panel"), edge = mine and "run" or (picked and "blue" or nil),
+            icon = d.icon or ICON.dungeon, iconSize = 26, height = 52, font = "heading",
+            text = c("head", d.name) .. (mine and c("tag", "  your run") or (isTarget and c("tag", "  in your route") or ""))
+                .. (cleared and c("grey", "  cleared") or "") .. "\n"
+                .. c("grey", string.format("Level %d-%d", d.minLevel, d.maxLevel) .. (where and (" · " .. where) or "")) .. "\n"
+                .. c("dim", table.concat(bits, " · ")),
+            right = status,
+            tooltip = {d.name, "Click for its quests and to plan a run."},
+            onClick = function() UI.Select({kind = "dungeon", name = d.name}) end,
         })
-        local total = #d.quests
-        if total > 0 then
-            addRow({indent = 1, bar = {value = doneCount, max = total, r = 0.9, g = 0.7, b = 0.1}, height = 10,
-                tooltip = {string.format("%d of %d quests done", doneCount, total)}})
-        end
-        -- What to do about it now: quests in your log, ones to pick up, chains to start. The rest waits.
-        if d.status == "now" or #ready > 0 then
-            for _, q in ipairs(ready) do dungeonQuestRow(d, q) end
-        end
-        if #later > 0 then
-            local ltip = {"Unlock later"}
-            local soonest
-            for _, q in ipairs(later) do
-                ltip[#ltip + 1] = c("dim", q.name) .. c("grey", "  " .. (q.nextStep and q.nextStep.why and ("chain: " .. q.nextStep.why) or q.why or "later"))
-                if q.needLevel and (not soonest or q.needLevel < soonest) then soonest = q.needLevel end
-            end
-            if d.journal then ltip[#ltip + 1] = "Click to see them all in the Dungeon Journal." end
-            addRow({indent = 1, icon = ICON.objective,
-                text = c("dim", string.format("%d more quest%s unlock later", #later, #later == 1 and "" or "s"))
-                    .. (soonest and c("grey", string.format(", the first at level %d", soonest)) or ""),
-                tooltip = ltip, onClick = openPage})
-        end
-        if total == 0 then
-            addRow({indent = 1, text = c("grey", "No quests for you here: worth a run for the practice and the gear.")})
-        end
-        local actions = {}
-        if d.status == "now" and d.areaId then
-            local mine = ns.settings.dungeonFocus == d.areaId
-            local areaId = d.areaId
-            actions[#actions + 1] = {mine and "Stop run" or "Plan run", function() ns.SetDungeonFocus(not mine and areaId or nil) end}
-        end
-        -- The dungeon's name already opens its Journal page (or the map): no button for that.
-        if d.status == "now" then actions[#actions + 1] = {"Find group", openGroupFinder} end
-        if d.attuneId then actions[#actions + 1] = {"Attune", function() ns.Providers.OpenAttune(d.attuneId) end} end
-        if d.journal and entrance then actions[#actions + 1] = {"Map", function() openMap(entrance) end} end
-        if #actions > 0 then addRow({indent = 1, actions = actions, height = 22}) end
     end
 end
 
@@ -1132,7 +1149,7 @@ local function renderAttuneOverview(plan, list)
     local groups = {ready = {}, later = {}, done = {}}
     for _, a in ipairs(list) do table.insert(groups[a.status], a) end
     if #groups.ready > 0 then
-        addRow({text = c("head", "Ready for you"), font = "GameFontNormal", height = 18})
+        addRow({text = c("dim", "ATTUNEMENTS READY FOR YOU"), font = "label", height = 18})
         for _, a in ipairs(groups.ready) do attuneCard(plan, a) end
     end
     if #groups.later > 0 then
@@ -1186,7 +1203,7 @@ local function renderAttunements(plan)
         end
     end
     if #active > 0 then
-        addRow({text = c("head", "Ready for you"), font = "GameFontNormal", height = 18})
+        addRow({text = c("dim", "ATTUNEMENTS READY FOR YOU"), font = "label", height = 18})
         for _, a in ipairs(active) do card(a) end
     end
     if #later > 0 then
@@ -1207,7 +1224,15 @@ end
 -- Window
 ---------------------------------------------------------------------------------------------------
 
-local TABS = {{key = "plan", label = "Plan"}, {key = "dungeons", label = "Dungeons"}, {key = "attunements", label = "Attunements"}}
+local TABS = {
+    {key = "route", label = "Route"},
+    {key = "goals", label = "Goals"},
+    {key = "log", label = "Quest log"},
+    {key = "zones", label = "Where next"},
+    {key = "settings", label = "Settings"},
+}
+-- Older names (the tabs before the redesign, slash commands, other files).
+local TAB_ALIAS = {plan = "route", dungeons = "goals", attunements = "goals"}
 
 -- Before the first plan: say what's happening, so an empty window doesn't look stuck.
 local loadingSince, loadingTicker
@@ -1217,52 +1242,395 @@ local function renderLoading()
     gap(10)
     local secs = loadingSince and math.floor((GetTime and GetTime() or 0) - loadingSince) or 0
     addRow({text = c("head", "Planning your route") .. c("grey", secs > 0 and string.format("  %d s", secs) or ""),
-        font = "GameFontNormal", height = 22})
+        font = "heading", height = 22})
     addRow({text = c("grey", "The first plan after logging in takes a few seconds while Pathwise reads "
         .. "your quest log and Questie's database. Later updates are quicker."), height = 44})
     content:SetHeight(math.max(y, 1))
 end
 
+---------------------------------------------------------------------------------------------------
+-- Goals: dungeons, then attunements
+---------------------------------------------------------------------------------------------------
+
+local function renderGoals(plan)
+    gap(4)
+    addRow({text = c("head", "Goals"), font = "big", height = 26})
+    addRow({text = c("grey", "Dungeons at your level and the attunements they lead to. Click one for its quests."), height = 18})
+    renderDungeons(plan)
+    gap(10)
+    renderAttunements(plan)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Settings, inside the planner
+---------------------------------------------------------------------------------------------------
+
+local function setSetting(key, value, label)
+    if ns.Options and ns.Options.Set then ns.Options.Set(key, value, label) else ns.settings[key] = value end
+    if key == "guideShown" and ns.Guide then ns.Guide.Update(lastPlan) end
+end
+UI.SetSetting = setSetting
+
+---A settings row: label and help on the left, a checkbox or a slider on the right.
+local function settingRow(spec)
+    local s = ns.settings
+    local ctl = spec.check and {kind = "check", key = spec.check} or spec.slider
+    local value = s[ctl.key]
+    if ctl.kind == "check" then
+        if value == nil then value = spec.default or false end
+        value = value and true or false
+    end
+    local shown
+    if ctl.kind == "slider" then
+        local v = (tonumber(value) or ctl.min) * (ctl.scale or 1)
+        shown = (ctl.step < 1 and string.format("%.1f", v) or tostring(math.floor(v + 0.5))) .. (ctl.unit or "")
+    end
+    addRow({
+        text = c("head", spec.label) .. "\n" .. c("grey", spec.help or ""), height = 40, font = "body",
+        control = {kind = ctl.kind, key = ctl.key, value = value, min = ctl.min, max = ctl.max, step = ctl.step,
+            scale = ctl.scale, shown = shown, label = spec.label},
+    })
+end
+
+local SETTINGS = {
+    {title = "Route", rows = {
+        {slider = {kind = "slider", key = "xpTravelSlack", min = 0, max = 0.2, step = 0.01, scale = 100, unit = "%"},
+            label = "Extra travel for more XP an hour", help = "When the route levels you up, hand-ins move earlier if travel grows by no more than this."},
+        {check = "learnFlightPaths", label = "Learn new flight paths on the way", help = "Adds a flight master you don't know when it's close to your route."},
+        {slider = {kind = "slider", key = "flightPathDetour", min = 0, max = 1000, step = 50, unit = " yd"},
+            label = "Furthest out of the way for a flight path", help = "How far Pathwise sends you for a new flight path."},
+        {check = "trainerStops", default = true, label = "Visit your class trainer", help = "A stop at each even level until you've learned everything new."},
+    }},
+    {title = "Quests to suggest", rows = {
+        {slider = {kind = "slider", key = "maxDetour", min = 300, max = 2500, step = 100, unit = " yd"},
+            label = "Most extra travel for one quest", help = "Pick-up, work and hand-in together."},
+        {slider = {kind = "slider", key = "maxLevelAbove", min = 0, max = 5, step = 1},
+            label = "Levels above you", help = "Quests and mobs further above you are left out."},
+        {slider = {kind = "slider", key = "followUpDepth", min = 0, max = 3, step = 1},
+            label = "Follow-up quests to plan ahead", help = "When a quest leads to another, plan the next ones too."},
+        {check = "preferNewContent", label = "Prefer new WoW Forever quests", help = "They count as worth 50% more when choosing."},
+        {check = "preferGear", label = "Prefer quests with gear upgrades", help = "Rewards that are upgrades for your Pawn build rank higher."},
+    }},
+    {title = "Dungeons and goals", rows = {
+        {check = "includeDungeons", label = "Suggest dungeon quests", help = "Quests whose work is inside a dungeon. Goals lists them either way."},
+        {check = "allowGroup", label = "Plan quests that need a group", help = "Elite mobs and bosses, as if you had a group with you."},
+        {check = "includePvP", label = "PvP and battleground quests", help = "Off by default."},
+    }},
+    {title = "Guide and targeting", rows = {
+        {check = "guideShown", default = true, label = "Show the guide", help = "The small panel with your next stop, on screen while you play."},
+        {check = "targetButton", label = "Target button", help = "Targets your next stop's quest giver or mobs. Bind a key under Key Bindings > AddOns > Pathwise."},
+        {check = "tomtom", label = "TomTom arrow on your next stop", help = "Needs TomTom. Shortest Path Forever guides without it."},
+    }},
+    {title = "Quest log", rows = {
+        {slider = {kind = "slider", key = "questLogSpare", min = 0, max = 10, step = 1},
+            label = "Quest log slots to keep free", help = "Suggestions stop when your log, at its fullest along the route, would have fewer free."},
+    }},
+    {title = "Help and debug", rows = {
+        {check = "debugLog", label = "Keep a debug log", help = "Plans and what happened, saved on /reload or logout. /pw log clear empties it."},
+    }},
+}
+
+local function renderSettings(plan)
+    gap(4)
+    addRow({text = c("head", "Settings"), font = "big", height = 26})
+    addRow({text = c("grey", "Every change re-plans."), height = 18})
+    for _, group in ipairs(SETTINGS) do
+        gap(10)
+        addRow({text = c("dim", group.title:upper()), font = "label", height = 18})
+        for _, r in ipairs(group.rows) do settingRow(r) end
+    end
+    gap(10)
+    addRow({text = c("dim", "MORE"), font = "label", height = 18})
+    addRow({text = c("head", "Skipped quests"), height = 28, actions = {
+        {"Clear never-show", function()
+            local n = ns.Recommender.ClearExcluded()
+            ns.Print(n == 1 and "1 quest is back in the plan." or (n .. " quests are back in the plan."))
+            ns.Refresh(true)
+        end},
+        {"Bring back for-now", function() ns.UnskipQuest(nil) end}}})
+    addRow({text = c("head", "Window and debug"), height = 28, actions = {
+        {"Reset position", function() UI.ResetPosition() end},
+        {"Copy debug info", function() if ns.Debug then ns.Debug.Show() end end}}})
+    local status = ns.Providers.Status and ns.Providers.Status() or {}
+    if #status > 0 then
+        gap(10)
+        addRow({text = c("dim", "OTHER ADDONS"), font = "label", height = 18})
+        for _, st in ipairs(status) do
+            addRow({text = (st[2] and c("green", "Installed  ") or c("dim", "Not installed  ")) .. c("head", st[1]) .. c("grey", ": " .. st[3]), height = 18})
+        end
+    end
+end
+
+---------------------------------------------------------------------------------------------------
+-- The detail pane: what you selected, and what you can do about it
+---------------------------------------------------------------------------------------------------
+
+local dTexts, dButtons, dUsedT, dUsedB, dy = {}, {}, 0, 0, 0
+
+local function dText(text, kind, after)
+    dUsedT = dUsedT + 1
+    local fs = dTexts[dUsedT]
+    if not fs then
+        fs = detail:CreateFontString(nil, "OVERLAY")
+        fs:SetJustifyH("LEFT")
+        if fs.SetWordWrap then fs:SetWordWrap(true) end
+        dTexts[dUsedT] = fs
+    end
+    fs:SetFontObject(Theme.Font(kind or "body"))
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", detail, "TOPLEFT", 16, -dy)
+    fs:SetWidth(DETAIL_W - 32)
+    fs:SetText(text or "")
+    fs:Show()
+    local h = fs.GetStringHeight and fs:GetStringHeight()
+    dy = dy + ((type(h) == "number" and h > 0) and h or 14) + (after or 6)
+    return fs
+end
+
+-- Buttons stack up from the bottom of the pane, first one lowest.
+local function dButton(label, kind, fn)
+    dUsedB = dUsedB + 1
+    local b = dButtons[dUsedB]
+    if not b then
+        b = Theme.Button(detail, "", "plain")
+        dButtons[dUsedB] = b
+    end
+    Theme.StyleButton(b, kind or "plain")
+    Theme.SetButton(b, label, fn)
+    b:ClearAllPoints()
+    b:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 16, 14 + (dUsedB - 1) * 30)
+    b:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", -16, 14 + (dUsedB - 1) * 30)
+    b:SetHeight(24)
+    b:Show()
+    return b
+end
+
+local STEP_VERB = {pickup = "Pick up", turnin = "Hand in", dungeon = "Run", trainer = "Train at", flightpath = "Learn the flight path at"}
+
+local function findDungeon(plan, name)
+    for _, d in ipairs(plan.dungeonOverview or {}) do if d.name == name then return d end end
+    for _, d in ipairs(plan.dungeons or {}) do if d.name == name then return d end end
+end
+
+local function renderDetail(plan)
+    if not detail then return end
+    for i = 1, dUsedT do dTexts[i]:Hide() end
+    for i = 1, dUsedB do dButtons[i]:Hide() end
+    dUsedT, dUsedB, dy = 0, 0, 18
+    local sel = selection
+    if sel and sel.kind == "stop" then
+        local stop = plan.stops and plan.stops[sel.index]
+        if not stop then selection, sel = nil, nil else
+            local stops = plan.stops
+            local i = sel.index
+            dText(c("dim", "STOP " .. i), "label", 4)
+            dText(c("head", placeText(stop.loc)), "heading", 4)
+            local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel or 0)
+            dText(c("grey", legTime .. " to get there" .. ((stop.workSeconds or 0) > 0 and (" · " .. duration(stop.workSeconds) .. " there") or "")), "small", 12)
+            for _, step in ipairs(stop.steps) do
+                local t = step.task
+                local line
+                if t.kind == "objective" then
+                    line = questName(t.text or "Objective", t.level) .. (t.progress and c("grey", "  " .. t.progress) or "")
+                        .. c("dim", "  " .. tostring(t.name))
+                else
+                    line = c("blue", (STEP_VERB[t.kind] or t.kind) .. " ") .. (t.questId and questName(t.name, t.level) or c("head", tostring(t.name or t.who)))
+                        .. (t.who and t.kind ~= "trainer" and t.kind ~= "flightpath" and c("dim", "  " .. t.who) or "")
+                end
+                dText(line, "body", 6)
+            end
+            if levelUpAt[i] then dText(c("new", "Level " .. levelUpAt[i] .. " here"), "body", 6) end
+            local quests, seen = {}, {}
+            for _, step in ipairs(stop.steps) do
+                local id = step.task.questId
+                if id and not seen[id] then seen[id] = true; quests[#quests + 1] = {id = id, name = step.task.name} end
+            end
+            if #quests > 0 then
+                dButton("Skip " .. (#quests == 1 and "this quest" or "these quests") .. " for now", "plain", function()
+                    for _, q in ipairs(quests) do ns.SkipQuest(q.id, q.name, false) end
+                    selection = nil
+                end)
+            end
+            dButton("Show on map", "plain", function() openMap(stop.loc.areaId) end)
+            dButton(i == 1 and "Guide the route" or "Guide from here", "primary", function()
+                if not guideFrom(stops, i) then setWaypoint(stop.loc, "Pathwise stop " .. i) end
+            end)
+        end
+    elseif sel and sel.kind == "quest" then
+        local id = sel.questId
+        local t = sel.task or {}
+        dText(c("dim", "QUEST"), "label", 4)
+        dText(questName(t.name or ns.Source.QuestName(id), t.level), "heading", 8)
+        local lines = (id and ns.Recommender.Explain) and ns.Recommender.Explain(id, plan, ns.settings) or {}
+        for n, line in ipairs(lines) do
+            if n > 7 then break end
+            dText(c("grey", line), "small", 5)
+        end
+        if id then
+            dButton("Never show this quest", "plain", function() ns.SkipQuest(id, t.name, true); selection = nil end)
+            dButton("Skip for now", "plain", function() ns.SkipQuest(id, t.name, false); selection = nil end)
+            dButton("Show on map", "plain", function() openMap(sel.areaId) end)
+            if ns.Source.InLog and ns.Source.InLog(id) then
+                dButton("Open in quest log", "primary", function() showQuest(id) end)
+            end
+        end
+    elseif sel and sel.kind == "dungeon" then
+        local d = findDungeon(plan, sel.name)
+        if not d then selection, sel = nil, nil else
+            local mine = ns.settings.dungeonFocus == d.areaId
+            local cleared = ns.Providers.DungeonCleared and ns.Providers.DungeonCleared(d.name)
+            dText(c("dim", "DUNGEON"), "label", 4)
+            dText(c("head", d.name), "heading", 4)
+            local where = d.location or (d.entranceAreaId and ns.Source.ZoneName(d.entranceAreaId))
+            dText(c("grey", string.format("Level %d-%d", d.minLevel or 0, d.maxLevel or 0) .. (where and (" · " .. where) or "")
+                .. (cleared and " · cleared" or "")), "small", 12)
+            for _, q in ipairs(d.quests or {}) do
+                local state = ({log = c("green", "in log"), available = c("blue", "to pick up"), chain = c("blue", "chain"),
+                    locked = c("dim", q.why or "later"), done = c("dim", "done")})[q.state] or ""
+                local name = (q.state == "locked" or q.state == "done") and c("dim", q.name) or questName(q.name, q.level)
+                dText(name .. "  " .. state, "body", 5)
+            end
+            if d.quests and #d.quests == 0 then dText(c("grey", "No quests for you here: worth a run for the gear."), "small", 6) end
+            dText(c("grey", mine and "Your run: its quests and the chains that open more of them come first in the route, then the entrance."
+                or "Plan run puts it first in your route: its pickups, any chain that opens more of it, then the entrance."), "small", 6)
+            if d.entranceAreaId then dButton("Map", "plain", function() openMap(d.entranceAreaId) end) end
+            if d.journal or (ns.Providers.HasJournal and ns.Providers.HasJournal()) then
+                dButton("Dungeon Journal", "plain", function() ns.Providers.OpenJournal(d.name) end)
+            end
+            if d.attuneId then dButton("Attune", "plain", function() ns.Providers.OpenAttune(d.attuneId) end) end
+            dButton("Find group", "plain", openGroupFinder)
+            if d.areaId and (d.status == "now" or d.status == nil) then
+                local areaId = d.areaId
+                dButton(mine and "Stop run" or "Plan run", "run", function() ns.SetDungeonFocus(not mine and areaId or nil) end)
+            end
+        end
+    end
+    if not sel then
+        dText(c("dim", "DETAILS"), "label", 6)
+        dText(c("grey", "Click a stop, a quest or a dungeon to see what you can do there."), "small", 14)
+        local p = plan.xp
+        if p and p.totalXP then
+            dText(c("head", "This route"), "heading", 4)
+            dText(c("grey", string.format("About %s XP in %s, %s an hour.", thousands(p.totalXP), duration(p.seconds), thousands(p.xpPerHour or 0))), "small", 6)
+        end
+    end
+end
+
+---Shows something in the detail pane: {kind = "stop", index} | {kind = "quest", questId, task, areaId} |
+---{kind = "dungeon", name} | nil.
+function UI.Select(sel)
+    selection = sel
+    UI.Render(lastPlan)
+end
+
+---------------------------------------------------------------------------------------------------
+-- The navigation column
+---------------------------------------------------------------------------------------------------
+
+local function renderNav(plan)
+    if not nav then return end
+    for _, b in ipairs(nav.buttons) do
+        local on = b.key == currentTab
+        b.bg:SetShown(on)
+        b.label:SetTextColor(on and 0.91 or 0.79, on and 0.90 or 0.78, on and 0.88 or 0.75)
+        local count = ""
+        if plan and b.key == "route" then count = tostring(#(plan.stops or {}))
+        elseif plan and b.key == "goals" then count = tostring(#(plan.dungeons or {}))
+        elseif plan and b.key == "log" then
+            local n = #(plan.info and plan.info.notNow or {}) + #(plan.info and plan.info.abandon or {})
+            count = n > 0 and tostring(n) or ""
+        end
+        b.count:SetText(count)
+    end
+    local level = plan and plan.level or (UnitLevel and UnitLevel("player")) or 0
+    local xp, xpMax = UnitXP and UnitXP("player") or 0, UnitXPMax and UnitXPMax("player") or 1
+    nav.level:SetText("Level " .. tostring(level))
+    Theme.SetBar(nav.xpBar, xp, xpMax, Theme.C.xp)
+    nav.levelNote:SetText(plan and plan.nextLevelIn and (duration(plan.nextLevelIn) .. " to " .. (level + 1)) or "")
+end
+
+local function buildNav()
+    nav = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    Theme.Panel(nav, Theme.C.panelAlt, Theme.C.line)
+    nav:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -36)
+    nav:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+    nav:SetWidth(NAV_W)
+    nav.buttons = {}
+    for i, t in ipairs(TABS) do
+        local b = CreateFrame("Button", nil, nav)
+        b:SetHeight(28)
+        b:SetPoint("TOPLEFT", nav, "TOPLEFT", 8, -10 - (i - 1) * 32)
+        b:SetPoint("TOPRIGHT", nav, "TOPRIGHT", -8, -10 - (i - 1) * 32)
+        b.bg = Theme.Fill(b, Theme.C.hover)
+        b.bg:SetAllPoints()
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.04)
+        b.label = b:CreateFontString(nil, "OVERLAY")
+        b.label:SetFontObject(Theme.Font("body"))
+        b.label:SetPoint("LEFT", 10, 0)
+        b.label:SetText(t.label)
+        b.count = b:CreateFontString(nil, "OVERLAY")
+        b.count:SetFontObject(Theme.Font("small"))
+        b.count:SetPoint("RIGHT", -8, 0)
+        b.key = t.key
+        b:SetScript("OnClick", ns.Safe("nav", function() UI.ShowTab(t.key) end))
+        nav.buttons[i] = b
+    end
+    nav.level = nav:CreateFontString(nil, "OVERLAY")
+    nav.level:SetFontObject(Theme.Font("heading"))
+    nav.level:SetPoint("BOTTOMLEFT", nav, "BOTTOMLEFT", 14, 40)
+    nav.xpBar = Theme.Bar(nav, 4)
+    nav.xpBar:SetPoint("BOTTOMLEFT", nav, "BOTTOMLEFT", 14, 30)
+    nav.xpBar:SetPoint("BOTTOMRIGHT", nav, "BOTTOMRIGHT", -14, 30)
+    nav.levelNote = nav:CreateFontString(nil, "OVERLAY")
+    nav.levelNote:SetFontObject(Theme.Font("small"))
+    nav.levelNote:SetPoint("BOTTOMLEFT", nav, "BOTTOMLEFT", 14, 12)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Drawing
+---------------------------------------------------------------------------------------------------
+
 function UI.Render(plan)
     lastPlan = plan or lastPlan
     if frame and not lastPlan then
-        if not (InCombatLockdown and InCombatLockdown()) then renderLoading() end
+        renderLoading()
         return
     end
     if loadingTicker and loadingTicker.Cancel then loadingTicker:Cancel() end
     loadingTicker = nil
     if not frame or not lastPlan then return end
-    if InCombatLockdown and InCombatLockdown() then
-        -- Secure rows can't be changed in combat: show this plan once the fight is over.
-        pendingPlan = lastPlan
-        return
-    end
     pendingPlan = nil
     for i = 1, used do rows[i]:Hide() end
     used, y = 0, 0
+    levelUpAt = {}
+    for _, u in ipairs(lastPlan.xp and lastPlan.xp.levelUps or {}) do levelUpAt[u.stop] = u.level end
     if lastPlan.error then
         addRow({text = c("warn", lastPlan.error), height = 32})
-    elseif currentTab == "dungeons" then
-        renderDungeons(lastPlan)
-    elseif currentTab == "attunements" then
-        renderAttunements(lastPlan)
+    elseif currentTab == "goals" then
+        renderGoals(lastPlan)
+    elseif currentTab == "log" then
+        renderLog(lastPlan)
+    elseif currentTab == "zones" then
+        renderZones(lastPlan)
+    elseif currentTab == "settings" then
+        renderSettings(lastPlan)
     else
         renderPlan(lastPlan)
     end
+    gap(12)
     content:SetHeight(math.max(y, 1))
+    renderNav(lastPlan)
+    renderDetail(lastPlan)
 end
 
 local function selectTab(key)
-    currentTab = key
-    ns.settings.tab = key
-    for i, t in ipairs(TABS) do
-        local tab = frame.tabs[i]
-        if PanelTemplates_SetTab and frame.numTabs then
-            if t.key == key then PanelTemplates_SetTab(frame, i) end
-        elseif tab.LockHighlight then
-            if t.key == key then tab:LockHighlight() else tab:UnlockHighlight() end
-        end
-    end
+    key = TAB_ALIAS[key] or key
+    local known = false
+    for _, t in ipairs(TABS) do if t.key == key then known = true end end
+    currentTab = known and key or "route"
+    ns.settings.tab = currentTab
     if scroll and scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
     UI.Render(lastPlan)
 end
@@ -1276,165 +1644,97 @@ end
 function UI.ResetPosition()
     if not frame then return end
     frame:ClearAllPoints()
-    frame:SetPoint("RIGHT", UIParent, "RIGHT", -60, 60)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
 end
 
--- The game's own window: ButtonFrameTemplate on Forever, with fallbacks if a template is missing.
-local function createWindow()
-    local win
-    for _, template in ipairs({"ButtonFrameTemplate", "PortraitFrameTemplate", "BasicFrameTemplateWithInset"}) do
-        local ok, created = pcall(CreateFrame, "Frame", "PathwiseFrame", UIParent, template)
-        if ok and created then win = created break end
-    end
-    if not win then
-        win = CreateFrame("Frame", "PathwiseFrame", UIParent, "BackdropTemplate")
-        win:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-            tile = true, tileSize = 32, edgeSize = 24, insets = {left = 6, right = 6, top = 6, bottom = 6},
-        })
-    end
-    return win
-end
-
-local function createTabs()
-    frame.tabs = {}
-    for i, t in ipairs(TABS) do
-        local name = "PathwiseFrameTab" .. i
-        local tab
-        for _, template in ipairs({"PanelTabButtonTemplate", "CharacterFrameTabButtonTemplate", "UIPanelButtonTemplate"}) do
-            local ok, created = pcall(CreateFrame, "Button", name, frame, template)
-            if ok and created then tab = created break end
-        end
-        tab:SetID(i)
-        tab:SetText(t.label)
-        if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, tab, 0) end
-        if (tab:GetWidth() or 0) < 40 then tab:SetSize(90, 24) end
-        if i == 1 then
-            tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
-        else
-            tab:SetPoint("LEFT", frame.tabs[i - 1], "RIGHT", -14, 0)
-        end
-        tab:SetScript("OnClick", ns.Safe("tab", function() selectTab(t.key) end))
-        frame.tabs[i] = tab
-    end
-    if PanelTemplates_SetNumTabs then
-        pcall(PanelTemplates_SetNumTabs, frame, #TABS)
-    end
-end
-
----A template's child region, if the template has it (a table); nil otherwise.
 local function part(v) return type(v) == "table" and v or nil end
+
+-- Content width follows the window: the rows are as wide as the middle column.
+local function layout()
+    if not frame or not content then return end
+    local w = frame:GetWidth()
+    if type(w) ~= "number" then return end
+    content:SetWidth(math.max(200, w - NAV_W - DETAIL_W - 30))
+end
 
 function UI.Create()
     if frame then return end
-    frame = createWindow()
-    frame:SetSize(WIDTH, ns.settings.height or HEIGHT)
-    -- Taller or shorter by dragging the bottom-right corner, for long routes.
+    frame = CreateFrame("Frame", "PathwiseFrame", UIParent, "BackdropTemplate")
+    Theme.Panel(frame, Theme.C.bg, Theme.C.border)
+    local size = ns.settings.size
+    frame:SetSize(size and size[1] or WIDTH, size and size[2] or ns.settings.height or HEIGHT)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relPoint, x, y_ = self:GetPoint()
+        ns.settings.point = {point, relPoint, x, y_}
+    end)
+    if UISpecialFrames and not ns.state.escRegistered then
+        -- Esc closes it like any window. (A table insert, not a write of the global: no taint.)
+        table.insert(UISpecialFrames, "PathwiseFrame")
+        ns.state.escRegistered = true
+    end
     if frame.SetResizable then
         frame:SetResizable(true)
-        if frame.SetResizeBounds then frame:SetResizeBounds(WIDTH, 360, WIDTH, 1400)
-        elseif frame.SetMinResize then frame:SetMinResize(WIDTH, 360); frame:SetMaxResize(WIDTH, 1400) end
+        if frame.SetResizeBounds then frame:SetResizeBounds(720, 420, 1600, 1400)
+        elseif frame.SetMinResize then frame:SetMinResize(720, 420); frame:SetMaxResize(1600, 1400) end
         local grip = CreateFrame("Button", nil, frame)
-        frame.grip = grip
         grip:SetSize(16, 16)
-        grip:SetPoint("BOTTOMRIGHT", -4, 4)
+        grip:SetPoint("BOTTOMRIGHT", -2, 2)
         grip:SetFrameLevel((frame:GetFrameLevel() or 0) + 10)
         if grip.SetNormalTexture then
             grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
             grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
             grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
         end
-        -- The window holds secure buttons, so it can't be moved or resized during a fight; a drag that runs
-        -- into one ends when the fight does (PLAYER_REGEN_ENABLED below).
-        grip:SetScript("OnMouseDown", function()
-            if InCombatLockdown and InCombatLockdown() then return end
-            frame.sizing = true
-            frame:StartSizing("BOTTOMRIGHT")
-        end)
+        grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
         grip:SetScript("OnMouseUp", function()
-            if not frame.sizing then return end
-            if InCombatLockdown and InCombatLockdown() then frame.stopPending = true return end
-            frame.sizing = nil
             frame:StopMovingOrSizing()
-            ns.settings.height = math.floor(frame:GetHeight() + 0.5)
+            ns.settings.size = {math.floor(frame:GetWidth() + 0.5), math.floor(frame:GetHeight() + 0.5)}
             local point, _, relPoint, x, y_ = frame:GetPoint()
             ns.settings.point = {point, relPoint, x, y_}
+            layout()
+            UI.Render(lastPlan)
         end)
     end
-    frame:SetFrameStrata("MEDIUM")
-    frame:SetClampedToScreen(true)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function(self)
-        if InCombatLockdown and InCombatLockdown() then return end
-        self.moving = true
-        self:StartMoving()
-    end)
-    frame:SetScript("OnDragStop", function(self)
-        if not self.moving then return end
-        if InCombatLockdown and InCombatLockdown() then self.stopPending = true return end
-        self.moving = nil
-        self:StopMovingOrSizing()
-        local point, _, relPoint, x, y_ = self:GetPoint()
-        ns.settings.point = {point, relPoint, x, y_}
-    end)
-    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    frame:SetScript("OnEvent", ns.Safe("window", function(self, event)
-        if event == "UNIT_PORTRAIT_UPDATE" then
-            local portrait = part(self.portrait) or (part(self.PortraitContainer) and part(self.PortraitContainer.portrait))
-            if portrait and SetPortraitTexture then SetPortraitTexture(portrait, "player") end
-            return
-        end
-        -- The fight is over: finish a move or resize it interrupted, and show the plan it held back.
-        if self.stopPending then
-            self.stopPending = nil
-            if self.sizing and self.grip then self.grip:GetScript("OnMouseUp")(self.grip)
-            elseif self.moving then self:GetScript("OnDragStop")(self) end
-        end
-        if pendingPlan then
-            UI.Render(pendingPlan)
-        end
-    end))
 
-    local title = part(frame.TitleText) or (part(frame.TitleContainer) and part(frame.TitleContainer.TitleText))
-    if title then title:SetText("Pathwise") else
-        title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        title:SetPoint("TOP", 0, -6)
-        title:SetText("Pathwise")
-    end
-    local portrait = part(frame.portrait) or (part(frame.PortraitContainer) and part(frame.PortraitContainer.portrait))
-    if portrait and SetPortraitTexture then
-        SetPortraitTexture(portrait, "player")
-        if frame.RegisterUnitEvent then frame:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", "player") end
-    end
-
-    -- A plain hide: the stock close button goes through HideUIPanel, which combat blocks.
-    local close = part(frame.CloseButton) or part(frame.closeButton)
-        or (part(frame.TitleContainer) and part(frame.TitleContainer.CloseButton))
-    if not close then
-        close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-        close:SetPoint("TOPRIGHT", 2, 2)
-    end
-    close:SetScript("OnClick", function() UI.Toggle(false) end)
-
-    local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    refresh:SetSize(64, 20)
-    refresh:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -28)
-    refresh:SetText("Refresh")
-    refresh:SetScript("OnClick", function() ns.Refresh(true) end)
+    -- Title bar: the name, Refresh, close.
+    local title = frame:CreateFontString(nil, "OVERLAY")
+    title:SetFontObject(Theme.Font("title"))
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -11)
+    title:SetText("Pathwise")
+    local line = Theme.Fill(frame, Theme.C.line, "BORDER")
+    line:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -35)
+    line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -35)
+    line:SetHeight(1)
+    local close = Theme.Button(frame, "Close", "plain", function() UI.Toggle(false) end)
+    close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -7)
+    local refresh = Theme.Button(frame, "Refresh", "plain", function() ns.Refresh(true) end)
+    refresh:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    -- SetText keeps working for the busy state (UI.SetBusy).
+    function refresh:SetText(t) Theme.SetButton(self, t, self.fn) end
     frame.refreshButton = refresh
 
-    local inset = part(frame.Inset) or frame
-    scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, part(frame.Inset) and -28 or -54)
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -26, 6)
-    content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(WIDTH - 50, 1)
-    scroll:SetScrollChild(content)
+    buildNav()
 
-    createTabs()
+    detail = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    Theme.Panel(detail, Theme.C.panelAlt, Theme.C.line)
+    detail:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -36)
+    detail:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+    detail:SetWidth(DETAIL_W)
+
+    scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", NAV_W + 14, -44)
+    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -DETAIL_W - 26, 10)
+    content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(WIDTH - NAV_W - DETAIL_W - 30, 1)
+    scroll:SetScrollChild(content)
+    layout()
 
     local p = ns.settings.point
     if p then
@@ -1443,17 +1743,13 @@ function UI.Create()
         UI.ResetPosition()
     end
     frame:SetShown(ns.settings.shown)
-    currentTab = ns.settings.tab or "plan"
+    currentTab = TAB_ALIAS[ns.settings.tab] or ns.settings.tab or "route"
     selectTab(currentTab)
 end
 
 function UI.Toggle(show)
     if not frame then
         ns.Print("still waiting for Questie to load.")
-        return
-    end
-    if InCombatLockdown and InCombatLockdown() then
-        ns.Print("the window can't open or close during combat (it holds target buttons). Try again after the fight.")
         return
     end
     if show == nil then show = not frame:IsShown() end

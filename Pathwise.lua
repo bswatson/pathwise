@@ -242,7 +242,8 @@ local function computePlan(force)
             if Rec.AddFlightPaths(plan, settings, unknown) > 0 then mark("flight paths") end
         end
         -- New abilities to learn: a stop at your class trainer.
-        if not plan.error and Rec.NeedsTraining(plan.level, settings.trainedLevel) and Source.ClassTrainers then
+        if not plan.error and settings.trainerStops ~= false and Rec.NeedsTraining(plan.level, settings.trainedLevel)
+            and Source.ClassTrainers then
             if Rec.AddTrainer(plan, settings, Source.ClassTrainers()) then mark("trainer") end
         end
         -- What it sends you to first: kept first next time unless a new route is clearly better.

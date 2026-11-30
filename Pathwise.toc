@@ -26,6 +26,7 @@ Data\Pace.lua
 Data\Bank.lua
 Data\Providers.lua
 Core\Recommender.lua
+UI\Theme.lua
 UI\Panel.lua
 UI\Waypoint.lua
 UI\Target.lua

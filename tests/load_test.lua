@@ -468,6 +468,14 @@ check(mcCard and mcCard.status == "ready" and mcCard.next[1] and mcCard.next[1].
     and mcCard.next[1].questId == 7848, "Attune's Molten Core chain: level reached, next step is to pick up the quest")
 ns.UI.ShowTab("attunements")
 ns.UI.ShowTab("dungeons")
+for _, tab in ipairs({"route", "goals", "log", "zones", "settings"}) do
+    check(pcall(ns.UI.ShowTab, tab), "the planner's " .. tab .. " section draws")
+end
+ns.UI.ShowTab("route")
+check(pcall(ns.UI.Select, {kind = "stop", index = 1}), "a stop's details draw")
+check(pcall(ns.UI.Select, {kind = "quest", questId = 2, task = {name = "Quest 2"}}), "a quest's details draw")
+check(pcall(ns.UI.Select, {kind = "dungeon", name = "Wailing Caverns"}), "a dungeon's details draw")
+check(pcall(ns.UI.Select, nil), "the detail pane with nothing selected draws")
 ns.UI.ShowTab("plan")
 -- Local place names are learned where you stand, and name stops close by.
 ns.Places.Record({x = 400, y = 600, inst = 0})
@@ -642,11 +650,13 @@ pump()
 check(ns.state.plan ~= planBeforeFight, "the re-plan asked for in combat runs once it ends")
 inCombat = true
 
--- In combat the window keeps its rows (they are secure target buttons) and redraws afterwards.
+-- The planner has no secure parts: it draws, opens and closes in combat like any window.
 local okRender = pcall(ns.UI.Render, ns.state.plan)
-check(okRender, "rendering in combat is deferred, not an error")
+check(okRender, "rendering in combat works")
+local shownBefore = ns.settings.shown
 SlashCmdList.PATHWISE("")
-check(chat[#chat] and chat[#chat]:find("during combat"), "toggling in combat explains why it waits")
+check(ns.settings.shown ~= shownBefore, "the planner opens and closes in combat")
+SlashCmdList.PATHWISE("")
 inCombat = false
 
 -- Standing still with nothing changing (opening the map fires QUEST_LOG_UPDATE, for one): no re-plan.
