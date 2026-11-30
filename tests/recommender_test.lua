@@ -1620,6 +1620,26 @@ do
     check(Rec.ChooseDungeon({rfk, sm, wc}, 718).name == "Wailing Caverns", "the one you chose to run, when you chose one")
 end
 
+print("A dungeon run you chose comes first, however much else there is to do")
+do
+    local function P1(x) return P(x, 0, nil, 1) end
+    local function P0(x) return P(x, 0, nil, 0) end
+    local sug = {dungeon = "Razorfen Kraul"}
+    local tasks = {
+        {id = "ek1:turnin", kind = "turnin", questId = 1, candidates = {P0(100)}},
+        {id = "ek2:turnin", kind = "turnin", questId = 2, candidates = {P0(300)}},
+        {id = "rfkq:pickup", kind = "pickup", questId = 3, candidates = {P1(800)}, suggested = sug},
+        {id = "dungeon:491", kind = "dungeon", candidates = {P1(2000)}, after = {"rfkq:pickup"}},
+        {id = "desolace:turnin", kind = "turnin", questId = 4, candidates = {P1(5000)}, after = {"ek1:turnin"}},
+    }
+    local route = Rec.PlanRunFirst(P1(0), tasks)
+    local ids = {}
+    for i, st in ipairs(route) do ids[i] = st.task.id end
+    local got = table.concat(ids, ", ")
+    check(#route == 5 and ids[1] == "rfkq:pickup" and ids[2] == "dungeon:491",
+        "its quest, then its entrance, then the rest (" .. got .. ")")
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

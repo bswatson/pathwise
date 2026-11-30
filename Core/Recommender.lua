@@ -657,7 +657,12 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
         if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
     mark("quest steps")
-    local route = Planner.Plan(player, tasks, Rec.lastFirstId)
+    local route
+    if dungeonTarget and dungeonTarget.focused then
+        route = Rec.PlanRunFirst(player, tasks)
+    else
+        route = Planner.Plan(player, tasks, Rec.lastFirstId)
+    end
     mark("route")
     local plan = {player = player, level = level, log = log, info = info, attunements = attunements,
         route = route, taskCount = #route}
@@ -665,8 +670,43 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     return plan
 end
 
--- Stops from the route's steps. Stops on another continent always come last (see
--- Geo.CROSS_CONTINENT_COST); they're listed apart and left out of the travel total.
+---A dungeon run you chose comes first: its quests to pick up, the chains that open more of them,
+---then its entrance. Everything else is planned after, from the entrance.
+function Rec.PlanRunFirst(player, tasks)
+    local byId, run = {}, {}
+    for _, t in ipairs(tasks) do byId[t.id] = t end
+    local runQuests = {}
+    for _, t in ipairs(tasks) do
+        local sug = t.suggested
+        if t.kind == "dungeon" or (sug and (sug.dungeon or sug.chainFor)) then
+            run[t.id] = true
+            if t.questId then runQuests[t.questId] = true end
+        end
+    end
+    -- Every step of those quests, and whatever they wait for.
+    for _, t in ipairs(tasks) do if t.questId and runQuests[t.questId] then run[t.id] = true end end
+    local changed = true
+    while changed do
+        changed = false
+        for id in pairs(run) do
+            for _, dep in ipairs(byId[id] and byId[id].after or {}) do
+                if byId[dep] and not run[dep] then run[dep] = true; changed = true end
+            end
+        end
+    end
+    local first, rest = {}, {}
+    for _, t in ipairs(tasks) do
+        if run[t.id] then first[#first + 1] = t else rest[#rest + 1] = t end
+    end
+    local route = Planner.Plan(player, first, Rec.lastFirstId)
+    local last = route[#route]
+    local after = Planner.Plan(last and last.loc or player, rest)
+    for _, step in ipairs(after) do route[#route + 1] = step end
+    -- Travel of the first step after the run is from the entrance (Planner.Plan measured it so).
+    return route
+end
+
+-- Stops from the route's steps, across continents too.
 function Rec.GroupStops(plan, settings)
     local stops = Planner.GroupIntoStops(plan.route, settings.stopRadius)
     -- The whole route, in order, across continents too: a stop reached by crossing the sea is marked
