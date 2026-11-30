@@ -15,7 +15,8 @@ local _, ns = ...
 local Waypoint = {}
 ns.Waypoint = Waypoint
 
-local VERBS = {pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon"}
+local VERBS = {pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon", trainer = "Train",
+    flightpath = "Flight path"}
 
 ---"Pathwise - Hand in: Wanted: Gnoll Leaders (+1 more)".
 function Waypoint.Title(stop)

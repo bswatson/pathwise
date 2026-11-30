@@ -233,6 +233,14 @@ function Providers.JournalDungeons()
     return out
 end
 
+---Have you cleared a dungeon (the Dungeon Journal saw its last boss die)? false when it can't tell.
+function Providers.DungeonCleared(name)
+    local NS = journalNS()
+    if not NS or type(NS.LastBossKilled) ~= "function" or not name then return false end
+    local ok, done = pcall(NS.LastBossKilled, name)
+    return ok and done == true
+end
+
 ---Is Forever Dungeon Journal there to open?
 function Providers.HasJournal()
     return journalNS() ~= nil and _G.ForeverDungeonJournalFrame ~= nil

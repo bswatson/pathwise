@@ -1593,6 +1593,30 @@ do
         "the Badlands trip and the hand-in after it are both 'then another continent'")
 end
 
+print("Your class trainer, when there's something new to learn")
+do
+    check(Rec.NeedsTraining(38, nil), "an even level, never seen at the trainer: due")
+    check(not Rec.NeedsTraining(37, nil), "an odd level: nothing new")
+    check(not Rec.NeedsTraining(38, 38), "trained at this level: not due")
+    check(Rec.NeedsTraining(40, 38) and Rec.NeedsTraining(39, 37), "two levels on: due again")
+    local plan = {player = P(0, 0), route = {{task = {id = "a", kind = "turnin"}, loc = P(1000, 0)}}}
+    check(Rec.AddTrainer(plan, settings({stopRadius = 90}), {{id = 3354, name = "Sorek", loc = P(500, 30)}})
+        and plan.route[1].task.kind == "trainer" and plan.route[1].task.who == "Sorek", "a stop at the trainer on the way")
+    local empty = {player = P(0, 0), route = {}}
+    check(Rec.AddTrainer(empty, settings({stopRadius = 90}), {{id = 3354, name = "Sorek", loc = P(500, 30)}})
+        and #empty.stops == 1, "with nothing else to do, the trainer is the route")
+end
+
+print("The dungeon to head for: your choice first; one you've cleared with nothing left, never")
+do
+    local rfk = {areaId = 491, name = "Razorfen Kraul", available = {{questId = 1}, {questId = 3}}, inLog = {}, chain = {}, minLevel = 29}
+    local sm = {areaId = 796, name = "Scarlet Monastery", available = {}, inLog = {}, chain = {}, minLevel = 30, cleared = true}
+    local wc = {areaId = 718, name = "Wailing Caverns", available = {}, inLog = {}, chain = {{questId = 2}}, minLevel = 17}
+    check(Rec.ChooseDungeon({rfk, sm, wc}).name == "Razorfen Kraul", "the one with the most to do")
+    check(Rec.ChooseDungeon({sm}) == nil, "cleared, nothing left: not chosen")
+    check(Rec.ChooseDungeon({rfk, sm, wc}, 718).name == "Wailing Caverns", "the one you chose to run, when you chose one")
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

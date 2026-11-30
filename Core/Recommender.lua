@@ -1087,6 +1087,44 @@ function Rec.FarmAlong(plan, settings)
     return spread
 end
 
+---------------------------------------------------------------------------------------------------
+-- Your class trainer
+---------------------------------------------------------------------------------------------------
+-- New abilities come at every even level. Until Pathwise has seen you at your trainer with nothing
+-- left to learn (`trainedLevel`), an even level means a visit is due.
+
+---Is a visit to your class trainer due?
+function Rec.NeedsTraining(level, trainedLevel)
+    if not level or level < 2 then return false end
+    if not trainedLevel then return level % 2 == 0 end
+    return level > trainedLevel and (level % 2 == 0 or level - trainedLevel >= 2)
+end
+
+---Adds a stop at the class trainer that fits the route best (on this continent). Returns true when added.
+function Rec.AddTrainer(plan, settings, trainers)
+    local route = plan.route
+    if not route or not trainers or #trainers == 0 then return false end
+    local best, bestAt, bestCost
+    for _, t in ipairs(trainers) do
+        if t.loc.inst == plan.player.inst then
+            local at, cost = Rec.InsertionCost(plan.player, route, t.loc)
+            if at and (not bestCost or cost < bestCost) then best, bestAt, bestCost = t, at, cost end
+        end
+    end
+    if not best then return false end
+    table.insert(route, bestAt, {loc = best.loc, task = {id = "trainer:" .. best.id, kind = "trainer", name = best.name,
+        who = best.name}})
+    local prev = plan.player
+    for i = 1, #route do
+        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+        route[i].travel = c
+        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+        prev = route[i].loc
+    end
+    Rec.GroupStops(plan, settings)
+    return true
+end
+
 ---Once the plan is final: if its route levels you up, order hand-ins for the most XP per hour
 ---(within a little more travel). Done once per re-plan, on the finished plan only: it's the costly part.
 function Rec.OrderForXP(plan, settings, me, perKill)
@@ -1514,6 +1552,13 @@ function Rec.Suggest(plan, settings)
             out[#out].dungeon = target.name
         end
     end
+    -- Chains that open more of its quests: done in full on the way (they aren't dungeon quests).
+    for _, q in ipairs(target and target.chain or {}) do
+        if not seen[q.questId] then
+            add(q.questId, estimateDetour(q.questId, anchors, plan.player))
+            out[#out].chainFor = target.name
+        end
+    end
 
     -- Attunement steps you can take now are always suggested, however far away.
     for _, a in ipairs(plan.attunements or {}) do
@@ -1571,14 +1616,14 @@ function Rec.Suggest(plan, settings)
         s.onTheWay = Rec.IsOnTheWay(s, settings)
         if not s.startDistance then
             s.cut, s.unknownGiver = true, true -- nobody knows where to pick it up: it can't be routed
-        elseif (s.attunement or s.dungeon) and used < logRoom then
+        elseif (s.attunement or s.dungeon or s.chainFor) and used < logRoom then
             take(s)
             s.priority = true
         end
     end
     for _, s in ipairs(out) do
         if s.priority or s.unknownGiver then -- placed above
-        elseif s.attunement or s.dungeon then
+        elseif s.attunement or s.dungeon or s.chainFor then
             s.cut = true
         elseif s.onTheWay and used < logRoom then
             take(s)
@@ -1679,7 +1724,7 @@ function Rec.DropWorst(suggestions, n)
     for _ = 1, n do
         local worst, at
         for i, s in ipairs(suggestions) do
-            if not (s.attunement or s.dungeon) and (not worst or (s.score or 0) < (worst.score or 0)) then
+            if not (s.attunement or s.dungeon or s.chainFor) and (not worst or (s.score or 0) < (worst.score or 0)) then
                 worst, at = s, i
             end
         end
@@ -2630,12 +2675,18 @@ end
 
 ---The dungeon to steer the plan toward, from the dungeons at your level (Rec.DungeonAdvice): the one
 ---you're about to outlevel first, then the one with the most quests for you, then the lowest.
-function Rec.ChooseDungeon(dungeons)
+---The dungeon to head for: the one you chose to run (`focus`, an areaId) while it's at your level;
+---otherwise the one with the most quests for you, last chances first. A dungeon you've cleared (the
+---Dungeon Journal saw its last boss die) with no quests left isn't chosen.
+function Rec.ChooseDungeon(dungeons, focus)
     local best, bestKey
     for _, d in ipairs(dungeons or {}) do
-        local quests = #d.available + #d.inLog
-        local key = (d.lastChance and 1000 or 0) + quests * 10 - (d.minLevel or 0) / 100
-        if d.areaId and (not best or key > bestKey) then best, bestKey = d, key end
+        if focus and d.areaId == focus then d.focused = true; return d end
+    end
+    for _, d in ipairs(dungeons or {}) do
+        local quests = #d.available + #d.inLog + #(d.chain or {})
+        local key = (d.lastChance and 1000 or 0) + quests * 10 - (d.minLevel or 0) / 100 - (d.cleared and 500 or 0)
+        if d.areaId and not (d.cleared and quests == 0) and (not best or key > bestKey) then best, bestKey = d, key end
     end
     return best
 end
@@ -2780,13 +2831,16 @@ function Rec.DungeonAdvice(level, settings)
         local ids = dg.ids
         if level >= dg.minLevel and level <= dg.maxLevel + (dg.slack or 0) then
             local entry = {
-                areaId = dg.areaId, name = dg.name, entranceAreaId = dg.entranceAreaId,
+                areaId = dg.areaId, name = dg.name, entranceAreaId = dg.entranceAreaId, icon = dg.icon,
                 minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,
-                inLog = {}, available = {}, done = 0, total = 0,
+                inLog = {}, available = {}, chain = {}, done = 0, total = 0, lowXP = 0,
                 lastChance = level >= dg.maxLevel,
+                cleared = ns.Providers and ns.Providers.DungeonCleared and ns.Providers.DungeonCleared(dg.name) or false,
             }
+            local chained = {}
             for _, questId in ipairs(ids) do
-                local quest = {questId = questId, name = src.QuestName(questId), level = (src.QuestLevels(questId))}
+                local qLevel = src.QuestLevels(questId)
+                local quest = {questId = questId, name = src.QuestName(questId), level = qLevel}
                 if src.IsCompleted(questId) then
                     entry.done = entry.done + 1
                     entry.total = entry.total + 1
@@ -2794,10 +2848,28 @@ function Rec.DungeonAdvice(level, settings)
                     entry.inLog[#entry.inLog + 1] = quest
                     entry.total = entry.total + 1
                 elseif Rec.IsCandidate(questId, level, pickSettings) then
-                    quest.giver = src.StarterName(questId)
-                    quest.giverArea = src.StarterArea(questId)
-                    entry.available[#entry.available + 1] = quest
-                    entry.total = entry.total + 1
+                    if src.IsReducedXP(qLevel, level) then
+                        -- Too low to be worth a slot in your log for the run.
+                        entry.lowXP = entry.lowXP + 1
+                    else
+                        quest.giver = src.StarterName(questId)
+                        quest.giverArea = src.StarterArea(questId)
+                        entry.available[#entry.available + 1] = quest
+                        entry.total = entry.total + 1
+                    end
+                elseif not src.IsReducedXP(qLevel, level) then
+                    -- Behind a chain: the chain's next step, when you can do it now, is part of the run.
+                    local info = dg.details and dg.details[questId]
+                    for _, step in ipairs(info and info.chain or {}) do
+                        if src.QuestExists(step.id) and src.IsForPlayer(step.id) and not src.IsCompleted(step.id) then
+                            if not src.InLog(step.id) and not chained[step.id] and Rec.IsCandidate(step.id, level, settings) then
+                                chained[step.id] = true
+                                entry.chain[#entry.chain + 1] = {questId = step.id, name = src.QuestName(step.id),
+                                    level = (src.QuestLevels(step.id)), forQuest = quest.name}
+                            end
+                            break
+                        end
+                    end
                 end
             end
             -- Listed even when you have no quests for it: it is still worth a run for tanking practice.

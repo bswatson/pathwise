@@ -187,7 +187,7 @@ local function computePlan(force)
         -- The dungeon to head for (you want to run every one at your level): its quests are picked up
         -- on the way and its entrance is a stop.
         local dungeons = Rec.DungeonAdvice(plan.level, settings)
-        local target = Rec.ChooseDungeon(dungeons)
+        local target = Rec.ChooseDungeon(dungeons, settings.dungeonFocus)
         plan.dungeonTarget = target
         local suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
@@ -240,6 +240,10 @@ local function computePlan(force)
                 if fm.loc.inst == plan.player.inst and ns.Flights.Knows(fm.loc) ~= true then unknown[#unknown + 1] = fm end
             end
             if Rec.AddFlightPaths(plan, settings, unknown) > 0 then mark("flight paths") end
+        end
+        -- New abilities to learn: a stop at your class trainer.
+        if not plan.error and Rec.NeedsTraining(plan.level, settings.trainedLevel) and Source.ClassTrainers then
+            if Rec.AddTrainer(plan, settings, Source.ClassTrainers()) then mark("trainer") end
         end
         -- What it sends you to first: kept first next time unless a new route is clearly better.
         Rec.lastFirstId = plan.route and plan.route[1] and plan.route[1].task.id or nil
@@ -504,6 +508,9 @@ local function start()
         rebuildZoneSummary()
     end)
     ns.RunJob("reward-index", Source.BuildRewardIndexAsync, function() gearChanged() end)
+    if Source.BuildTrainerIndexAsync then
+        ns.RunJob("trainers", Source.BuildTrainerIndexAsync, function() ns.ScheduleRefresh(0.5) end)
+    end
 end
 
 local function waitForQuestie(attempt)
@@ -576,7 +583,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP", "PLAYER_ENTERING_WORLD", "TAXIMAP_OPENED",
             "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
             "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN",
-            "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED"}) do
+            "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+            "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED"}) do
             events:RegisterEvent(e)
         end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
@@ -660,6 +668,26 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             Rec.ClearCaches()
             ns.ScheduleRefresh(1)
         end
+    elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" or event == "TRAINER_CLOSED" then
+        -- At your class trainer: once nothing is left to learn, you're trained for this level.
+        if ns.state.ready and event ~= "TRAINER_CLOSED" then
+            ns.Safe("trainer", function()
+                if IsTradeskillTrainer and IsTradeskillTrainer() then return end
+                if not GetNumTrainerServices or not GetTrainerServiceInfo then return end
+                local available = 0
+                for i = 1, GetNumTrainerServices() do
+                    local _, _, category = GetTrainerServiceInfo(i)
+                    if category == "available" then available = available + 1 end
+                end
+                ns.state.trainerAvailable = available
+            end)()
+        elseif ns.state.ready and event == "TRAINER_CLOSED" then
+            if ns.state.trainerAvailable == 0 and ns.settings.trainedLevel ~= UnitLevel("player") then
+                ns.settings.trainedLevel = UnitLevel("player")
+                ns.ScheduleRefresh(0.5)
+            end
+            ns.state.trainerAvailable = nil
+        end
     elseif event == "TAXIMAP_OPENED" then
         -- The only moment the game tells us which flight paths you know.
         if ns.state.ready then
@@ -701,6 +729,20 @@ function ns.SkipQuest(questId, name, forGood)
     end
     rebuildZoneSummary()
     ns.Refresh()
+end
+
+---Plans a run of a dungeon (its areaId): its quests and the chains that open more are picked up on
+---the way to its entrance. nil stops planning one.
+function ns.SetDungeonFocus(areaId)
+    ns.settings.dungeonFocus = areaId
+    if areaId then
+        local name
+        for _, d in ipairs(ns.state.plan and ns.state.plan.dungeons or {}) do if d.areaId == areaId then name = d.name end end
+        ns.Print("planning your run of " .. tostring(name or "the dungeon") .. ": its quests, then the entrance.")
+    else
+        ns.Print("no longer planning a dungeon run; the plan picks the dungeon again.")
+    end
+    ns.Refresh(true)
 end
 
 ---Brings a skipped quest back (`questId` nil: every quest skipped for now; "all": those never shown too).

@@ -520,6 +520,30 @@ function Source.FlightMasters()
     return list
 end
 
+local classTrainers
+---Your class's trainers on your side: {id, name, loc} each (nil until Source.BuildTrainerIndexAsync ran).
+function Source.ClassTrainers() return classTrainers end
+
+---Coroutine body (calls ns.Yield): finds every NPC titled "<your class> Trainer" that's friendly to you.
+function Source.BuildTrainerIndexAsync()
+    local className = UnitClass and select(2, UnitClass("player"))
+    if not className or type(DB.Npc.GetAllIds) ~= "function" then return end
+    -- The class token (WARRIOR) as Questie's titles write it ("Warrior Trainer").
+    local title = className:sub(1, 1) .. className:sub(2):lower() .. " Trainer"
+    local list = {}
+    for i, id in ipairs(DB.Npc.GetAllIds() or {}) do
+        if DB.Npc.Get(id, "subName") == title then
+            local info = Source.NpcInfo(id)
+            if info and info.friendly then
+                local pts = npcPoints(id, {})
+                if pts[1] then list[#list + 1] = {id = id, name = info.name, loc = pts[1]} end
+            end
+        end
+        if i % 200 == 0 then ns.Yield() end
+    end
+    classTrainers = list
+end
+
 ---Where the vendors that sell an item (Source.Requirement's `vendors`) stand.
 function Source.VendorPoints(need)
     local out = {}

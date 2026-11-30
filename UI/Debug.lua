@@ -73,7 +73,16 @@ function Debug.Text(plan, compact)
     local sets = {}
     for _, k in ipairs(SETTINGS) do sets[#sets + 1] = k .. "=" .. tostring(s[k]) end
     add("Settings: " .. table.concat(sets, ", "))
-    if plan.dungeonTarget then add("Dungeon target: " .. tostring(plan.dungeonTarget.name)) end
+    if plan.dungeonTarget then
+        local t = plan.dungeonTarget
+        local inRoute = false
+        for _, step in ipairs(plan.route or {}) do if step.task.kind == "dungeon" then inRoute = true end end
+        add(string.format("Dungeon target: %s [area %s]%s, %d to pick up, %d chain steps, %d in log, entrance %s%s",
+            tostring(t.name), tostring(t.areaId), ns.settings.dungeonFocus == t.areaId and " (your run)" or "",
+            #(t.available or {}), #(t.chain or {}), #(t.inLog or {}),
+            #(ns.Source.DungeonEntrances and ns.Source.DungeonEntrances(t.areaId) or {}) > 0 and "known" or "NOT KNOWN",
+            inRoute and ", in the route" or ", NOT in the route"))
+    end
     if plan.phases then
         local ph = {}
         for _, p in ipairs(plan.phases) do ph[#ph + 1] = string.format("%s %.0fms", p.name, p.ms or 0) end
@@ -96,6 +105,15 @@ function Debug.Text(plan, compact)
         for _, step in ipairs(stop.steps) do add("     " .. stepText(step)) end
         for _, u in ipairs(plan.xp and plan.xp.levelUps or {}) do
             if u.stop == i then add("     >> level " .. u.level .. " here") end
+        end
+    end
+
+    if plan.elsewhere and #plan.elsewhere > 0 then
+        add("")
+        add("== Then another continent (" .. #plan.elsewhere .. " stops)")
+        for _, stop in ipairs(plan.elsewhere) do
+            add(string.format("  %s, %s yd from the last stop", place(stop.loc), yd(stop.travel)))
+            for _, step in ipairs(stop.steps) do add("     " .. stepText(step)) end
         end
     end
 

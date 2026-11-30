@@ -28,7 +28,7 @@ function Target.NamesFor(stop)
     end
     for _, step in ipairs(stop and stop.steps or {}) do
         local t = step.task
-        if t.kind == "pickup" or t.kind == "turnin" or t.kind == "flightpath" then
+        if t.kind == "pickup" or t.kind == "turnin" or t.kind == "flightpath" or t.kind == "trainer" then
             add(npcs, t.who)
         elseif t.kind == "objective" and t.need and not t.bought then
             local list = (t.need.kind == "kill" or t.need.kind == "talk") and t.need.mobs

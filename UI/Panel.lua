@@ -392,6 +392,10 @@ local function stepTooltip(step)
                 or "Click to open the map at the entrance.")
         return tip
     end
+    if t.kind == "trainer" then
+        return {"Train new abilities", "You have new abilities to learn at your class trainer" .. (t.who and (", " .. t.who) or "") .. ".",
+            c("grey", "Right-click to target " .. tostring(t.who) .. " when they're nearby.")}
+    end
     if t.kind == "flightpath" then
         tip[#tip + 1] = "A flight path you don't have yet, close to your route. Talk to " .. tostring(t.who)
             .. " to learn it: later trips can fly from here."
@@ -493,6 +497,11 @@ local function addStep(step, stop)
             if ns.Providers.OpenJournal(name) then return end
             openMap(areaId)
         end
+    elseif t.kind == "trainer" then
+        spec.icon = ICON.turnin
+        spec.text = c("blue", "Train new abilities") .. (t.who and c("grey", "  " .. t.who) or "")
+        spec.target = t.who
+        spec.onClick = function() openMap(areaId) end
     elseif t.kind == "flightpath" then
         spec.icon = ICON.flight
         spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
@@ -566,28 +575,46 @@ local function summary(plan)
         local what = trip.kind == "flight" and "flight" or trip.kind
         addRow({icon = ICON.flight, text = c("blue", "Planned from where your " .. what .. " lands: " .. tostring(trip.name)), height = 16})
     end
-    local d, target = plan.nextDungeon, plan.dungeonTarget
+    local target = plan.dungeonTarget
     if target then
+        local focused = ns.settings.dungeonFocus == target.areaId
+        local n = #(target.available or {}) + #(target.inLog or {}) + #(target.chain or {})
         addRow({
             icon = target.icon or ICON.dungeon, iconSize = 14,
-            text = c("label", "Run now: ") .. c("white", target.name) .. c("grey", UI.RouteHasDungeon(plan)
-                and "  (in your plan)" or "  (entrance not known: see Dungeons)"),
-            tooltip = {target.name, "A dungeon at your level: the plan picks up its quests and takes you to the entrance.",
-                "Click for its page in the Dungeon Journal (the Dungeons tab lists every dungeon at your level)."},
+            text = c("label", focused and "Your run: " or "Run now: ") .. c("white", target.name)
+                .. c("grey", UI.RouteHasDungeon(plan) and string.format("  %d quest%s, in your plan", n, n == 1 and "" or "s")
+                    or "  (entrance not known: see Dungeons)"),
+            tooltip = {target.name, focused and "You chose to run it: the plan picks up its quests (and the chains that open more of them) and takes you to the entrance."
+                    or "A dungeon at your level: the plan picks up its quests and takes you to the entrance.",
+                "Click for its page in the Dungeon Journal."},
+            actions = focused and {{"Stop run", function() ns.SetDungeonFocus(nil) end}} or nil,
             onClick = function()
                 if ns.Providers.OpenJournal(target.name) then return end
                 UI.ShowTab("dungeons")
             end,
         })
     end
-    if d then
-        local wait = UI.WaitText(plan, d.inSeconds, d.minLevel - level)
+    -- The other dungeons to run at your level: the ones the Dungeon Journal hasn't seen you clear.
+    local others, cleared = {}, 0
+    for _, dg in ipairs(plan.dungeons or {}) do
+        if not (target and dg.name == target.name) then
+            if dg.cleared then cleared = cleared + 1 else others[#others + 1] = dg end
+        end
+    end
+    if #others > 0 then
+        local names, tip = {}, {"Dungeons at your level you haven't cleared"}
+        for i, dg in ipairs(others) do
+            local n = #dg.available + #dg.inLog + #(dg.chain or {})
+            if i <= 3 then names[#names + 1] = dg.name .. (n > 0 and string.format(" (%d)", n) or "") end
+            tip[#tip + 1] = string.format("%s: %d quest%s%s", dg.name, n, n == 1 and "" or "s", dg.lastChance and c("warn", ", last chance") or "")
+        end
+        if cleared > 0 then tip[#tip + 1] = c("grey", string.format("%d more you've cleared.", cleared)) end
+        tip[#tip + 1] = "Click for the Dungeons tab, where you can choose one to plan a run for."
         addRow({
             icon = ICON.dungeon, iconSize = 14,
-            text = c("label", "Next new dungeon: ") .. c("white", d.name) .. c("grey", string.format(" at %d", d.minLevel)
-                .. (wait and (", " .. wait) or "")),
-            onClick = function() UI.ShowTab("dungeons") end,
-            tooltip = {d.name, "Opens at level " .. d.minLevel .. (wait and (", " .. wait) or "") .. "."},
+            text = c("label", "Also at your level: ") .. c("white", table.concat(names, ", "))
+                .. (#others > 3 and c("grey", string.format(" +%d", #others - 3)) or ""),
+            tooltip = tip, onClick = function() UI.ShowTab("dungeons") end,
         })
     end
     gap(6)
@@ -968,6 +995,8 @@ local function renderDungeons(plan)
         if where then tip[#tip + 1] = where end
         tip[#tip + 1] = string.format("Quests: %d ready, %d later, %d done", #ready, #later, doneCount)
         if isTarget then tip[#tip + 1] = c("green", "In your plan: its quests are picked up on the way to the entrance.") end
+        if d.cleared then tip[#tip + 1] = c("grey", "The Dungeon Journal has you down as having cleared it.") end
+        if d.status == "now" then tip[#tip + 1] = c("grey", "Plan run: the route picks up its quests and the chains that open more, then takes you to the entrance.") end
         tip[#tip + 1] = d.journal and "Click for its page in the Dungeon Journal." or "Click to open the map at its entrance."
         local entrance, name = d.entranceAreaId, d.name
         local function openPage()
@@ -977,7 +1006,8 @@ local function renderDungeons(plan)
         gap(4)
         addRow({
             icon = d.icon or ICON.dungeon, iconSize = 28, height = 32, font = "GameFontNormal",
-            text = c("head", d.name) .. (isTarget and c("green", "  in your plan") or "") .. "\n"
+            text = c("head", d.name) .. (isTarget and c("green", ns.settings.dungeonFocus == d.areaId and "  your run" or "  in your plan") or "")
+                .. (d.cleared and c("grey", "  cleared") or "") .. "\n"
                 .. c("grey", string.format("Level %d-%d", d.minLevel, d.maxLevel) .. (where and (" · " .. where) or "")),
             right = status, tooltip = tip, onClick = openPage,
         })
@@ -1007,6 +1037,11 @@ local function renderDungeons(plan)
             addRow({indent = 1, text = c("grey", "No quests for you here: worth a run for the practice and the gear.")})
         end
         local actions = {}
+        if d.status == "now" and d.areaId then
+            local mine = ns.settings.dungeonFocus == d.areaId
+            local areaId = d.areaId
+            actions[#actions + 1] = {mine and "Stop run" or "Plan run", function() ns.SetDungeonFocus(not mine and areaId or nil) end}
+        end
         if d.journal then actions[#actions + 1] = {"Journal", openPage} end
         if d.attuneId then actions[#actions + 1] = {"Attune", function() ns.Providers.OpenAttune(d.attuneId) end} end
         if d.status == "now" then actions[#actions + 1] = {"Find group", openGroupFinder} end
