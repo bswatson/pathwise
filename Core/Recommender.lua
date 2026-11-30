@@ -669,14 +669,22 @@ end
 -- Geo.CROSS_CONTINENT_COST); they're listed apart and left out of the travel total.
 function Rec.GroupStops(plan, settings)
     local stops = Planner.GroupIntoStops(plan.route, settings.stopRadius)
-    -- Everything from the first stop on another continent on is listed apart: a hand-in back here after
-    -- work over there (A Conqueror's Crown, its crown from the Badlands) comes after that trip, not before.
-    local here, elsewhere = {}, {}
+    -- The whole route, in order, across continents too: a stop reached by crossing the sea is marked
+    -- (`crossing`, timed as a boat or zeppelin ride), and the stops past it as `overseas` until you're
+    -- back. Travel in yards counts only the legs on land.
+    local travel, inst = 0, plan.player.inst
     for _, stop in ipairs(stops) do
-        if #elsewhere == 0 and stop.loc.inst == plan.player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
+        if stop.loc.inst ~= inst then
+            stop.crossing = true
+            stop.travelSeconds = Rec.OTHER_CONTINENT_SECONDS
+            inst = stop.loc.inst
+        else
+            travel = travel + (stop.travel or 0)
+        end
+        stop.overseas = stop.loc.inst ~= plan.player.inst or nil
     end
-    plan.stops, plan.elsewhere = here, elsewhere
-    plan.travel = Planner.RouteCost(plan.player, here)
+    plan.stops, plan.elsewhere = stops, {}
+    plan.travel = travel
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1544,17 +1552,31 @@ function Rec.Suggest(plan, settings)
         seen[questId] = true
     end
 
-    -- The quests of the dungeon you're heading for are always picked up on the way, however far away.
+    -- The quests of the dungeon you're heading for are always picked up on the way, however far away,
+    -- as long as they're given out on the dungeon's continent: one across the sea would have the run
+    -- wait for a trip there and back.
     local target = plan.dungeonTarget
+    local entranceInst
+    if target and target.areaId then
+        local e = src.DungeonEntrances and src.DungeonEntrances(target.areaId)
+        entranceInst = e and e[1] and e[1].inst
+    end
+    local function sameContinent(questId)
+        if not entranceInst then return true end
+        for _, p in ipairs(src.StarterPoints(questId) or {}) do
+            if p.inst == entranceInst then return true end
+        end
+        return false
+    end
     for _, q in ipairs(target and target.available or {}) do
-        if not seen[q.questId] then
+        if not seen[q.questId] and sameContinent(q.questId) then
             add(q.questId, estimateDetour(q.questId, anchors, plan.player))
             out[#out].dungeon = target.name
         end
     end
     -- Chains that open more of its quests: done in full on the way (they aren't dungeon quests).
     for _, q in ipairs(target and target.chain or {}) do
-        if not seen[q.questId] then
+        if not seen[q.questId] and sameContinent(q.questId) then
             add(q.questId, estimateDetour(q.questId, anchors, plan.player))
             out[#out].chainFor = target.name
         end
@@ -2146,7 +2168,8 @@ function Rec.EstimateXP(plan, player)
     local xp, xpMax = player.xp or 0, player.xpMax
     for i, stop in ipairs(plan.stops or {}) do
         local travel = stop.eta or (stop.travel or 0) / Geo.groundSpeed
-        if (stop.travel or 0) >= Geo.CROSS_CONTINENT_COST and not stop.eta then travel = 0 end
+        if stop.crossing and not stop.eta then travel = Rec.OTHER_CONTINENT_SECONDS
+        elseif (stop.travel or 0) >= Geo.CROSS_CONTINENT_COST and not stop.eta then travel = 0 end
         est.seconds = est.seconds + travel
         -- The time spent at the stop itself: talking, killing, collecting. Kept on the stop so the
         -- window can show how long each area of the route takes, not just the walk there.

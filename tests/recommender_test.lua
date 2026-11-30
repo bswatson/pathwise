@@ -210,8 +210,9 @@ do
     ns.Source = fakeSource(world)
     local plan = Rec.Plan(settings())
     check(plan.error == nil and plan.level == 10, "plan is built for the player's level")
-    check(#plan.stops == 1 and plan.stops[1].steps[1].task.questId == 1, "stop on this continent is in the plan")
-    check(#plan.elsewhere == 1 and plan.elsewhere[1].loc.areaId == ZONE_FAR, "stop on another continent is listed apart")
+    check(#plan.stops == 2 and plan.stops[1].steps[1].task.questId == 1, "stop on this continent comes first")
+    check(plan.stops[2].loc.areaId == ZONE_FAR and plan.stops[2].crossing and plan.stops[2].overseas,
+        "the stop on another continent follows, marked as a crossing")
     check(plan.taskCount == 2, "both turn-ins counted")
 
     world.player = nil
@@ -1584,13 +1585,15 @@ do
     Rec.ClearZoneLevels()
 end
 
-print("A hand-in back here after work on another continent is listed after that trip")
+print("A route across continents is shown whole, in order")
 do
-    local function step(id, x, inst) return {task = {id = id, kind = "turnin"}, loc = P(x, 0, nil, inst)} end
-    local plan = {player = P(0, 0, nil, 1), route = {step("a", 100, 1), step("badlands", 500, 0), step("crown", 10, 1)}}
+    local function step(id, x, inst, travel) return {task = {id = id, kind = "turnin"}, loc = P(x, 0, nil, inst), travel = travel} end
+    local plan = {player = P(0, 0, nil, 1), route = {step("a", 100, 1, 100), step("badlands", 500, 0, 50000), step("crown", 10, 1, 50000)}}
     Rec.GroupStops(plan, settings({stopRadius = 90}))
-    check(#plan.stops == 1 and #plan.elsewhere == 2 and plan.elsewhere[2].steps[1].task.id == "crown",
-        "the Badlands trip and the hand-in after it are both 'then another continent'")
+    check(#plan.stops == 3 and plan.stops[2].crossing and plan.stops[2].overseas and plan.stops[3].crossing
+        and not plan.stops[3].overseas and plan.stops[3].steps[1].task.id == "crown",
+        "the whole route in order: the Badlands trip, then the hand-in back here, each crossing marked")
+    check(plan.travel == 100, "travel counts the land legs only")
 end
 
 print("Your class trainer, when there's something new to learn")

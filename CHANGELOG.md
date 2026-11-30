@@ -30,6 +30,7 @@ First public release.
   then its entrance. Quests too low to be worth it are left out.
 - The top of the Plan tab lists the other dungeons at your level you haven't cleared (from the
   Dungeon Journal) instead of the next new dungeon.
+- The route is shown whole across continents, with each sea crossing marked, and guided that way.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.

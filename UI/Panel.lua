@@ -711,7 +711,11 @@ local function renderStop(stops, i)
             setWaypoint(stop.loc, "Pathwise stop " .. i)
         end,
     })
-    if stop.flight and not stop.eta then
+    if stop.crossing then
+        addRow({indent = 1, icon = ICON.flight, text = c("blue", "Cross the sea to " .. ns.Source.ZoneName(stop.loc.areaId)
+            .. " (boat or zeppelin)"), tooltip = {"This stop is on another continent.",
+            "Shortest Path Forever finds the boat or zeppelin when it guides you there."}})
+    elseif stop.flight and not stop.eta then
         addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name)})
     end
     for _, step in ipairs(stop.steps) do addStep(step, stop) end
