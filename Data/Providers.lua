@@ -233,6 +233,11 @@ function Providers.JournalDungeons()
     return out
 end
 
+---Is Forever Dungeon Journal there to open?
+function Providers.HasJournal()
+    return journalNS() ~= nil and _G.ForeverDungeonJournalFrame ~= nil
+end
+
 ---Opens the Dungeon Journal on a dungeon's quests, on one quest if given.
 function Providers.OpenJournal(dungeonName, questId)
     local NS = journalNS()

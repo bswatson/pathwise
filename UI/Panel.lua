@@ -387,7 +387,9 @@ local function stepTooltip(step)
         for _, q in ipairs(t.dungeon.inLog) do tip[#tip + 1] = c("green", "In your log: ") .. questName(q.name, q.level) end
         for _, q in ipairs(t.dungeon.available) do tip[#tip + 1] = c("blue", "Picked up on the way: ") .. questName(q.name, q.level) end
         if t.dungeon.lastChance then tip[#tip + 1] = c("warn", "You're at the top of its level range: run it soon.") end
-        tip[#tip + 1] = "Use Find group when you're close. Click to open the map at the entrance."
+        tip[#tip + 1] = "Use Find group when you're close. "
+            .. (ns.Providers.HasJournal and ns.Providers.HasJournal() and "Click for its page in the Dungeon Journal."
+                or "Click to open the map at the entrance.")
         return tip
     end
     if t.kind == "flightpath" then
@@ -483,7 +485,12 @@ local function addStep(step, stop)
         spec.icon, spec.iconSize = d.icon or ICON.dungeon, 14
         spec.text = c("tag", "Run " .. t.name) .. c("grey", string.format("  %d quest%s", n, n == 1 and "" or "s"))
         spec.actions = {{"Find group", openGroupFinder}}
-        spec.onClick = function() openMap(areaId) end
+        -- Its page in the Dungeon Journal (its quests, bosses and loot); the map at its entrance without one.
+        local name = t.name
+        spec.onClick = function()
+            if ns.Providers.OpenJournal(name) then return end
+            openMap(areaId)
+        end
     elseif t.kind == "flightpath" then
         spec.icon = ICON.flight
         spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
@@ -564,8 +571,11 @@ local function summary(plan)
             text = c("label", "Run now: ") .. c("white", target.name) .. c("grey", UI.RouteHasDungeon(plan)
                 and "  (in your plan)" or "  (entrance not known: see Dungeons)"),
             tooltip = {target.name, "A dungeon at your level: the plan picks up its quests and takes you to the entrance.",
-                "See the Dungeons tab for every dungeon at your level."},
-            onClick = function() UI.ShowTab("dungeons") end,
+                "Click for its page in the Dungeon Journal (the Dungeons tab lists every dungeon at your level)."},
+            onClick = function()
+                if ns.Providers.OpenJournal(target.name) then return end
+                UI.ShowTab("dungeons")
+            end,
         })
     end
     if d then
