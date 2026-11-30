@@ -7,8 +7,8 @@ local _, ns = ...
 local UI = {}
 ns.UI = UI
 
-local WIDTH, HEIGHT = 880, 600
-local NAV_W, DETAIL_W = 150, 290
+local WIDTH, HEIGHT = 1000, 640
+local NAV_W, DETAIL_W = 150, 280
 local ROW = 18
 local Theme = ns.Theme
 local frame, scroll, content, nav, detail
@@ -84,13 +84,16 @@ local function questName(name, level) return c(questColor(level), name) end
 local function showTooltip(self)
     if not self.tooltip then return end
     -- Open on whichever side of the window has room, so it never goes off screen.
-    local onRight = frame:GetCenter() > UIParent:GetWidth() / 2
+    -- Outside the window, level with the row: beside the details pane it would cover what you read.
+    local left = frame:GetLeft()
+    local onLeft = type(left) == "number" and left > 320
     GameTooltip:SetOwner(frame, "ANCHOR_NONE")
     GameTooltip:ClearAllPoints()
-    if onRight then
-        GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -16, 0)
+    local top = self:GetTop()
+    if onLeft then
+        GameTooltip:SetPoint("TOPRIGHT", frame, "TOPLEFT", -8, (type(top) == "number" and frame:GetTop()) and (top - frame:GetTop()) or 0)
     else
-        GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 34, 0)
+        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 8, (type(top) == "number" and frame:GetTop()) and (top - frame:GetTop()) or 0)
     end
     for i, line in ipairs(self.tooltip) do
         if i == 1 then GameTooltip:SetText(line) else GameTooltip:AddLine(line, 1, 1, 1, true) end
@@ -184,12 +187,17 @@ local function addRow(spec)
     if type(edge) == "table" then row.edge:SetColorTexture(edge[1], edge[2], edge[3], edge[4] or 1); row.edge:Show() else row.edge:Hide() end
     row.text:ClearAllPoints()
     row.text:SetPoint("LEFT", x, 0)
-    row.text:SetPoint("RIGHT", row, "RIGHT", spec.right and -90 or -6, 0)
-    row.text:SetWordWrap(height > ROW)
-    row.text:SetText(spec.text or "")
+    row.text:SetWordWrap(true)
     row.right:ClearAllPoints()
     row.right:SetPoint("RIGHT", -8, 0)
     row.right:SetText(spec.right or "")
+    -- How much of the row's right side the text must leave free: the right-hand note, the buttons, a
+    -- setting's control. Worked out below, as each is placed.
+    local reserved = 6
+    if spec.right then
+        local rw = row.right.GetStringWidth and row.right:GetStringWidth()
+        reserved = math.max(reserved, (type(rw) == "number" and rw or 60) + 16)
+    end
 
     if spec.bar then
         local b = spec.bar
@@ -232,6 +240,7 @@ local function addRow(spec)
         local w = b:GetWidth()
         ax = ax - ((type(w) == "number" and w) or 80) - 6
     end
+    if spec.actions and #spec.actions > 0 then reserved = math.max(reserved, -ax + 4) end
 
     -- A setting's control: a checkbox or a slider at the right.
     if row.ctl.check then row.ctl.check:Hide() end
@@ -250,7 +259,7 @@ local function addRow(spec)
         row.ctl.check:ClearAllPoints()
         row.ctl.check:SetPoint("RIGHT", row, "RIGHT", -8, 0)
         row.ctl.check:Show()
-        row.text:SetPoint("RIGHT", row, "RIGHT", -60, 0)
+        reserved = math.max(reserved, 60)
     elseif ctl and ctl.kind == "slider" then
         if not row.ctl.slider then
             local ok, sl = pcall(CreateFrame, "Slider", nil, row, "OptionsSliderTemplate")
@@ -263,7 +272,7 @@ local function addRow(spec)
             sl.valueText = row:CreateFontString(nil, "OVERLAY")
             sl.valueText:SetFontObject(Theme.Font("body"))
             sl.valueText:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-            sl.valueText:SetWidth(56)
+            sl.valueText:SetWidth(70)
             sl.valueText:SetJustifyH("RIGHT")
             -- The template's own labels (Low, High, the title) aren't used.
             for _, k in ipairs({"Low", "High", "Text"}) do
@@ -293,12 +302,25 @@ local function addRow(spec)
         sl.updating = false
         sl.valueText:SetText(sl.format(tonumber(ctl.value) or ctl.min))
         sl:ClearAllPoints()
-        sl:SetPoint("RIGHT", row, "RIGHT", -70, 0)
+        sl:SetPoint("RIGHT", row, "RIGHT", -84, 0)
         sl:Show()
         sl.valueText:Show()
-        row.text:SetPoint("RIGHT", row, "RIGHT", -230, 0)
+        reserved = math.max(reserved, 236)
     end
     if not (ctl and ctl.kind == "slider") and row.ctl.slider then row.ctl.slider.valueText:Hide() end
+
+    -- The text, clear of everything on the right, and the row as tall as the text needs.
+    row.text:SetPoint("RIGHT", row, "RIGHT", -reserved, 0)
+    row.text:SetText(spec.text or "")
+    local th = row.text.GetStringHeight and row.text:GetStringHeight()
+    if type(th) == "number" and not spec.bar then
+        local want = math.ceil(th + (spec.bg and 16 or 6))
+        if want > height then
+            row:SetHeight(want)
+            y = y + (want - height)
+            height = want
+        end
+    end
 
     row.tooltip, row.onClick = spec.tooltip, spec.onClick
     row:EnableMouse(spec.tooltip ~= nil or spec.onClick ~= nil or ctl ~= nil)
@@ -654,7 +676,7 @@ local function summary(plan)
     end
     local target = plan.dungeonTarget
     if target then
-        local focused = ns.settings.dungeonFocus == target.areaId
+        local focused = ns.IsRun(target)
         local n = #(target.available or {}) + #(target.inLog or {}) + #(target.chain or {})
         gap(6)
         addRow({
@@ -666,7 +688,7 @@ local function summary(plan)
             tooltip = {target.name, focused and "You chose to run it: its quests, and the chains that open more of them, come first, then the entrance."
                 or "The plan picks up its quests and takes you to the entrance. Plan run (in Goals) puts it first.", "Click for details."},
             actions = focused and {{"Stop run", function() ns.SetDungeonFocus(nil) end}, {"Find group", openGroupFinder, "run"}}
-                or {{"Plan run", function() ns.SetDungeonFocus(target.areaId) end, "run"}},
+                or {{"Plan run", function() ns.SetDungeonFocus(target.areaId, target.name) end, "run"}},
             onClick = function() UI.Select({kind = "dungeon", name = target.name}) end,
         })
     end
@@ -917,11 +939,12 @@ local function renderZones(plan)
                 if best.onRoute then extra[#extra + 1] = c("grey", "on your route") end
                 if best.otherContinent then extra[#extra + 1] = c("grey", "other continent") end
                 local areaId = best.areaId
-                addRow({indent = 1, icon = ICON.zone, iconSize = 14,
-                    text = c("white", best.name) .. c("grey", string.format("  %d quests, %s", best.count, range))
-                        .. (best.xpPerHour and c("green", "  " .. thousands(best.xpPerHour) .. " XP/h") or "")
-                        .. (best.levelIn and c("grey", ", a level in " .. duration(best.levelIn)) or "")
-                        .. (#extra > 0 and ("  " .. table.concat(extra, ", ")) or ""),
+                gap(6)
+                addRow({bg = "panel", icon = ICON.zone, iconSize = 22, height = 44, font = "heading",
+                    text = c("white", best.name) .. "\n" .. c("grey", string.format("%d quests, level %s", best.count, range)
+                        .. (best.levelIn and (" · a level in " .. duration(best.levelIn)) or ""))
+                        .. (#extra > 0 and ("\n" .. table.concat(extra, ", ")) or ""),
+                    right = best.xpPerHour and c("green", thousands(best.xpPerHour) .. " XP/h") or nil,
                     tooltip = {best.name, best.count .. " quests you can pick up" .. (z.level and (" at level " .. z.level) or ""),
                         "Quest levels " .. range,
                         string.format("Doing them, lowest first: about %s XP (hand-ins and kills) in about %s%s",
@@ -1043,16 +1066,15 @@ local function renderDungeons(plan)
         end
         local status
         if d.status == "soon" then
-            local wait = waitText(plan, d.opensIn, d.minLevel - level)
-            status = c("blue", "at " .. d.minLevel) .. (wait and c("grey", ", " .. wait) or "")
+            status = c("blue", "at level " .. d.minLevel)
         elseif d.lastChance then
             status = c("warn", "last chance")
         else
-            local wait = waitText(plan, d.outlevelIn, d.maxLevel + 1 - level)
-            status = c("green", "now") .. (wait and c("grey", ", " .. wait .. " left") or "")
+            local left = d.maxLevel + 1 - level
+            status = c("green", left == 1 and "1 level left" or (left .. " levels left"))
         end
         local isTarget = target and target.name == d.name
-        local mine = ns.settings.dungeonFocus == d.areaId
+        local mine = ns.IsRun(d)
         local cleared = ns.Providers.DungeonCleared and ns.Providers.DungeonCleared(d.name)
         local where = d.location or (d.entranceAreaId and ns.Source.ZoneName(d.entranceAreaId))
         local inLog, toGet = 0, 0
@@ -1288,7 +1310,7 @@ local function settingRow(spec)
     addRow({
         text = c("head", spec.label) .. "\n" .. c("grey", spec.help or ""), height = 40, font = "body",
         control = {kind = ctl.kind, key = ctl.key, value = value, min = ctl.min, max = ctl.max, step = ctl.step,
-            scale = ctl.scale, shown = shown, label = spec.label},
+            scale = ctl.scale, unit = ctl.unit, shown = shown, label = spec.label},
     })
 end
 
@@ -1477,7 +1499,7 @@ local function renderDetail(plan)
     elseif sel and sel.kind == "dungeon" then
         local d = findDungeon(plan, sel.name)
         if not d then selection, sel = nil, nil else
-            local mine = ns.settings.dungeonFocus == d.areaId
+            local mine = ns.IsRun(d)
             local cleared = ns.Providers.DungeonCleared and ns.Providers.DungeonCleared(d.name)
             dText(c("dim", "DUNGEON"), "label", 4)
             dText(c("head", d.name), "heading", 4)
@@ -1501,7 +1523,7 @@ local function renderDetail(plan)
             dButton("Find group", "plain", openGroupFinder)
             if d.areaId and (d.status == "now" or d.status == nil) then
                 local areaId = d.areaId
-                dButton(mine and "Stop run" or "Plan run", "run", function() ns.SetDungeonFocus(not mine and areaId or nil) end)
+                dButton(mine and "Stop run" or "Plan run", "run", function() ns.SetDungeonFocus(not mine and areaId or nil, d.name) end)
             end
         end
     end
@@ -1654,7 +1676,7 @@ local function layout()
     if not frame or not content then return end
     local w = frame:GetWidth()
     if type(w) ~= "number" then return end
-    content:SetWidth(math.max(200, w - NAV_W - DETAIL_W - 30))
+    content:SetWidth(math.max(200, w - NAV_W - DETAIL_W - 44))
 end
 
 function UI.Create()
@@ -1732,7 +1754,7 @@ function UI.Create()
     scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", NAV_W + 14, -44)
     scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -DETAIL_W - 26, 10)
     content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(WIDTH - NAV_W - DETAIL_W - 30, 1)
+    content:SetSize(WIDTH - NAV_W - DETAIL_W - 44, 1)
     scroll:SetScrollChild(content)
     layout()
 

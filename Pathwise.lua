@@ -189,7 +189,7 @@ local function computePlan(force)
         -- The dungeon to head for (you want to run every one at your level): its quests are picked up
         -- on the way and its entrance is a stop.
         local dungeons = Rec.DungeonAdvice(plan.level, settings)
-        local target = Rec.ChooseDungeon(dungeons, settings.dungeonFocus)
+        local target = Rec.ChooseDungeon(dungeons, settings.dungeonFocus, settings.dungeonFocusName)
         plan.dungeonTarget = target
         local suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
@@ -737,8 +737,18 @@ end
 
 ---Plans a run of a dungeon (its areaId): its quests and the chains that open more are picked up on
 ---the way to its entrance. nil stops planning one.
-function ns.SetDungeonFocus(areaId)
+---Is this dungeon (a Rec.DungeonAdvice or DungeonOverview entry) the run you chose? By name: Scarlet
+---Monastery's wings share one area.
+function ns.IsRun(d)
+    local s = ns.settings
+    if not d or not s.dungeonFocus then return false end
+    if s.dungeonFocusName then return d.name == s.dungeonFocusName end
+    return d.areaId == s.dungeonFocus
+end
+
+function ns.SetDungeonFocus(areaId, name)
     ns.settings.dungeonFocus = areaId
+    ns.settings.dungeonFocusName = areaId and name or nil
     if areaId then
         local name
         for _, d in ipairs(ns.state.plan and ns.state.plan.dungeons or {}) do if d.areaId == areaId then name = d.name end end

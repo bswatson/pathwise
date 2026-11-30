@@ -2754,10 +2754,11 @@ end
 ---The dungeon to head for: the one you chose to run (`focus`, an areaId) while it's at your level;
 ---otherwise the one with the most quests for you, last chances first. A dungeon you've cleared (the
 ---Dungeon Journal saw its last boss die) with no quests left isn't chosen.
-function Rec.ChooseDungeon(dungeons, focus)
+function Rec.ChooseDungeon(dungeons, focus, focusName)
     local best, bestKey
+    -- Scarlet Monastery's wings share one area: the name says which.
     for _, d in ipairs(dungeons or {}) do
-        if focus and d.areaId == focus then d.focused = true; return d end
+        if focus and d.areaId == focus and (not focusName or d.name == focusName) then d.focused = true; return d end
     end
     for _, d in ipairs(dungeons or {}) do
         local quests = #d.available + #d.inLog + #(d.chain or {})
