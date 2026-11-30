@@ -241,6 +241,8 @@ local function computePlan(force)
             end
             if Rec.AddFlightPaths(plan, settings, unknown) > 0 then mark("flight paths") end
         end
+        -- What it sends you to first: kept first next time unless a new route is clearly better.
+        Rec.lastFirstId = plan.route and plan.route[1] and plan.route[1].task.id or nil
         plan.suggestions = suggestions
         plan.questLogMax, plan.questLogRoom = logMax, logRoom
         plan.logPeak = Rec.LogPeak(plan)

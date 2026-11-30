@@ -657,7 +657,7 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
         if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
     mark("quest steps")
-    local route = Planner.Plan(player, tasks)
+    local route = Planner.Plan(player, tasks, Rec.lastFirstId)
     mark("route")
     local plan = {player = player, level = level, log = log, info = info, attunements = attunements,
         route = route, taskCount = #route}

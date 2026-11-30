@@ -301,7 +301,31 @@ end
 ---@param start table point where the player is now
 ---@param tasks table[] tasks (see top of file); tasks without candidates are ignored
 ---@return table[] route
-function Planner.Plan(start, tasks)
+-- Where the last plan sent you first stays first unless the new plan is clearly better: as you move,
+-- two nearly equal routes would otherwise swap places on every re-plan (Khan Dez'hepah, then Portals
+-- of the Legion, then Khan Dez'hepah again).
+Planner.KEEP_FIRST_SLACK = 0.03 -- of the route's cost ...
+Planner.KEEP_FIRST_MIN = 150    -- ... or this many yards, whichever is more
+
+local function keepFirst(start, route, present, id)
+    if not id or not route[1] or route[1].task.id == id then return route end
+    local at
+    for i, step in ipairs(route) do if step.task.id == id then at = i break end end
+    if not at then return route end
+    -- It and anything that must follow it straight away move together.
+    local last = at
+    while Planner.Joined(route, last + 1) do last = last + 1 end
+    local candidate = {}
+    for i = at, last do candidate[#candidate + 1] = route[i] end
+    for i = 1, #route do if i < at or i > last then candidate[#candidate + 1] = route[i] end end
+    if not isValid(candidate, present) then return route end
+    local cost, other = routeCost(start, route), routeCost(start, candidate)
+    if other <= cost + math.max(Planner.KEEP_FIRST_MIN, cost * Planner.KEEP_FIRST_SLACK) then return candidate end
+    return route
+end
+
+---@param keep string? the task id the last plan started with (kept first unless clearly worse)
+function Planner.Plan(start, tasks, keep)
     local usable, present = {}, {}
     for _, t in ipairs(tasks) do
         if t.candidates and #t.candidates > 0 then
@@ -336,6 +360,7 @@ function Planner.Plan(start, tasks)
         if c < best - 1 then route, best, winner = other, c, true end
     end
     if winner then route = improve(route) end
+    route = keepFirst(start, route, present, keep)
     dist = Geo.Distance
     route = hereFirst(start, route, present)
 

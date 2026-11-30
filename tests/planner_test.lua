@@ -312,5 +312,21 @@ do
     check(pos["N:obj1"] == 1, "the camp you're standing in comes first (" .. ids .. ")")
 end
 
+print("The stop you were sent to stays first while the alternative is barely better")
+do
+    -- Khan Dez'hepah east, Portals of the Legion west, you in between: either first is about as good.
+    local tasks = {
+        {id = "K:obj1", candidates = {P(1000, 0)}},
+        {id = "P:obj1", candidates = {P(-980, 0)}},
+    }
+    local first = Planner.Plan(P(0, 0), tasks)[1].task.id
+    local other = first == "K:obj1" and "P:obj1" or "K:obj1"
+    local route = Planner.Plan(P(0, 0), tasks, other)
+    check(route[1].task.id == other, "kept: the last plan's first stop (" .. route[1].task.id .. ")")
+    -- But not when it's clearly worse: you've walked most of the way to the other one.
+    route = Planner.Plan(P(-800, 0), tasks, "K:obj1")
+    check(route[1].task.id == "P:obj1", "dropped when the other is clearly nearer now")
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)
