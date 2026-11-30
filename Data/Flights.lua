@@ -60,16 +60,17 @@ end
 local KNOWN_NEAR = 150 -- yards between a flight master and the flight path node it serves
 local KNOWN_FAR = 600  -- ... at most, when that node is clearly the nearest
 
--- The flight map node a flight master serves. Node positions on Forever's flight map (map 1464) can
--- sit far from the NPC (Ratchet's), so nodes named for the flight master's own zone ("Ratchet, The
--- Barrens" for a flight master in The Barrens) are matched first, the nearest of them; otherwise the
--- nearest node of all, when it's close or clearly the nearest.
+-- The flight map node a flight master serves: the nearest node named for the flight master's own zone
+-- ("Ratchet, The Barrens" for one in The Barrens); otherwise the nearest node of all, when it's close
+-- or clearly the nearest.
 ---@return table? node, number? yards, string? how ("zone" or "near")
 function Flights.NodeFor(point)
     local zone = point.areaId and ns.Source.ZoneName and ns.Source.ZoneName(point.areaId)
     local best, bestD, secondD, zoneBest, zoneD
     for _, n in pairs(store()) do
-        local p = ns.Source.MapToWorld(n.map, n.x, n.y)
+        -- Forever keeps retired flight points on the map, named "zzOLD...": Powderfuse Port sits exactly
+        -- on Ratchet and is never known. They serve no flight master.
+        local p = not (n.name or ""):find("^zzOLD") and ns.Source.MapToWorld(n.map, n.x, n.y)
         if p and p.inst == point.inst then
             local d = ns.Geo.Straight(p, point)
             if not bestD or d < bestD then
