@@ -380,6 +380,22 @@ do
     check(attrs and attrs.type == "macro" and attrs.macrotext == macro, "the button targets them")
 end
 
+-- The guide: your next stop, on screen while you play.
+do
+    check(pcall(ns.Guide.Update, plan), "the guide draws the plan")
+    check(ns.Guide.Current(plan) == 1, "it's about the route's first stop when you're not being guided")
+    local wasCombat = inCombat
+    inCombat = true
+    check(pcall(ns.Guide.Update, plan), "and redraws in combat (it has no secure parts)")
+    inCombat = wasCombat
+    check(pcall(ns.Guide.Update, {stops = {}}), "with nothing planned it says so")
+    SlashCmdList.PATHWISE("guide")
+    check(ns.settings.guideShown == false, "/pw guide hides it")
+    SlashCmdList.PATHWISE("guide")
+    check(ns.settings.guideShown == true, "and shows it again")
+    ns.Guide.Update(plan)
+end
+
 -- Shortest Path Forever: once you ask Pathwise to guide you, the route follows the plan.
 do
     local function stopAt(x, name, questId)

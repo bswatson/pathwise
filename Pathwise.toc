@@ -30,6 +30,7 @@ UI\Theme.lua
 UI\Panel.lua
 UI\Waypoint.lua
 UI\Target.lua
+UI\Guide.lua
 UI\Debug.lua
 UI\Options.lua
 Pathwise.lua

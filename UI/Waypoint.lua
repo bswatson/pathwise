@@ -127,6 +127,7 @@ function Waypoint.Guide(stops, first)
             first, first == 2 and "stop 1" or ("stops 1-" .. (first - 1))))
     end
     if ns.UI and ns.UI.Render then ns.UI.Render() end
+    if ns.Guide and ns.Guide.Update then ns.Guide.Update() end
     return true
 end
 

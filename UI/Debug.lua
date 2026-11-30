@@ -23,7 +23,7 @@ end
 local SETTINGS = {"maxStops", "maxSuggestions", "maxDetour", "maxLevelAbove", "followUpDepth", "followUpRange",
     "stopRadius", "onTheWay", "lowLevelMaxDetour", "lowLevelMaxSeconds", "questLogSize", "questLogSpare", "maxLater",
     "laterPickupRange", "includeDungeons", "includePvP", "allowGroup", "replanDistance", "xpTravelSlack",
-    "learnFlightPaths", "flightPathDetour", "targetButton", "tomtom", "preferNewContent", "preferGear"}
+    "learnFlightPaths", "flightPathDetour", "targetButton", "guideShown", "trainerStops", "tomtom", "preferNewContent", "preferGear"}
 
 local function stepText(step)
     local t = step.task

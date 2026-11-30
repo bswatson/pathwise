@@ -76,7 +76,7 @@ local function create()
     -- It holds a secure button, so it can't be moved during a fight: a drag that runs into one ends
     -- when the fight does.
     frame:SetScript("OnDragStart", function(self)
-        if inCombat() then return end
+        if inCombat() or self.docked then return end
         self.moving = true
         self:StartMoving()
     end)
@@ -88,12 +88,7 @@ local function create()
         local point, _, rel, x, y = self:GetPoint()
         ns.settings.targetPoint = {point, rel, x, y}
     end)
-    if frame.SetBackdrop then
-        frame:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
-            insets = {left = 3, right = 3, top = 3, bottom = 3}})
-        frame:SetBackdropColor(0, 0, 0, 0.8)
-    end
+    if ns.Theme then ns.Theme.Panel(frame, {0.106, 0.118, 0.141, 0.92}, ns.Theme.C.border) end
     local p = ns.settings.targetPoint
     frame:ClearAllPoints()
     if type(p) == "table" and p[1] then
@@ -106,8 +101,11 @@ local function create()
     button:SetPoint("TOPLEFT", 4, -4)
     button:SetPoint("BOTTOMRIGHT", -4, 4)
     button:RegisterForClicks("AnyUp", "AnyDown")
-    button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local hl = button:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.06)
+    button.label = button:CreateFontString(nil, "OVERLAY")
+    button.label:SetFontObject(ns.Theme and ns.Theme.Font("body") or "GameFontNormalSmall")
     button.label:SetPoint("LEFT", 6, 0)
     button.label:SetPoint("RIGHT", -6, 0)
     button.label:SetJustifyH("LEFT")
@@ -121,7 +119,7 @@ local function create()
             GameTooltip:AddLine("Targets whichever of these is nearby (the last one first):", 1, 1, 1, true)
             for i = #names, 1, -1 do GameTooltip:AddLine("  " .. names[i], 1, 1, 1) end
         end
-        GameTooltip:AddLine("Bind a key to it under Key Bindings > AddOns > Pathwise. Drag it to move it; /pw target hides it.",
+        GameTooltip:AddLine("Bind a key to it under Key Bindings > AddOns > Pathwise. It sits on the guide (drag the guide to move both); /pw target hides it.",
             0.5, 0.5, 0.5, true)
         GameTooltip:Show()
     end)
@@ -140,6 +138,31 @@ local function create()
 end
 
 function Target.Button() return button end
+
+---Sits on top of `guide` (the guide's frame), as wide as it; nil puts it back where you left it.
+---Out of combat only (it's a secure frame). Placed by screen position, not anchored, so the guide
+---itself stays free to change during a fight.
+function Target.Dock(guide)
+    if not frame or inCombat() then return end
+    frame:ClearAllPoints()
+    local left, top = guide and guide.GetLeft and guide:GetLeft(), guide and guide.GetTop and guide:GetTop()
+    if guide and type(left) == "number" and type(top) == "number" then
+        local scale = (guide.GetEffectiveScale and guide:GetEffectiveScale() or 1) / (frame.GetEffectiveScale and frame:GetEffectiveScale() or 1)
+        frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * scale, top * scale + 4)
+        local w = guide.GetWidth and guide:GetWidth()
+        if type(w) == "number" then frame:SetWidth(w * scale) end
+        frame.docked = true
+    else
+        frame.docked = nil
+        frame:SetWidth(220)
+        local p = ns.settings.targetPoint
+        if type(p) == "table" and p[1] then
+            frame:SetPoint(p[1], UIParent, p[2] or p[1], p[3] or 0, p[4] or 0)
+        else
+            frame:SetPoint("TOP", UIParent, "TOP", 0, -140)
+        end
+    end
+end
 
 ---Shows or hides the button (the setting); deferred to after a fight.
 function Target.Show(show)

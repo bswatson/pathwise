@@ -191,6 +191,10 @@ local function build()
     place(title, 24)
     note("Plans the quests you can actually do, in the order that saves the most travel. Every change re-plans.")
     note("|cff808080Version " .. tostring(ns.VERSION) .. "|r")
+    button("Open Pathwise's own settings", 220, function()
+        if ns.UI then ns.UI.ShowTab("settings") end
+        if HideUIPanel and SettingsPanel then HideUIPanel(SettingsPanel) end
+    end)
 
     header("Suggestions")
     slider("maxDetour", "Most extra travel for one suggested quest",
@@ -223,6 +227,8 @@ local function build()
         "Adds a stop at a flight master you don't know yet when it's close to your route.")
     slider("flightPathDetour", "Most extra walking to learn a flight path",
         "How far out of the way Pathwise sends you for a new flight path.", 0, 1000, 50, " yd")
+    check("guideShown", "Show the guide",
+        "The small panel with your next stop and what to do there, on screen while you play.")
     check("targetButton", "Show a button that targets your next stop's NPC or mobs",
         "Click it, or bind a key to it under Key Bindings > AddOns > Pathwise. It targets the quest giver, the NPC "
             .. "to hand in to, or the mobs to kill, whichever is nearby.")
