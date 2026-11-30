@@ -1,6 +1,7 @@
 -- Pathwise: hands your route to the addons that draw the way there.
 --
--- Shortest Path Forever: when you click a stop, Pathwise hands it the route from there on. While it is
+-- Shortest Path Forever: when you click a stop, Pathwise hands it the route from there on. Each stop is
+-- held: reaching it doesn't move guidance on, finishing what's there does (the next plan drops it). While it is
 -- guiding that route, every new plan is handed over again, so the route always matches the plan: stops
 -- the plan adds (a follow-up quest you'll pick up on the way, a quest that just became doable) join it,
 -- and stops it drops leave it. Shortest Path Forever keeps its place when nothing really moved. When you
@@ -47,6 +48,7 @@ local sentKey           -- what was last handed over, so an unchanged plan isn't
 local anchorId          -- the first step of the stop you clicked, when it wasn't stop 1: guidance starts there
 
 Waypoint.MAX_ROUTE = 64 -- the most stops Shortest Path Forever takes in one route
+Waypoint.HOLD_RADIUS = 60 -- yards: within this of a stop you're there (when the game has no quest area for it)
 
 ---The plan's stops from `first` on (the whole route, up to MAX_ROUTE), as Shortest Path Forever takes them.
 function Waypoint.Route(stops, first)
@@ -63,7 +65,11 @@ function Waypoint.Route(stops, first)
         end
         -- No quests (a flight master, a dungeon entrance): no list at all. Shortest Path Forever refuses
         -- the whole route over one empty list.
-        route[#route + 1] = {map = map, x = x, y = y, title = Waypoint.Title(s), questIDs = #questIDs > 0 and questIDs or nil}
+        -- hold: Shortest Path Forever stays on a stop when you reach it, instead of moving on as soon as you
+        -- touch it. Pathwise moves it on: once the stop's work is done the plan drops it, and the new route
+        -- is handed over. Inside the stop's quest area its guidance pauses while you work.
+        route[#route + 1] = {map = map, x = x, y = y, title = Waypoint.Title(s), questIDs = #questIDs > 0 and questIDs or nil,
+            hold = true, radius = Waypoint.HOLD_RADIUS}
     end
     return route
 end

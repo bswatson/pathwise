@@ -223,6 +223,8 @@ ShortestPathForever = {API = {
         for _, st in ipairs(stops) do
             if type(st.map) ~= "number" or not st.x or st.x < 0 or st.x > 1 or not st.y or st.y < 0 or st.y > 1 then return false end
             if st.questIDs ~= nil and (type(st.questIDs) ~= "table" or #st.questIDs < 1) then return false end
+            if st.hold ~= nil and type(st.hold) ~= "boolean" then return false end
+            if st.radius ~= nil and (type(st.radius) ~= "number" or st.radius < 0) then return false end
         end
         guided = {owner = owner, stops = stops, options = options}; sends = sends + 1; guidedStop, guideEnded = 1, nil
         return true
@@ -390,6 +392,8 @@ do
         and guided.stops[1].questIDs[1] == 11 and guided.stops[1].title:find("Pick up: A", 1, true),
         "clicking a stop hands the route over, with each stop's quests")
     check(guided.options and guided.options.fadeLaterLegs == false, "asking for the whole route drawn at full strength")
+    check(guided.stops[1].hold == true and guided.stops[1].radius,
+        "each stop is held: guidance moves on when the work there is done, not when you reach it")
     -- A stop with no quest (a dungeon entrance, a flight master) mustn't make it refuse the route.
     local withDungeon = {stops = {stopAt(0.1, "A", 11), {loc = plan.stops[1].loc, map = 1414, x = 0.3, y = 0.5,
         steps = {{task = {kind = "dungeon", name = "Razorfen Kraul"}}}}}}
