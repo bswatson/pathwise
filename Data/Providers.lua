@@ -282,10 +282,22 @@ end
 ---Hands the plan's stops to Shortest Path Forever, which guides you through them in order.
 ---@param stops table[] {map, x, y, title, questIDs?}
 ---@return boolean started
+-- The whole route drawn at full strength on the world map: since Shortest Path Forever 1.50 the legs
+-- past the next stop are drawn faded unless asked, which reads as a path to the first stop only.
+local ROUTE_OPTIONS = {fadeLaterLegs = false}
+
 function Providers.Guide(stops)
     local api = spf()
     if not api or type(api.NavigateRoute) ~= "function" or #stops == 0 then return false end
-    local ok, started = pcall(api.NavigateRoute, OWNER, stops)
+    local ok, started = pcall(api.NavigateRoute, OWNER, stops, ROUTE_OPTIONS)
+    if not (ok and started == true) then
+        -- An older Shortest Path Forever that doesn't know the option.
+        ok, started = pcall(api.NavigateRoute, OWNER, stops)
+    end
+    if ns.Debug and ns.Debug.LogEvent then
+        ns.Debug.LogEvent("guide", string.format("%d stops to Shortest Path Forever: %s", #stops,
+            ok and started == true and "started" or ("refused (" .. tostring(started) .. ")")))
+    end
     return ok and started == true
 end
 
