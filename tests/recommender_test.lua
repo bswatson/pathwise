@@ -1640,6 +1640,23 @@ do
         "its quest, then its entrance, then the rest (" .. got .. ")")
 end
 
+print("A dungeon quest given out inside the dungeon is picked up during the run, not before")
+do
+    local inside = P(500, 0); inside.dungeon = 796
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [1051] = {name = "Vorrel's Revenge", level = 33, starter = {inside}, finisher = {P(600, 0)}},
+    }}
+    ns.Source = fakeSource(world)
+    ns.Source.DungeonEntrances = function() return {P(500, 0)} end
+    local tasks = Rec.BuildTasks({}, world.player, 38, settings({followUpDepth = 0}),
+        {{questId = 1051, dungeon = "Scarlet Monastery: Graveyard"}}, {areaId = 796, name = "Scarlet Monastery: Graveyard"})
+    local t = byId(tasks)
+    check(t["1051:pickup"] == nil, "no stop to pick it up before the run")
+    local run = t["dungeon:796"]
+    check(run and run.inside and run.inside[1] == "Vorrel's Revenge" and #run.after == 0,
+        "the run says it's picked up inside, and doesn't wait for it")
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

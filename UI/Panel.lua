@@ -391,6 +391,7 @@ local function stepTooltip(step)
         tip[#tip + 1] = "The dungeon at your level to run next: its quests are picked up on the way here."
         for _, q in ipairs(t.dungeon.inLog) do tip[#tip + 1] = c("green", "In your log: ") .. questName(q.name, q.level) end
         for _, q in ipairs(t.dungeon.available) do tip[#tip + 1] = c("blue", "Picked up on the way: ") .. questName(q.name, q.level) end
+        for _, name in ipairs(t.inside or {}) do tip[#tip + 1] = c("blue", "Picked up inside: ") .. name end
         if t.dungeon.lastChance then tip[#tip + 1] = c("warn", "You're at the top of its level range: run it soon.") end
         tip[#tip + 1] = "Use Find group when you're close. "
             .. (ns.Providers.HasJournal and ns.Providers.HasJournal() and "Click for its page in the Dungeon Journal."
@@ -495,6 +496,7 @@ local function addStep(step, stop)
         local n = #d.inLog + #d.available
         spec.icon, spec.iconSize = d.icon or ICON.dungeon, 14
         spec.text = c("tag", "Run " .. t.name) .. c("grey", string.format("  %d quest%s", n, n == 1 and "" or "s"))
+            .. (t.inside and c("blue", string.format("  +%d to pick up inside", #t.inside)) or "")
         spec.actions = {{"Find group", openGroupFinder}}
         -- Its page in the Dungeon Journal (its quests, bosses and loot); the map at its entrance without one.
         local name = t.name

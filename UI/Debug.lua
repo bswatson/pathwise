@@ -51,6 +51,7 @@ local function stepText(step)
     if t.candidates then bits[#bits + 1] = "{" .. #t.candidates .. " places}" end
     if t.offRoute then bits[#bits + 1] = "{off route: " .. table.concat(t.offRoute, "; ") .. "}" end
     if t.leadsAway then bits[#bits + 1] = "{leads away}" end
+    if t.inside then bits[#bits + 1] = "{picked up inside: " .. table.concat(t.inside, ", ") .. "}" end
     return table.concat(bits, " ")
 end
 

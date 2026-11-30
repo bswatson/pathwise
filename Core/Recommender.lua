@@ -602,10 +602,22 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
     end
     -- Quests worth picking up become part of the route, like follow-ups: pick up, do, hand in.
     -- Dungeon quests are only picked up: their work is the dungeon run.
-    local dungeonPickups = {}
+    local dungeonPickups, insidePickups = {}, {}
+    local function allInside(questId)
+        local pts = src.StarterPoints(questId) or {}
+        if #pts == 0 then return false end
+        for _, p in ipairs(pts) do if not p.dungeon then return false end end
+        return true
+    end
     for _, s in ipairs(extra or {}) do
         ns.Yield()
         local before = #tasks
+        if s.dungeon and allInside(s.questId) then
+            -- Its giver is inside the dungeon (Vorrel Sengutz, in the Graveyard): you pick it up during
+            -- the run, not on the way.
+            insidePickups[#insidePickups + 1] = src.QuestName(s.questId)
+            ctx.projected[s.questId] = true
+        end
         local pickupOnly = s.dungeon ~= nil or s.later
             or (s.attunement ~= nil and not Rec.CanComplete(s.questId, level, settings))
         addProjected(tasks, ctx, s.questId, nil, nil, 1, pickupOnly)
@@ -622,6 +634,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
             tasks[#tasks + 1] = {
                 id = "dungeon:" .. target.areaId, kind = "dungeon", name = target.name, dungeon = target,
                 candidates = entrances, after = dungeonPickups, projected = true,
+                inside = #insidePickups > 0 and insidePickups or nil,
             }
         end
     end
