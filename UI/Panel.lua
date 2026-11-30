@@ -1280,6 +1280,7 @@ function UI.Create()
         if frame.SetResizeBounds then frame:SetResizeBounds(WIDTH, 360, WIDTH, 1400)
         elseif frame.SetMinResize then frame:SetMinResize(WIDTH, 360); frame:SetMaxResize(WIDTH, 1400) end
         local grip = CreateFrame("Button", nil, frame)
+        frame.grip = grip
         grip:SetSize(16, 16)
         grip:SetPoint("BOTTOMRIGHT", -4, 4)
         grip:SetFrameLevel((frame:GetFrameLevel() or 0) + 10)
@@ -1288,8 +1289,17 @@ function UI.Create()
             grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
             grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
         end
-        grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+        -- The window holds secure buttons, so it can't be moved or resized during a fight; a drag that runs
+        -- into one ends when the fight does (PLAYER_REGEN_ENABLED below).
+        grip:SetScript("OnMouseDown", function()
+            if InCombatLockdown and InCombatLockdown() then return end
+            frame.sizing = true
+            frame:StartSizing("BOTTOMRIGHT")
+        end)
         grip:SetScript("OnMouseUp", function()
+            if not frame.sizing then return end
+            if InCombatLockdown and InCombatLockdown() then frame.stopPending = true return end
+            frame.sizing = nil
             frame:StopMovingOrSizing()
             ns.settings.height = math.floor(frame:GetHeight() + 0.5)
             local point, _, relPoint, x, y_ = frame:GetPoint()
@@ -1301,8 +1311,15 @@ function UI.Create()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStart", function(self)
+        if InCombatLockdown and InCombatLockdown() then return end
+        self.moving = true
+        self:StartMoving()
+    end)
     frame:SetScript("OnDragStop", function(self)
+        if not self.moving then return end
+        if InCombatLockdown and InCombatLockdown() then self.stopPending = true return end
+        self.moving = nil
         self:StopMovingOrSizing()
         local point, _, relPoint, x, y_ = self:GetPoint()
         ns.settings.point = {point, relPoint, x, y_}
@@ -1312,7 +1329,15 @@ function UI.Create()
         if event == "UNIT_PORTRAIT_UPDATE" then
             local portrait = part(self.portrait) or (part(self.PortraitContainer) and part(self.PortraitContainer.portrait))
             if portrait and SetPortraitTexture then SetPortraitTexture(portrait, "player") end
-        elseif pendingPlan then
+            return
+        end
+        -- The fight is over: finish a move or resize it interrupted, and show the plan it held back.
+        if self.stopPending then
+            self.stopPending = nil
+            if self.sizing and self.grip then self.grip:GetScript("OnMouseUp")(self.grip)
+            elseif self.moving then self:GetScript("OnDragStop")(self) end
+        end
+        if pendingPlan then
             UI.Render(pendingPlan)
         end
     end))

@@ -528,12 +528,14 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         local who, what = tostring(arg1), tostring(arg2)
         local text = string.format("%s: %s tried %s%s", event == "ADDON_ACTION_BLOCKED" and "blocked" or "forbidden",
             who, what, InCombatLockdown and InCombatLockdown() and " (in combat)" or "")
-        ns.LogError("interface action", text, debugstack and debugstack(2, 8, 0) or "")
+        -- Only Pathwise's own go in /pw errors; another addon's is named once in chat and noted in the debug log.
+        if who == "Pathwise" then ns.LogError("interface action", text, debugstack and debugstack(2, 8, 0) or "") end
         if ns.Debug then ns.Debug.LogEvent("interface action", text) end
         local key = who .. ":" .. what
         if not blockedSeen[key] then
             blockedSeen[key] = true
-            print("\"Interface action failed\" came from " .. who .. " (" .. what .. "). /pw errors keeps the details.")
+            print("\"Interface action failed\" came from " .. who .. " (" .. what .. ")."
+                .. (who == "Pathwise" and " /pw errors keeps the details." or " That's not Pathwise."))
         end
         return
     end

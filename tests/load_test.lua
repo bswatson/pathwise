@@ -867,8 +867,12 @@ do
     onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "SomeAddon", "CastSpellByName()")
     local said = table.concat(chat, "\n", before + 1)
     local _, count = said:gsub("came from SomeAddon", "")
-    check(count == 1 and ns.ErrorText():find("SomeAddon tried CastSpellByName()", 1, true),
-        "a blocked interface action names the addon, once in chat and in /pw errors")
+    check(count == 1 and said:find("not Pathwise", 1, true) and not ns.ErrorText():find("SomeAddon", 1, true),
+        "another addon's blocked action is named once in chat, and kept out of /pw errors")
+    onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "Pathwise", "PathwiseFrame:StopMovingOrSizing()")
+    check(ns.ErrorText():find("Pathwise tried PathwiseFrame:StopMovingOrSizing()", 1, true),
+        "Pathwise's own goes in /pw errors")
+    ns.ClearErrors()
     ns.ClearErrors()
 end
 
