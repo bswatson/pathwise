@@ -1584,6 +1584,15 @@ do
     Rec.ClearZoneLevels()
 end
 
+print("A hand-in back here after work on another continent is listed after that trip")
+do
+    local function step(id, x, inst) return {task = {id = id, kind = "turnin"}, loc = P(x, 0, nil, inst)} end
+    local plan = {player = P(0, 0, nil, 1), route = {step("a", 100, 1), step("badlands", 500, 0), step("crown", 10, 1)}}
+    Rec.GroupStops(plan, settings({stopRadius = 90}))
+    check(#plan.stops == 1 and #plan.elsewhere == 2 and plan.elsewhere[2].steps[1].task.id == "crown",
+        "the Badlands trip and the hand-in after it are both 'then another continent'")
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

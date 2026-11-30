@@ -669,9 +669,11 @@ end
 -- Geo.CROSS_CONTINENT_COST); they're listed apart and left out of the travel total.
 function Rec.GroupStops(plan, settings)
     local stops = Planner.GroupIntoStops(plan.route, settings.stopRadius)
+    -- Everything from the first stop on another continent on is listed apart: a hand-in back here after
+    -- work over there (A Conqueror's Crown, its crown from the Badlands) comes after that trip, not before.
     local here, elsewhere = {}, {}
     for _, stop in ipairs(stops) do
-        if stop.loc.inst == plan.player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
+        if #elsewhere == 0 and stop.loc.inst == plan.player.inst then here[#here + 1] = stop else elsewhere[#elsewhere + 1] = stop end
     end
     plan.stops, plan.elsewhere = here, elsewhere
     plan.travel = Planner.RouteCost(plan.player, here)

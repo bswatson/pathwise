@@ -681,6 +681,10 @@ local known = ns.Flights.KnownNodes()
 check(#known == 2 and known[1].name == "Camp A" and known[2].x == 900, "flight paths you know are recorded as world points")
 check(ns.Flights.Knows({x = 440, y = 610, inst = 0}) == true, "a flight master next to a path you know: known")
 check(ns.Flights.Knows({x = 100, y = 120, inst = 0}) == false, "next to one the flight map shows you don't have: not known")
+check(ns.Flights.Knows({x = 400, y = 850, inst = 0}) == true,
+    "a flight master a few hundred yards from its node on the flight map (Ratchet's), clearly the nearest: known")
+check(ns.Flights.Knows({x = 650, y = 600, inst = 0}) == nil or ns.Flights.Knows({x = 650, y = 600, inst = 0}) == false,
+    "halfway between two nodes: not taken as either")
 check(ns.Flights.Knows({x = 100, y = 120, inst = 1}) == nil, "on a continent whose flight map you haven't seen: can't tell")
 C_TaxiMap = {GetTaxiNodesForMap = function() return {{position = {x = 0.7, y = 0.3}, state = 1, name = "Every FP"}} end}
 check(ns.Flights.Knows({x = 700, y = 300, inst = 0}) ~= true, "the game map calling a flight point reachable doesn't mean you know it")

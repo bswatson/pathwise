@@ -475,6 +475,8 @@ local function dropsFrom(t)
     return c("grey", "  from " .. names[1] .. (names[2] and (", " .. names[2]) or "") .. more)
 end
 
+local VERB_TEXT = {pickup = "pick up", turnin = "hand in", objective = "do", dungeon = "run", flightpath = "learn the flight path"}
+
 local function addStep(step, stop)
     local t = step.task
     local questId, areaId = t.questId, stop.loc.areaId
@@ -751,7 +753,15 @@ local function renderPlan(plan)
             local z = ns.Source.ZoneName(stop.loc.areaId)
             if not seen[z] then seen[z] = true; zones[#zones + 1] = z end
         end
-        addRow({text = c("grey", "On another continent: " .. table.concat(zones, ", ")), indent = 1})
+        local tip = {"After this route: a trip to another continent"}
+        for _, stop in ipairs(plan.elsewhere) do
+            for _, step in ipairs(stop.steps) do
+                local t = step.task
+                tip[#tip + 1] = string.format("%s: %s %s", ns.Source.ZoneName(stop.loc.areaId), VERB_TEXT[t.kind] or t.kind,
+                    tostring(t.text or t.name))
+            end
+        end
+        addRow({text = c("grey", "Then another continent: " .. table.concat(zones, ", ")), indent = 1, tooltip = tip})
     end
     if not ns.Recommender.zoneIndex then
         addRow({text = c("grey", "Reading the quest database: quests worth picking up will join the plan shortly."), indent = 1})

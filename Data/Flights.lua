@@ -58,17 +58,29 @@ function Flights.Count()
 end
 
 local KNOWN_NEAR = 150 -- yards between a flight master and the flight path node it serves
+local KNOWN_FAR = 600  -- ... at most, when that node is clearly the nearest
 
 ---Do you know the flight path a flight master at `point` serves? true or false when Pathwise can
 ---tell (from the flight map you opened, or the game's map of flight points), nil when it can't.
 function Flights.Knows(point)
-    local seenHere = false
+    -- The flight map's node nearest the flight master is the one it serves. Node positions on the
+    -- continent's flight map can sit a few hundred yards from the NPC (Ratchet's), so the nearest one
+    -- counts as long as it's clearly nearer than any other.
+    local seenHere, best, bestD, secondD = false, nil, nil, nil
     for _, n in pairs(store()) do
         local p = ns.Source.MapToWorld(n.map, n.x, n.y)
         if p and p.inst == point.inst then
             seenHere = true
-            if ns.Geo.Straight(p, point) <= KNOWN_NEAR then return n.known and true or false end
+            local d = ns.Geo.Straight(p, point)
+            if not bestD or d < bestD then
+                best, bestD, secondD = n, d, bestD
+            elseif not secondD or d < secondD then
+                secondD = d
+            end
         end
+    end
+    if best and (bestD <= KNOWN_NEAR or (bestD <= KNOWN_FAR and (not secondD or secondD >= 2 * bestD))) then
+        return best.known and true or false
     end
     -- The game's own list of flight points on the continent map: it can say you don't know one.
     if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
