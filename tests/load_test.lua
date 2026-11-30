@@ -214,7 +214,19 @@ local guided, guidedStop, guideEnded, sends = nil, nil, nil, 0
 ShortestPathForever = {API = {
     version = 2,
     Estimate = function(fromMap, _, _, toMap) return fromMap == "player" and 42 or 95 end,
-    NavigateRoute = function(owner, stops) guided = {owner = owner, stops = stops}; sends = sends + 1; guidedStop, guideEnded = 1, nil; return true end,
+    NavigateRoute = function(owner, stops, options)
+        -- As strict as the real one (Core/APIStops.lua, APIInput.lua): one bad stop refuses the whole route.
+        for k in pairs(options or {}) do
+            if not ({policy = 1, stopMarkers = 1, fadeLaterLegs = 1, tourLine = 1, loop = 1})[k] then return nil, "invalid" end
+        end
+        if #stops < 1 or #stops > 64 then return false end
+        for _, st in ipairs(stops) do
+            if type(st.map) ~= "number" or not st.x or st.x < 0 or st.x > 1 or not st.y or st.y < 0 or st.y > 1 then return false end
+            if st.questIDs ~= nil and (type(st.questIDs) ~= "table" or #st.questIDs < 1) then return false end
+        end
+        guided = {owner = owner, stops = stops, options = options}; sends = sends + 1; guidedStop, guideEnded = 1, nil
+        return true
+    end,
     CurrentStop = function(owner) if owner == "Pathwise" and guidedStop then return guidedStop end return nil, "none" end,
     Ended = function() if guideEnded then return guideEnded, 0 end return nil, "none" end,
 }}
@@ -377,6 +389,14 @@ do
     check(ns.Waypoint.Guide(planA.stops, 1) and sends == 1 and guided.owner == "Pathwise" and #guided.stops == 2
         and guided.stops[1].questIDs[1] == 11 and guided.stops[1].title:find("Pick up: A", 1, true),
         "clicking a stop hands the route over, with each stop's quests")
+    check(guided.options and guided.options.fadeLaterLegs == false, "asking for the whole route drawn at full strength")
+    -- A stop with no quest (a dungeon entrance, a flight master) mustn't make it refuse the route.
+    local withDungeon = {stops = {stopAt(0.1, "A", 11), {loc = plan.stops[1].loc, map = 1414, x = 0.3, y = 0.5,
+        steps = {{task = {kind = "dungeon", name = "Razorfen Kraul"}}}}}}
+    check(ns.Waypoint.Guide(withDungeon.stops, 1) and #guided.stops == 2 and guided.stops[2].questIDs == nil,
+        "a route ending at a dungeon entrance is taken whole")
+    ns.Waypoint.Guide(planA.stops, 1)
+    sends = 1 -- back to guiding plan A, as if that were the first hand-over
     ns.Waypoint.Update(planA)
     check(sends == 1, "an unchanged plan isn't handed over again")
     local planB = {stops = {stopAt(0.1, "A", 11), stopAt(0.15, "New on the way", 13), stopAt(0.2, "B", 12)}}

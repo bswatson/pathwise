@@ -61,7 +61,9 @@ function Waypoint.Route(stops, first)
             local id = step.task.questId
             if id and not seen[id] then seen[id] = true; questIDs[#questIDs + 1] = id end
         end
-        route[#route + 1] = {map = map, x = x, y = y, title = Waypoint.Title(s), questIDs = questIDs}
+        -- No quests (a flight master, a dungeon entrance): no list at all. Shortest Path Forever refuses
+        -- the whole route over one empty list.
+        route[#route + 1] = {map = map, x = x, y = y, title = Waypoint.Title(s), questIDs = #questIDs > 0 and questIDs or nil}
     end
     return route
 end
@@ -69,7 +71,7 @@ end
 local function routeKey(route)
     local parts = {}
     for i, p in ipairs(route) do
-        parts[i] = string.format("%d:%.3f:%.3f:%s:%s", p.map, p.x, p.y, p.title, table.concat(p.questIDs, ","))
+        parts[i] = string.format("%d:%.3f:%.3f:%s:%s", p.map, p.x, p.y, p.title, table.concat(p.questIDs or {}, ","))
     end
     return table.concat(parts, "|")
 end
