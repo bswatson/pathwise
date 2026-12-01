@@ -213,50 +213,60 @@ end
 ---(JudgeObjective's `via`), else where its mobs and objects are.
 ---`questId`: buy it on the continent where the quest is handed in, when you can (Liferoot for
 ---Cyclonian from Undercity's auction house, not a trip to Thunder Bluff while you're in Desolace).
--- Where an item really comes from. Questie lists every mob that has ever dropped it: the Drywhisker
--- kobolds drop all three of Essence of the Exile's charms (rarely), while each charm's own Exile
--- drops it for sure. So when a quest asks for several items and some mobs drop all of them while
--- others drop just one, the ones that drop just this one are where to go; otherwise, with drop
--- rates known, mobs far below the best rate are left out.
+-- Where an item really comes from. Questie lists every mob that has ever dropped it, so the drop
+-- rates decide: a mob whose rate is under MAIN_DROP_SHARE of the best mob's is left out (a 3% drop
+-- next to a 40% one isn't where to go). Without rates, a quest that asks for several items gives a
+-- hint: mobs that drop all of them (the Drywhisker kobolds, for Essence of the Exile's three charms)
+-- are incidental, and the mob that drops just this one (each charm's own Exile) is where to go.
+Rec.MAIN_DROP_SHARE = 0.3
+
 local mainDropsCache, mainPointsCache = {}, {}
+---The mobs to farm for an item objective, or nil to use them all. Also returns how it decided
+---("rates" or "only this item") and the mobs it left out, for the debug text.
 function Rec.MainDrops(need, questId)
     if not need or need.kind ~= "item" or not need.drops or #need.drops < 2 then return nil end
     local key = tostring(questId) .. ":" .. tostring(need.itemId)
-    local v = mainDropsCache[key]
-    if v ~= nil then return v or nil end
-    local src = S()
-    local counts, items = {}, 0
-    for _, other in ipairs(questId and src.NeedsFromDB and src.NeedsFromDB(questId) or {}) do
-        if other.kind == "item" and other.drops then
-            items = items + 1
-            for _, m in ipairs(other.drops) do counts[m.id] = (counts[m.id] or 0) + 1 end
+    local cached = mainDropsCache[key]
+    if cached then return cached.main, cached.how, cached.left end
+    local main, how, left
+    -- Drop rates first.
+    local best, rated = 0, 0
+    for _, m in ipairs(need.drops) do
+        local r = need.dropRates and need.dropRates[m.id]
+        if r then
+            rated = rated + 1
+            if r > best then best = r end
         end
     end
-    local dedicated, generic = {}, false
-    if items >= 2 then
+    if best > 0 then
+        local keep, out = {}, {}
         for _, m in ipairs(need.drops) do
-            if (counts[m.id] or 1) == 1 then dedicated[#dedicated + 1] = m else generic = true end
+            local r = need.dropRates[m.id]
+            if r and r >= best * Rec.MAIN_DROP_SHARE then keep[#keep + 1] = m
+            elseif r then out[#out + 1] = m end
+            -- A mob with no known rate stays out once others have rates: it can't be shown to be better.
         end
-    end
-    if generic and #dedicated > 0 then
-        v = dedicated
+        if #keep > 0 and #keep < #need.drops then main, how, left = keep, "rates", out end
     else
-        local best = 0
-        for _, m in ipairs(need.drops) do
-            local r = need.dropRates and need.dropRates[m.id]
-            if r and r > best then best = r end
-        end
-        if best > 0 then
-            local keep = {}
-            for _, m in ipairs(need.drops) do
-                local r = need.dropRates[m.id]
-                if r and r >= best * 0.3 then keep[#keep + 1] = m end
+        -- No rates: the "drops just this one" hint.
+        local src = S()
+        local counts, items = {}, 0
+        for _, other in ipairs(questId and src.NeedsFromDB and src.NeedsFromDB(questId) or {}) do
+            if other.kind == "item" and other.drops then
+                items = items + 1
+                for _, m in ipairs(other.drops) do counts[m.id] = (counts[m.id] or 0) + 1 end
             end
-            if #keep > 0 and #keep < #need.drops then v = keep end
+        end
+        if items >= 2 then
+            local dedicated, out = {}, {}
+            for _, m in ipairs(need.drops) do
+                if (counts[m.id] or 1) == 1 then dedicated[#dedicated + 1] = m else out[#out + 1] = m end
+            end
+            if #dedicated > 0 and #out > 0 then main, how, left = dedicated, "only this item", out end
         end
     end
-    mainDropsCache[key] = v or false
-    return v
+    mainDropsCache[key] = {main = main, how = how, left = left}
+    return main, how, left
 end
 
 function Rec.ObjectivePoints(verdict, o, questId)

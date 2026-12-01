@@ -1694,8 +1694,15 @@ do
     -- One item, drop rates known: mobs far below the best rate are left out.
     local fish = {kind = "item", itemId = 1, drops = {{id = 1, name = "Murloc"}, {id = 2, name = "Crab"}}, dropRates = {[1] = 40, [2] = 3}}
     world.quests[2] = {name = "Fish", needs = {fish}}
-    local m2 = Rec.MainDrops(fish, 2)
-    check(m2 and #m2 == 1 and m2[1].name == "Murloc", "a 3% drop next to a 40% one isn't where to go")
+    local m2, how, left = Rec.MainDrops(fish, 2)
+    check(m2 and #m2 == 1 and m2[1].name == "Murloc" and how == "rates" and left[1].name == "Crab",
+        "a 3% drop next to a 40% one isn't where to go, and the debug text can say why")
+    -- Rates win over the "drops just this one" hint when they're known.
+    local charmRated = {kind = "item", itemId = 9, drops = {{id = 2572, name = "Drywhisker Kobold"}, {id = 2762, name = "Thundering Exile"}},
+        dropRates = {[2572] = 30, [2762] = 20}}
+    world.quests[3] = {name = "Rated", needs = {charmRated, {kind = "item", itemId = 10, drops = {{id = 2572}}}}}
+    local m3, how3 = Rec.MainDrops(charmRated, 3)
+    check(m3 == nil and how3 == nil, "with rates for both, both stay (20% is within 30% of the best), whatever the hint says")
 end
 
 print("Quests that open up as you level along the route")
