@@ -32,7 +32,7 @@ function Target.NamesFor(stop)
             add(npcs, t.who)
         elseif t.kind == "objective" and t.need and not t.bought then
             local list = (t.need.kind == "kill" or t.need.kind == "talk") and t.need.mobs
-                or (t.need.kind == "item" and t.need.drops) or nil
+                or (t.need.kind == "item" and (t.mainDrops or t.need.drops)) or nil
             for _, m in ipairs(list or {}) do add(t.need.kind == "talk" and npcs or mobs, m.name) end
         end
     end

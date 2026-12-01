@@ -566,7 +566,7 @@ local function dropsFrom(t)
     local need = t.need
     if t.bought or not need or need.kind ~= "item" or not need.drops or #need.drops == 0 then return "" end
     local names, seen = {}, {}
-    for _, m in ipairs(need.drops) do
+    for _, m in ipairs(t.mainDrops or need.drops) do
         if m.name and not seen[m.name] then
             seen[m.name] = true
             names[#names + 1] = m.name

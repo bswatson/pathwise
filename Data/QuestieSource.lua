@@ -300,6 +300,9 @@ local function npcPoints(npcId, out)
     return Source.AddSpawns(DB.Npc.Get(npcId, "spawns"), out)
 end
 
+---World points of an NPC's spawns.
+function Source.NpcPoints(npcId) return npcPoints(npcId, {}) end
+
 local function objectPoints(objectId, out)
     return Source.AddSpawns(DB.Object.Get(objectId, "spawns"), out)
 end

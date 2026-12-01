@@ -1678,6 +1678,26 @@ do
     ns.settings, Rec.DungeonSources, Rec.dungeons = saved, savedSources, savedDungeons
 end
 
+print("An item comes from the mob that drops just it, not the ones that drop everything rarely")
+do
+    local kobold, k2, k3 = {id = 2572, name = "Drywhisker Kobold"}, {id = 2573, name = "Drywhisker Surveyor"}, {id = 2574, name = "Drywhisker Digger"}
+    local function charm(itemId, exile) return {kind = "item", itemId = itemId, drops = {kobold, k2, k3, exile}, dropRates = {}} end
+    local thundering = charm(4480, {id = 2762, name = "Thundering Exile"})
+    local burning = charm(4479, {id = 2760, name = "Burning Exile"})
+    local cresting = charm(4481, {id = 2761, name = "Cresting Exile"})
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {
+        [1714] = {name = "Essence of the Exile", needs = {thundering, burning, cresting}},
+    }}
+    ns.Source = fakeSource(world)
+    local main = Rec.MainDrops(thundering, 1714)
+    check(main and #main == 1 and main[1].name == "Thundering Exile", "Thundering Charm: from the Thundering Exile")
+    -- One item, drop rates known: mobs far below the best rate are left out.
+    local fish = {kind = "item", itemId = 1, drops = {{id = 1, name = "Murloc"}, {id = 2, name = "Crab"}}, dropRates = {[1] = 40, [2] = 3}}
+    world.quests[2] = {name = "Fish", needs = {fish}}
+    local m2 = Rec.MainDrops(fish, 2)
+    check(m2 and #m2 == 1 and m2[1].name == "Murloc", "a 3% drop next to a 40% one isn't where to go")
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

@@ -35,6 +35,8 @@ First public release.
   deciding, and the guide (your next stop, its tasks and progress, the target button) for playing.
 - Never run a dungeon: it's no longer suggested, and its quests and the chains leading to them are
   left out. Bring it back from Goals or the Quest log.
+- An item is looked for where it really drops: the mob that drops just it (each Exile's charm) rather
+  than mobs that drop many quest items rarely, or the best drop rate.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.

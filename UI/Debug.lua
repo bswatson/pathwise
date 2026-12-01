@@ -31,7 +31,7 @@ local function stepText(step)
     if t.text then bits[#bits + 1] = '"' .. t.text .. '"' end
     if t.need and t.need.kind == "item" and t.need.drops and #t.need.drops > 0 and not t.bought then
         local names = {}
-        for i, m in ipairs(t.need.drops) do if i <= 3 then names[#names + 1] = tostring(m.name) end end
+        for i, m in ipairs(t.mainDrops or t.need.drops) do if i <= 3 then names[#names + 1] = tostring(m.name) end end
         bits[#bits + 1] = "(from " .. table.concat(names, ", ") .. ")"
     end
     if t.projected then bits[#bits + 1] = "(not in log yet)" end

@@ -213,12 +213,74 @@ end
 ---(JudgeObjective's `via`), else where its mobs and objects are.
 ---`questId`: buy it on the continent where the quest is handed in, when you can (Liferoot for
 ---Cyclonian from Undercity's auction house, not a trip to Thunder Bluff while you're in Desolace).
+-- Where an item really comes from. Questie lists every mob that has ever dropped it: the Drywhisker
+-- kobolds drop all three of Essence of the Exile's charms (rarely), while each charm's own Exile
+-- drops it for sure. So when a quest asks for several items and some mobs drop all of them while
+-- others drop just one, the ones that drop just this one are where to go; otherwise, with drop
+-- rates known, mobs far below the best rate are left out.
+local mainDropsCache, mainPointsCache = {}, {}
+function Rec.MainDrops(need, questId)
+    if not need or need.kind ~= "item" or not need.drops or #need.drops < 2 then return nil end
+    local key = tostring(questId) .. ":" .. tostring(need.itemId)
+    local v = mainDropsCache[key]
+    if v ~= nil then return v or nil end
+    local src = S()
+    local counts, items = {}, 0
+    for _, other in ipairs(questId and src.NeedsFromDB and src.NeedsFromDB(questId) or {}) do
+        if other.kind == "item" and other.drops then
+            items = items + 1
+            for _, m in ipairs(other.drops) do counts[m.id] = (counts[m.id] or 0) + 1 end
+        end
+    end
+    local dedicated, generic = {}, false
+    if items >= 2 then
+        for _, m in ipairs(need.drops) do
+            if (counts[m.id] or 1) == 1 then dedicated[#dedicated + 1] = m else generic = true end
+        end
+    end
+    if generic and #dedicated > 0 then
+        v = dedicated
+    else
+        local best = 0
+        for _, m in ipairs(need.drops) do
+            local r = need.dropRates and need.dropRates[m.id]
+            if r and r > best then best = r end
+        end
+        if best > 0 then
+            local keep = {}
+            for _, m in ipairs(need.drops) do
+                local r = need.dropRates[m.id]
+                if r and r >= best * 0.3 then keep[#keep + 1] = m end
+            end
+            if #keep > 0 and #keep < #need.drops then v = keep end
+        end
+    end
+    mainDropsCache[key] = v or false
+    return v
+end
+
 function Rec.ObjectivePoints(verdict, o, questId)
     local src = S()
     local points
     if verdict.via == "vendor" and src.VendorPoints then points = src.VendorPoints(o.need)
     elseif verdict.via == "auction" and src.AuctionHouses then points = src.AuctionHouses()
-    else return o.points end
+    else
+        -- An item from mobs: the spawns of the mobs it really comes from (Rec.MainDrops).
+        local main = Rec.MainDrops(o.need, questId)
+        if main and src.NpcPoints then
+            local key = tostring(questId) .. ":" .. tostring(o.need.itemId)
+            local pts = mainPointsCache[key]
+            if not pts then
+                pts = {}
+                for _, m in ipairs(main) do
+                    for _, p in ipairs(src.NpcPoints(m.id)) do pts[#pts + 1] = p end
+                end
+                mainPointsCache[key] = pts -- the same table each time, so clustering is cached too
+            end
+            if #pts > 0 then return pts end
+        end
+        return o.points
+    end
     local finish = questId and src.FinisherPoints(questId)
     local inst = finish and finish[1] and finish[1].inst
     if inst then
@@ -449,6 +511,7 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
                 text = o.text, projected = true, candidates = c, after = after, need = o.need,
                 source = jv and jv.via and (jv.reason .. ", keep it for " .. name) or nil, bought = bought or nil,
                 remaining = wanted - have,
+                mainDrops = Rec.MainDrops(o.need, questId),
                 -- An escort starts the moment you take the quest: nothing can come between.
                 escort = escort or nil, follows = escort and pickupId or nil,
             }
@@ -558,8 +621,10 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                                 need = o.need, remaining = o.remaining,
                                 source = jv.via and jv.reason or nil, -- "buy Liferoot from Kixxle"
                                 bought = (jv.via == "vendor" or jv.via == "auction") or nil,
+                                mainDrops = Rec.MainDrops(o.need, id),
                             }
-                            tasks[#tasks].farm = Rec.FarmInfo(o.need, o.remaining, level, points, tasks[#tasks].bought)
+                            tasks[#tasks].farm = Rec.FarmInfo(o.need, o.remaining, level, points, tasks[#tasks].bought,
+                                tasks[#tasks].mainDrops)
                             deps[#deps + 1] = tid
                         else
                             info.unlocated[#info.unlocated + 1] = {quest = q, objective = o}
@@ -996,9 +1061,9 @@ Rec.FARM_TRAVEL_SLACK = 300   -- yards the route may grow by to farm along the w
 
 ---For an objective's step: whether it's a rare drop to farm along the way, and where its mobs are.
 ---@return table? {perItem = kills per item, camps = {point, ...}}
-function Rec.FarmInfo(need, remaining, level, points, bought)
+function Rec.FarmInfo(need, remaining, level, points, bought, mainDrops)
     if bought or not need or need.kind ~= "item" or not need.drops or #need.drops == 0 then return nil end
-    local _, perItem = Rec.DropSource(need, level)
+    local _, perItem = Rec.DropSource(need, level, mainDrops)
     if not perItem or perItem < Rec.FARM_KILLS_PER_ITEM or (remaining or 1) * perItem < Rec.FARM_MIN_KILLS then
         return nil
     end
@@ -2073,9 +2138,10 @@ end
 ---Which mob to farm for a quest item, and how many kills each item takes: the mob with the best
 ---known drop rate (Questie's drop tables), else the lowest-level one at DROP_KILLS_PER_ITEM.
 ---@return table? mob, number killsPerItem
-function Rec.DropSource(need, level)
+function Rec.DropSource(need, level, drops)
+    drops = drops or need.drops
     local best, bestRate
-    for _, m in ipairs(need.drops or {}) do
+    for _, m in ipairs(drops or {}) do
         local rate = need.dropRates and need.dropRates[m.id]
         if rate and (not bestRate or rate > bestRate or (rate == bestRate and m.maxLevel < best.maxLevel)) then
             best, bestRate = m, rate
@@ -2086,7 +2152,7 @@ function Rec.DropSource(need, level)
         -- kills; cap it.
         return best, math.min(Rec.MAX_KILLS_PER_ITEM, math.max(1, 100 / bestRate))
     end
-    return lowestLevelMob(need.drops, level), Rec.DROP_KILLS_PER_ITEM
+    return lowestLevelMob(drops, level), Rec.DROP_KILLS_PER_ITEM
 end
 Rec.MAX_KILLS_PER_ITEM = 10
 
@@ -2131,7 +2197,7 @@ function Rec.StepXP(t, level, perKill)
         local mob = lowestLevelMob(need.mobs, level)
         return 0, mob and n * Rec.MobXP(mob.maxLevel, level, mob.elite) or 0, n * perKill, n
     elseif need and need.kind == "item" and #need.drops > 0 then
-        local mob, perItem = Rec.DropSource(need, level)
+        local mob, perItem = Rec.DropSource(need, level, t.mainDrops)
         local k = math.ceil(n * perItem)
         return 0, mob and k * Rec.MobXP(mob.maxLevel, level, mob.elite) or 0, k * perKill, k
     end
