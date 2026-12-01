@@ -739,6 +739,7 @@ end
 ---the way to its entrance. nil stops planning one.
 ---Never run a dungeon (`skip` true), or bring it back: it's not suggested, and its quests are left out.
 function ns.SkipDungeon(name, skip)
+    ns.state.busyReason = skip and ("Re-planning without " .. name) or ("Re-planning with " .. name)
     Rec.SkipDungeon(name, skip)
     ns.Print(skip and (name .. ": skipped for good. Its quests won't be planned or suggested. Bring it back from Goals.")
         or (name .. " is back."))
@@ -756,6 +757,7 @@ function ns.IsRun(d)
 end
 
 function ns.SetDungeonFocus(areaId, name)
+    ns.state.busyReason = areaId and ("Planning your run of " .. tostring(name or "the dungeon")) or "Planning without the run"
     ns.settings.dungeonFocus = areaId
     ns.settings.dungeonFocusName = areaId and name or nil
     if areaId then

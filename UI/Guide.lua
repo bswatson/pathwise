@@ -250,6 +250,15 @@ function Guide.Dock()
     end
 end
 
+---While a re-plan runs: says so in the header, and dims the stop until the new plan is in.
+function Guide.SetBusy(busy)
+    if not frame then return end
+    frame.busy = busy and true or nil
+    frame.body:SetAlpha(busy and 0.45 or 1)
+    if busy then frame.levelText:SetText(T("blue", ns.state.busyReason or "Re-planning..."))
+    else Guide.Update(lastPlan) end
+end
+
 ---Draws the guide for a plan (after every re-plan, in and out of combat).
 function Guide.Update(plan)
     lastPlan = plan or lastPlan

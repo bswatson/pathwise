@@ -1763,6 +1763,38 @@ function UI.Create()
     function refresh:SetText(t) Theme.SetButton(self, t, self.fn) end
     frame.refreshButton = refresh
 
+    -- While a re-plan runs: a pill in the title bar saying so (with the seconds), a bar sliding along
+    -- under the title, and the old plan dimmed until the new one is ready.
+    local busy = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    Theme.Panel(busy, Theme.C.blueBg, Theme.C.blueEdge)
+    busy:SetHeight(22)
+    busy:SetPoint("TOP", frame, "TOP", 0, -7)
+    busy.text = busy:CreateFontString(nil, "OVERLAY")
+    busy.text:SetFontObject(Theme.Font("small"))
+    busy.text:SetPoint("CENTER")
+    busy.slider = Theme.Fill(frame, Theme.C.blue, "OVERLAY")
+    busy.slider:SetHeight(2)
+    busy.slider:SetWidth(120)
+    busy:Hide()
+    busy.slider:Hide()
+    busy.st = {t = 0, since = 0} -- animation time, when it started, why
+    busy.animate = function(self, elapsed)
+        local st = self.st
+        st.t = st.t + (tonumber(elapsed) or 0)
+        local w = frame:GetWidth()
+        if type(w) ~= "number" then return end
+        local span = w - 120
+        local pos = (st.t * 260) % (span * 2)
+        if pos > span then pos = span * 2 - pos end
+        self.slider:ClearAllPoints()
+        self.slider:SetPoint("TOPLEFT", frame, "TOPLEFT", pos, -34)
+        local secs = math.floor((GetTime and GetTime() or 0) - st.since)
+        self.text:SetText((st.reason or "Re-planning your route") .. (secs >= 1 and string.format("  %d s", secs) or "..."))
+        local tw = self.text.GetStringWidth and self.text:GetStringWidth()
+        if type(tw) == "number" then self:SetWidth(tw + 28) end
+    end
+    frame.busy = busy
+
     buildNav()
 
     detail = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -1812,6 +1844,26 @@ function UI.SetBusy(busy)
     local b = frame and frame.refreshButton
     if not b then return end
     b:SetText(busy and "Planning" or "Refresh")
+    local pill = frame.busy
+    if pill then
+        if busy and lastPlan then
+            if not pill:IsShown() then pill.st.since, pill.st.t = (GetTime and GetTime() or 0), 0 end
+            pill.st.reason = ns.state.busyReason
+            pill:Show()
+            pill.slider:Show()
+            pill:SetScript("OnUpdate", pill.animate) -- only while it shows
+            content:SetAlpha(0.45)
+            if detail then detail:SetAlpha(0.6) end
+        else
+            pill:Hide()
+            pill:SetScript("OnUpdate", nil)
+            pill.slider:Hide()
+            content:SetAlpha(1)
+            if detail then detail:SetAlpha(1) end
+            if not busy then ns.state.busyReason = nil end
+        end
+    end
+    if ns.Guide and ns.Guide.SetBusy then ns.Guide.SetBusy(busy) end
     -- No plan yet: the loading message, with the seconds counting up.
     if busy and not lastPlan then
         loadingSince = loadingSince or (GetTime and GetTime() or 0)
