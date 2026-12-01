@@ -870,6 +870,9 @@ do
     check(v.status == "ok" and v.via == "auction" and v.reason:find("Auction House", 1, true),
         "listed on the Auction House: buy it there first, before a vendor (" .. tostring(v.reason) .. ")")
     check(Rec.ObjectivePoints(v, {need = listed, points = {P(1, 1)}})[1].x == 5000, "the stop is the auction house")
+    local eight = Rec.JudgeObjective(listed, 36, s, 8)
+    check(eight.count == 8 and eight.reason:find("buy 8 Liferoot", 1, true) and eight.reason:find("50s each", 1, true),
+        "as many as the quest still needs, with the total and the price each (" .. tostring(eight.reason) .. ")")
     ns.Source.AuctionHouses = function() return {P(5000, 0), P(7000, 0, nil, 1)} end
     ns.Source.FinisherPoints = function() return {P(10, 10, nil, 1)} end
     check(Rec.ObjectivePoints(v, {need = listed}, 1)[1].x == 7000,

@@ -177,13 +177,19 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         local market = M()
         local price = market and market.AuctionPrice(need.itemId)
         local houses = price and S().AuctionHouses and S().AuctionHouses()
+        -- As many as the quest still needs, and what that costs in all.
+        local count = math.max(1, remaining or 1)
         if houses and #houses > 0 then
-            return {status = "ok", via = "auction",
-                reason = string.format("buy %s at the Auction House (about %s)", name, Rec.Money(price))}
+            return {status = "ok", via = "auction", count = count,
+                reason = count > 1
+                    and string.format("buy %d %s at the Auction House (about %s, %s each)", count, name,
+                        Rec.Money(price * count), Rec.Money(price))
+                    or string.format("buy %s at the Auction House (about %s)", name, Rec.Money(price))}
         end
         -- Sold by a vendor of your side: go and buy it (the route goes to the vendor, not the herbs).
         if #need.vendors > 0 then
-            return {status = "ok", via = "vendor", reason = "buy " .. name .. " from " .. tostring(need.vendors[1].name)}
+            return {status = "ok", via = "vendor", count = count,
+                reason = "buy " .. (count > 1 and (count .. " ") or "") .. name .. " from " .. tostring(need.vendors[1].name)}
         end
         if need.containers > 0 then return {status = "ok"} end
         if blocked then fromMobs = fromMobs or blocked end
@@ -497,7 +503,8 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
         local itemId = o.need and o.need.kind == "item" and o.need.itemId
         local have = itemId and Rec.ItemsOwned(itemId) or 0
         local wanted = Rec.ObjectiveCount(questId, o, #objectives)
-        local jv = o.need and o.need.kind == "item" and Rec.JudgeObjective(o.need, ctx.level, ctx.settings) or nil
+        local jv = o.need and o.need.kind == "item"
+            and Rec.JudgeObjective(o.need, ctx.level, ctx.settings, math.max(1, wanted - have)) or nil
         local c = markCamps(candidatesFor(jv and Rec.ObjectivePoints(jv, o, questId) or o.points, anchor), o.need,
             jv and (jv.via == "vendor" or jv.via == "auction"))
         if have >= wanted then
