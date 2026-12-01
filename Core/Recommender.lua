@@ -1328,6 +1328,8 @@ function Rec.SkipState(questId)
     local s = ns.settings
     if not s or not questId then return nil end
     if s.excluded and s.excluded[questId] then return "excluded" end
+    local dungeonQuests = Rec.SkippedDungeonQuests()
+    if dungeonQuests[questId] then return "excluded", nil, dungeonQuests[questId] end
     local sk = s.skipped and s.skipped[questId]
     if sk then
         if sk.untilTime and sk.untilTime > clock() then return "skipped", sk.untilTime end
@@ -1366,11 +1368,56 @@ function Rec.SkippedList()
         if state == "skipped" then out[#out + 1] = {questId = id, name = s.skipped[id].name, state = state, untilTime = untilTime} end
     end
     for id, name in pairs(s.excluded) do out[#out + 1] = {questId = id, name = name, state = "excluded"} end
+    for name in pairs(s.skippedDungeons or {}) do out[#out + 1] = {name = name, state = "dungeon", dungeon = name} end
+    local rank = {skipped = 1, excluded = 2, dungeon = 3}
     table.sort(out, function(a, b)
-        if a.state ~= b.state then return a.state == "skipped" end
+        if a.state ~= b.state then return rank[a.state] < rank[b.state] end
         return tostring(a.name) < tostring(b.name)
     end)
     return out
+end
+
+-- Dungeons you'll never run: the dungeon is no longer suggested or chosen, and its quests (and the
+-- chains that lead to them) are left out like quests you chose never to see.
+local dungeonSkipCache
+local NONE = {}
+
+---Is this dungeon (by name, as the Dungeon Journal or Questie calls it) one you skip?
+function Rec.DungeonSkipped(name)
+    local s = ns.settings
+    return s and s.skippedDungeons and name and s.skippedDungeons[name] == true or false
+end
+
+---questId -> dungeon name, for every quest of a dungeon you skip.
+function Rec.SkippedDungeonQuests()
+    if dungeonSkipCache then return dungeonSkipCache end
+    local s = ns.settings
+    local skipped = s and s.skippedDungeons
+    if not skipped or not next(skipped) then return NONE end
+    if not Rec.dungeons then return NONE end -- the dungeon list isn't read yet: try again next time
+    local set = {}
+    for _, dg in ipairs(Rec.DungeonSources()) do
+        if skipped[dg.name] then
+            for _, id in ipairs(dg.ids or {}) do
+                set[id] = dg.name
+                local info = dg.details and dg.details[id]
+                for _, step in ipairs(info and info.chain or {}) do set[step.id] = dg.name end
+            end
+        end
+    end
+    dungeonSkipCache = set
+    return set
+end
+
+---Skips a dungeon for good (`skip` true) or brings it back.
+function Rec.SkipDungeon(name, skip)
+    local s = ns.settings
+    if not s or not name then return end
+    s.skippedDungeons = s.skippedDungeons or {}
+    s.skippedDungeons[name] = skip and true or nil
+    if s.dungeonFocusName == name then s.dungeonFocus, s.dungeonFocusName = nil, nil end
+    dungeonSkipCache = nil
+    if Rec.ClearCaches then Rec.ClearCaches() end
 end
 
 ---Forgets every quest you chose never to see. Returns how many there were.
@@ -2811,6 +2858,7 @@ function Rec.DungeonOverview(level, settings, rate, player)
                 location = dg.location, journal = dg.journal, attuneId = dg.attuneId,
                 minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,
                 status = level >= dg.minLevel and "now" or "soon", lastChance = level >= dg.maxLevel, quests = {},
+                skipped = Rec.DungeonSkipped(dg.name) or nil,
             }
             if player and rate then
                 if entry.status == "soon" then entry.opensIn = Rec.TimeToLevel(dg.minLevel, rate, player) end
@@ -2882,6 +2930,8 @@ function Rec.DungeonOverview(level, settings, rate, player)
     return out
 end
 
+Rec.DungeonSources = dungeonSources
+
 ---The next dungeon you are not yet high enough for: {name, minLevel}, lowest first.
 function Rec.NextDungeon(level)
     local best
@@ -2906,7 +2956,7 @@ function Rec.DungeonAdvice(level, settings)
     for _, dg in ipairs(dungeonSources()) do
         ns.Yield()
         local ids = dg.ids
-        if level >= dg.minLevel and level <= dg.maxLevel + (dg.slack or 0) then
+        if level >= dg.minLevel and level <= dg.maxLevel + (dg.slack or 0) and not Rec.DungeonSkipped(dg.name) then
             local entry = {
                 areaId = dg.areaId, name = dg.name, entranceAreaId = dg.entranceAreaId, icon = dg.icon,
                 minLevel = dg.minLevel + (dg.slack and Rec.DUNGEON_LEVELS_BELOW or 0), maxLevel = dg.maxLevel,

@@ -131,7 +131,7 @@ function Debug.Text(plan, compact)
     end)
     list("Skipped by you", ns.Recommender.SkippedList(), function(sk)
         return string.format("%s [%s] %s", tostring(sk.name), tostring(sk.questId),
-            sk.state == "excluded" and "never shown" or "for now")
+            sk.state == "dungeon" and "dungeon, never run" or sk.state == "excluded" and "never shown" or "for now")
     end)
     list("Abandon suggestions", info.abandon, function(q)
         return string.format("%s [%s] level %s", tostring(q.name), tostring(q.questId), tostring(q.level))

@@ -33,6 +33,8 @@ First public release.
 - The route is shown whole across continents, with each sea crossing marked, and guided that way.
 - A new look: the planner (Route, Goals, Quest log, Where next, Settings, with a detail pane) for
   deciding, and the guide (your next stop, its tasks and progress, the target button) for playing.
+- Never run a dungeon: it's no longer suggested, and its quests and the chains leading to them are
+  left out. Bring it back from Goals or the Quest log.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.

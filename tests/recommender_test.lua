@@ -1657,6 +1657,27 @@ do
         "the run says it's picked up inside, and doesn't wait for it")
 end
 
+print("A dungeon you'll never run: it isn't chosen, and its quests are left out")
+do
+    local saved, savedSources, savedDungeons = ns.settings, Rec.DungeonSources, Rec.dungeons
+    ns.settings = {}
+    Rec.dungeons = {}
+    Rec.DungeonSources = function()
+        return {{name = "Gnomeregan", ids = {2841, 2904}, details = {[2904] = {chain = {{id = 2903}}}}}}
+    end
+    Rec.SkipDungeon("Gnomeregan", true)
+    check(Rec.DungeonSkipped("Gnomeregan"), "the dungeon is skipped")
+    local state, _, from = Rec.SkipState(2841)
+    check(state == "excluded" and from == "Gnomeregan", "its quests are left out like quests you never want to see")
+    check(Rec.SkipState(2903) == "excluded", "and so is the chain that leads to them")
+    check(Rec.SkipState(1) == nil, "other quests aren't")
+    local list = Rec.SkippedList()
+    check(list[#list] and list[#list].dungeon == "Gnomeregan", "it's listed with the quests you skipped, to bring back")
+    Rec.SkipDungeon("Gnomeregan", false)
+    check(Rec.SkipState(2841) == nil, "bringing it back brings its quests back")
+    ns.settings, Rec.DungeonSources, Rec.dungeons = saved, savedSources, savedDungeons
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

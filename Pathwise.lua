@@ -737,6 +737,15 @@ end
 
 ---Plans a run of a dungeon (its areaId): its quests and the chains that open more are picked up on
 ---the way to its entrance. nil stops planning one.
+---Never run a dungeon (`skip` true), or bring it back: it's not suggested, and its quests are left out.
+function ns.SkipDungeon(name, skip)
+    Rec.SkipDungeon(name, skip)
+    ns.Print(skip and (name .. ": skipped for good. Its quests won't be planned or suggested. Bring it back from Goals.")
+        or (name .. " is back."))
+    rebuildZoneSummary()
+    ns.Refresh(true)
+end
+
 ---Is this dungeon (a Rec.DungeonAdvice or DungeonOverview entry) the run you chose? By name: Scarlet
 ---Monastery's wings share one area.
 function ns.IsRun(d)
@@ -763,7 +772,7 @@ end
 function ns.UnskipQuest(questId)
     if questId == "all" or questId == nil then
         for _, sk in ipairs(Rec.SkippedList()) do
-            if questId == "all" or sk.state == "skipped" then Rec.Unskip(sk.questId) end
+            if sk.questId and (questId == "all" or sk.state == "skipped") then Rec.Unskip(sk.questId) end
         end
     else
         Rec.Unskip(questId)
@@ -852,8 +861,9 @@ SlashCmdList.PATHWISE = function(msg)
             local list = Rec.SkippedList()
             print(#list == 0 and "no quests skipped." or "skipped:")
             for _, sk in ipairs(list) do
-                print(string.format("  %s [%d] %s", tostring(sk.name), sk.questId,
-                    sk.state == "excluded" and "never shown" or "for now"))
+                print(string.format("  %s%s %s", tostring(sk.name), sk.questId and (" [" .. sk.questId .. "]") or "",
+                    sk.state == "dungeon" and "dungeon, never run (bring it back from Goals)"
+                        or sk.state == "excluded" and "never shown" or "for now"))
             end
             print("  /pw skip <quest>, /pw never <quest>, /pw unskip <quest|all>. Or shift-click a quest in the window.")
             return
@@ -862,7 +872,9 @@ SlashCmdList.PATHWISE = function(msg)
         if cmd == "unskip" then
             local list = {}
             for _, sk in ipairs(Rec.SkippedList()) do
-                if tostring(sk.questId) == text or tostring(sk.name):lower():find(text, 1, true) then list[#list + 1] = sk.questId end
+                if sk.questId and (tostring(sk.questId) == text or tostring(sk.name):lower():find(text, 1, true)) then
+                    list[#list + 1] = sk.questId
+                end
             end
             found = list
         end

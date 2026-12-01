@@ -241,7 +241,7 @@ local function build()
     controls[#controls + 1] = {refresh = function()
         local now, never = 0, 0
         for _, sk in ipairs(ns.Recommender.SkippedList()) do
-            if sk.state == "excluded" then never = never + 1 else now = now + 1 end
+            if sk.state == "excluded" then never = never + 1 elseif sk.state == "skipped" then now = now + 1 end
         end
         skipNote:SetText(string.format("Never shown: %d. Skipped for now: %d. Shift-click a quest in the window to skip it.",
             never, now))

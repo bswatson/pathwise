@@ -901,13 +901,17 @@ local function renderLog(plan)
     if #skipped > 0 and section("skipped", "Skipped", #skipped, "left out by you", false) then
         local clockNow = time and time() or 0
         for _, sk in ipairs(skipped) do
-            local questId = sk.questId
-            local when = sk.state == "excluded" and "never shown"
+            local questId, dungeon = sk.questId, sk.dungeon
+            local when = sk.state == "dungeon" and "dungeon, and all its quests"
+                or sk.state == "excluded" and "never shown"
                 or string.format("back in %d min", math.max(1, math.ceil(((sk.untilTime or clockNow) - clockNow) / 60)))
-            addRow({indent = 1, icon = ICON.objective, text = c("white", tostring(sk.name)) .. c("grey", "  " .. when),
-                tooltip = {tostring(sk.name), sk.state == "excluded" and "You chose never to see this quest."
+            addRow({indent = 1, icon = dungeon and ICON.dungeon or ICON.objective, text = c("white", tostring(sk.name)) .. c("grey", "  " .. when),
+                tooltip = {tostring(sk.name), dungeon and "You chose never to run this dungeon: its quests are left out."
+                    or sk.state == "excluded" and "You chose never to see this quest."
                     or "You skipped it for now.", "Bring it back to plan it again."},
-                actions = {{"Bring back", function() ns.UnskipQuest(questId) end}}})
+                actions = {{"Bring back", function()
+                    if dungeon then ns.SkipDungeon(dungeon, false) else ns.UnskipQuest(questId) end
+                end}}})
         end
     end
     if #info.unlocated > 0 then
@@ -1050,7 +1054,12 @@ local function renderDungeons(plan)
     local target = plan.dungeonTarget
     local level = plan.level or 0
     local headed = {}
+    -- Dungeons you skip are listed apart, at the end.
+    local visible, skippedList = {}, {}
     for _, d in ipairs(list) do
+        if d.skipped then skippedList[#skippedList + 1] = d else visible[#visible + 1] = d end
+    end
+    for _, d in ipairs(visible) do
         local key = d.status == "now" and "now" or "soon"
         if not headed[key] then
             headed[key] = true
@@ -1097,6 +1106,14 @@ local function renderDungeons(plan)
             tooltip = {d.name, "Click for its quests and to plan a run."},
             onClick = function() UI.Select({kind = "dungeon", name = d.name}) end,
         })
+    end
+    if #skippedList > 0 and section("skippedDungeons", "Dungeons you skip", #skippedList, "their quests are left out", false) then
+        for _, d in ipairs(skippedList) do
+            local name = d.name
+            addRow({indent = 1, icon = d.icon or ICON.dungeon, iconSize = 16, text = c("dim", name), height = 26,
+                actions = {{"Bring back", function() ns.SkipDungeon(name, false) end}},
+                onClick = function() UI.Select({kind = "dungeon", name = name}) end})
+        end
     end
 end
 
@@ -1521,7 +1538,11 @@ local function renderDetail(plan)
             end
             if d.attuneId then dButton("Attune", "plain", function() ns.Providers.OpenAttune(d.attuneId) end) end
             dButton("Find group", "plain", openGroupFinder)
-            if d.areaId and (d.status == "now" or d.status == nil) then
+            local skippedNow = ns.Recommender.DungeonSkipped(d.name)
+            dButton(skippedNow and "Bring this dungeon back" or "Never run this dungeon", "plain", function()
+                ns.SkipDungeon(d.name, not skippedNow)
+            end)
+            if d.areaId and (d.status == "now" or d.status == nil) and not skippedNow then
                 local areaId = d.areaId
                 dButton(mine and "Stop run" or "Plan run", "run", function() ns.SetDungeonFocus(not mine and areaId or nil, d.name) end)
             end
