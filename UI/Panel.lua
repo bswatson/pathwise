@@ -782,8 +782,10 @@ local function renderStop(stops, i)
         addRow({indent = 1, icon = ICON.flight, text = c("blue", "Cross the sea to " .. ns.Source.ZoneName(stop.loc.areaId)
             .. " (boat or zeppelin)"), tooltip = {"This stop is on another continent.",
             "Shortest Path Forever finds the boat or zeppelin when it guides you there."}})
-    elseif stop.flight and not stop.eta then
-        addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. stop.flight.from.name .. " to " .. stop.flight.to.name)})
+    elseif stop.flight then
+        addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. tostring(stop.flight.from.name) .. " to " .. tostring(stop.flight.to.name)),
+            tooltip = {"Go to the flight master at " .. tostring(stop.flight.from.name) .. " first, and fly to "
+                .. tostring(stop.flight.to.name) .. "."}})
     end
     for _, step in ipairs(stop.steps) do addStep(step, stop) end
     if levelUpAt[i] then

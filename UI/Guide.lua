@@ -306,6 +306,11 @@ function Guide.Update(plan)
         local away = stop.eta or ((stop.travel or 0) / ns.Geo.groundSpeed)
         local there = (stop.workSeconds or 0) > 0 and (" · " .. duration(stop.workSeconds) .. " there") or ""
         line(T("blue", "NOW"), (away < 20 and "here" or (duration(away) .. " away")) .. there, "label", 3)
+        if stop.flight then
+            -- Get there by flight: the flight master comes first, so say so before the place.
+            line(T("blue", "Fly") .. "  " .. T("text", tostring(stop.flight.from.name)) .. T("mute", "  to  ")
+                .. T("text", tostring(stop.flight.to.name)), nil, "body", 3)
+        end
         line(T("text", placeName(stop.loc)), nil, "heading", 6)
         local shown = 0
         for _, step in ipairs(stop.steps) do
@@ -326,7 +331,8 @@ function Guide.Update(plan)
                 line(T("mute", "THEN"), nil, "label", 3)
                 for _, s in ipairs(after) do
                     local t = s.eta or ((s.travel or 0) / ns.Geo.groundSpeed)
-                    line(T("dim", placeName(s.loc)) .. "  " .. T("mute", stopSummary(s)), duration(t), "small", 4)
+                    line((s.flight and T("blue", "Fly ") or "") .. T("dim", placeName(s.loc)) .. "  " .. T("mute", stopSummary(s)),
+                        duration(t), "small", 4)
                 end
             end
         end

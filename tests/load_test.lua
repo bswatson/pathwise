@@ -389,6 +389,11 @@ do
     check(pcall(ns.Guide.Update, plan), "and redraws in combat (it has no secure parts)")
     inCombat = wasCombat
     check(pcall(ns.Guide.Update, {stops = {}}), "with nothing planned it says so")
+    do
+        local flown = {loc = plan.stops[1].loc, steps = plan.stops[1].steps,
+            flight = {from = {name = "Hammerfall, Arathi", map = 1417, mapX = 0.73, mapY = 0.33}, to = {name = "Rog'mar, Riverglades"}}}
+        check(pcall(ns.Guide.Update, {stops = {flown}}), "a stop reached by flight says to fly first")
+    end
     -- Skip stop on a stop with no quest (a trainer) leaves it out until you reload.
     ns.Guide.Update({stops = {{loc = plan.stops[1].loc, steps = {{task = {id = "trainer:1", kind = "trainer", name = "Sorek"}}}}}})
     check(pcall(ns.Guide.SkipStop) and ns.state.skipTrainer == true and ns.state.skippedStops["trainer:1"],

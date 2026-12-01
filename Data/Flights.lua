@@ -39,6 +39,7 @@ function Flights.KnownNodes()
             local p = ns.Source.MapToWorld(n.map, n.x, n.y)
             if p then
                 p.name = n.name
+                p.map, p.mapX, p.mapY = n.map, n.x, n.y -- for a waypoint on it
                 out[#out + 1] = p
             end
         end

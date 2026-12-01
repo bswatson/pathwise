@@ -176,6 +176,12 @@ function Waypoint.UpdateTomTom(plan)
     local map, x, y = mapPoint(stop)
     if not map then return Waypoint.Clear() end
     local title = Waypoint.Title(stop)
+    -- Reached by flight: point at the flight master first (the plan drops the flight once you're in the air).
+    local from = stop.flight and stop.flight.from
+    if from and from.map and from.mapX then
+        map, x, y = from.map, from.mapX, from.mapY
+        title = "Pathwise - Fly: " .. tostring(from.name) .. " to " .. tostring(stop.flight.to and stop.flight.to.name)
+    end
     local key = string.format("%d:%.3f:%.3f:%s", map, x, y, title)
     if current and current.key == key then return end
     Waypoint.Clear()
