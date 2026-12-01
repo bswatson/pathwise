@@ -1716,6 +1716,22 @@ do
     check(Rec.MainDrops(allLow, 5) == nil, "when every mob is that rare, they all stay: it has to come from somewhere")
 end
 
+print("A quest done for another's item reward also goes where the item really drops")
+do
+    local kobold, exile = {id = 2572, name = "Drywhisker Kobold"}, {id = 2762, name = "Thundering Exile"}
+    local charm = {kind = "item", itemId = 4480, name = "Thundering Charm", drops = {kobold, exile}, dropRates = {[2572] = 1, [2762] = 39}}
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {}}
+    ns.Source = fakeSource(world)
+    local savedObj, savedNpc = ns.Source.ObjectivesFromDB, ns.Source.NpcPoints
+    ns.Source.ObjectivesFromDB = function() return {{text = "Thundering Charm", need = charm,
+        points = {P(100, 0), P(105, 0), P(110, 0), P(900, 0)}}} end
+    ns.Source.NpcPoints = function(id) return id == 2762 and {P(900, 0), P(905, 0), P(910, 0)} or {P(100, 0), P(105, 0), P(110, 0)} end
+    local o = ns.Source.ObjectivesFromDB(1714)[1]
+    local pts = Rec.ObjectivePoints({}, o, 1714)
+    check(#pts == 3 and pts[1].x == 900, "only the Exile's spawns: the 1% kobolds are hidden")
+    ns.Source.ObjectivesFromDB, ns.Source.NpcPoints = savedObj, savedNpc
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

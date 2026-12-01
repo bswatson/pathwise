@@ -412,7 +412,8 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
         local objectives = src.ObjectivesFromDB(rq)
         for i, o in ipairs(objectives) do
             local perRun = Rec.ObjectiveCount(rq, o, #objectives)
-            local c = candidatesFor(o.points, ctx.player)
+            -- Where it really drops (Rec.MainDrops), like any other objective.
+            local c = markCamps(candidatesFor(Rec.ObjectivePoints({}, o, rq), ctx.player), o.need)
             -- Charms already in your bags count toward the next run.
             local itemId = o.need and o.need.kind == "item" and o.need.itemId
             local left = perRun * times - (itemId and Rec.ItemsOwned(itemId) or 0)
@@ -421,6 +422,7 @@ local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
                 tasks[#tasks + 1] = {
                     id = tid, kind = "objective", questId = rq, name = name, text = o.text, projected = true,
                     candidates = c, after = pickupId and {pickupId} or nil, need = o.need, remaining = left, source = note,
+                    mainDrops = Rec.MainDrops(o.need, rq),
                 }
                 deps[#deps + 1] = tid
             end
@@ -1605,7 +1607,7 @@ local function estimateDetour(questId, anchors, player, limit)
     if limit and dStart >= limit then return {detour = dStart, startDistance = dStart, areaId = bestStart.areaId} end
     local dObj, objAnchor = 0, nil
     for _, o in ipairs(src.ObjectivesFromDB(questId)) do
-        local c = candidatesFor(o.points, bestStart)
+        local c = candidatesFor(Rec.ObjectivePoints({}, o, questId), bestStart)
         local bestD, bestA
         for _, loc in ipairs(c) do
             local a, d = nearestStop(loc, anchors)
