@@ -219,6 +219,7 @@ end
 -- hint: mobs that drop all of them (the Drywhisker kobolds, for Essence of the Exile's three charms)
 -- are incidental, and the mob that drops just this one (each charm's own Exile) is where to go.
 Rec.MAIN_DROP_SHARE = 0.3
+Rec.MIN_DROP_RATE = 5 -- percent: a mob that drops it less often than this is hidden, unless none does better
 
 local mainDropsCache, mainPointsCache = {}, {}
 ---The mobs to farm for an item objective, or nil to use them all. Also returns how it decided
@@ -240,9 +241,10 @@ function Rec.MainDrops(need, questId)
     end
     if best > 0 then
         local keep, out = {}, {}
+        local floor = math.max(best * Rec.MAIN_DROP_SHARE, math.min(Rec.MIN_DROP_RATE, best))
         for _, m in ipairs(need.drops) do
             local r = need.dropRates[m.id]
-            if r and r >= best * Rec.MAIN_DROP_SHARE then keep[#keep + 1] = m
+            if r and r >= floor then keep[#keep + 1] = m
             elseif r then out[#out + 1] = m end
             -- A mob with no known rate stays out once others have rates: it can't be shown to be better.
         end

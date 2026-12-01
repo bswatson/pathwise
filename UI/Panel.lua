@@ -515,7 +515,10 @@ local function stepTooltip(step)
         tip[#tip + 1] = (t.text or "Objective") .. (t.progress and (" (" .. t.progress .. ")") or "")
         if t.need and t.need.kind == "item" and t.need.drops and #t.need.drops > 0 and not t.bought then
             local names = {}
-            for _, m in ipairs(t.need.drops) do names[#names + 1] = m.name end
+            local rates = t.need.dropRates or {}
+            for _, m in ipairs(t.mainDrops or t.need.drops) do
+                names[#names + 1] = m.name .. (rates[m.id] and string.format(" (%.0f%%)", rates[m.id]) or "")
+            end
             tip[#tip + 1] = "Drops from: " .. table.concat(names, ", ")
         end
         if t.projected and not t.suggested then tip[#tip + 1] = "Part of a follow-up quest you will be offered." end

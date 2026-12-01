@@ -1703,6 +1703,14 @@ do
     world.quests[3] = {name = "Rated", needs = {charmRated, {kind = "item", itemId = 10, drops = {{id = 2572}}}}}
     local m3, how3 = Rec.MainDrops(charmRated, 3)
     check(m3 == nil and how3 == nil, "with rates for both, both stay (20% is within 30% of the best), whatever the hint says")
+    -- A rate too low to bother with is hidden even when it's the only kind of mob nearby... unless none does better.
+    local rare = {kind = "item", itemId = 11, drops = {{id = 1, name = "Kobold"}, {id = 2, name = "Exile"}}, dropRates = {[1] = 4, [2] = 9}}
+    world.quests[4] = {name = "Rare", needs = {rare}}
+    local m4 = Rec.MainDrops(rare, 4)
+    check(m4 and #m4 == 1 and m4[1].name == "Exile", "a 4% drop is hidden next to a 9% one (under 5%)")
+    local allLow = {kind = "item", itemId = 12, drops = {{id = 1, name = "A"}, {id = 2, name = "B"}}, dropRates = {[1] = 2, [2] = 2}}
+    world.quests[5] = {name = "AllLow", needs = {allLow}}
+    check(Rec.MainDrops(allLow, 5) == nil, "when every mob is that rare, they all stay: it has to come from somewhere")
 end
 
 print("Quests that open up as you level along the route")
