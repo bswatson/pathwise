@@ -226,10 +226,25 @@ function Guide.SkipStop()
     local i = Guide.Current(plan)
     local stop = i and plan.stops[i]
     if not stop then return end
-    local seen = {}
+    -- Every quest at the stop for now; a stop with no quest (a trainer, a flight path, a dungeon's
+    -- entrance) is left out until you reload.
+    local seen, any = {}, false
     for _, step in ipairs(stop.steps) do
-        local id = step.task.questId
-        if id and not seen[id] then seen[id] = true; ns.SkipQuest(id, step.task.name, false) end
+        local t = step.task
+        if t.questId and not seen[t.questId] then
+            seen[t.questId] = true
+            any = true
+            ns.SkipQuest(t.questId, t.name, false)
+        elseif not t.questId then
+            ns.state.skippedStops = ns.state.skippedStops or {}
+            ns.state.skippedStops[t.id] = true
+            if t.kind == "trainer" then ns.state.skipTrainer = true end
+            if t.kind == "dungeon" and ns.IsRun and ns.IsRun(t.dungeon) then ns.SetDungeonFocus(nil) end
+        end
+    end
+    if not any then
+        ns.Print("skipped this stop until you reload.")
+        ns.Refresh(true)
     end
 end
 

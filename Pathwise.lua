@@ -189,7 +189,15 @@ local function computePlan(force)
         -- The dungeon to head for (you want to run every one at your level): its quests are picked up
         -- on the way and its entrance is a stop.
         local dungeons = Rec.DungeonAdvice(plan.level, settings)
-        local target = Rec.ChooseDungeon(dungeons, settings.dungeonFocus, settings.dungeonFocusName)
+        -- A dungeon whose stop you skipped (the guide's Skip stop) isn't headed for this session.
+        local candidates = dungeons
+        if ns.state.skippedStops and dungeons then
+            candidates = {}
+            for _, d in ipairs(dungeons) do
+                if not (d.areaId and ns.state.skippedStops["dungeon:" .. d.areaId]) then candidates[#candidates + 1] = d end
+            end
+        end
+        local target = Rec.ChooseDungeon(candidates, settings.dungeonFocus, settings.dungeonFocusName)
         plan.dungeonTarget = target
         local suggestions = Rec.Suggest(plan, settings)
         mark("suggestions")
@@ -239,12 +247,16 @@ local function computePlan(force)
         if not plan.error and settings.learnFlightPaths and Source.FlightMasters then
             local unknown = {}
             for _, fm in ipairs(Source.FlightMasters()) do
-                if fm.loc.inst == plan.player.inst and ns.Flights.Knows(fm.loc) ~= true then unknown[#unknown + 1] = fm end
+                if fm.loc.inst == plan.player.inst and ns.Flights.Knows(fm.loc) ~= true
+                    and not (ns.state.skippedStops and ns.state.skippedStops["fp:" .. fm.id]) then
+                    unknown[#unknown + 1] = fm
+                end
             end
             if Rec.AddFlightPaths(plan, settings, unknown) > 0 then mark("flight paths") end
         end
         -- New abilities to learn: a stop at your class trainer.
-        if not plan.error and settings.trainerStops ~= false and Rec.NeedsTraining(plan.level, settings.trainedLevel)
+        if not plan.error and settings.trainerStops ~= false and not ns.state.skipTrainer
+            and Rec.NeedsTraining(plan.level, settings.trainedLevel)
             and Source.ClassTrainers then
             if Rec.AddTrainer(plan, settings, Source.ClassTrainers()) then mark("trainer") end
         end
