@@ -56,7 +56,16 @@ ns.Print = print
 
 local jobs = {}
 local jobFrame = CreateFrame("Frame")
-local FRAME_BUDGET_MS = 3    -- total Pathwise work per frame
+-- Pathwise's work per frame: a quarter of the frame at your frame rate, between 3 and 6 ms. A fixed
+-- 3 ms left a long re-plan crawling at a high frame rate's cost and a low one's alike.
+local FRAME_BUDGET_MS = 3
+local FRAME_BUDGET_MAX_MS = 6
+local FRAME_SHARE = 0.25
+local function frameBudget()
+    local fps = GetFramerate and GetFramerate()
+    if type(fps) ~= "number" or fps <= 0 then return FRAME_BUDGET_MS end
+    return math.max(FRAME_BUDGET_MS, math.min(FRAME_BUDGET_MAX_MS, 1000 / fps * FRAME_SHARE))
+end
 local SLICE_MS = 1.5         -- a job pauses after this much work, so one frame can serve several jobs
 local sliceStart = 0
 
@@ -89,7 +98,7 @@ end
 
 local function runJobs()
     if inCombat() then return end
-    local deadline = debugprofilestop() + FRAME_BUDGET_MS
+    local deadline = debugprofilestop() + frameBudget()
     while #jobs > 0 and debugprofilestop() < deadline do
         local job = jobs[1]
         sliceStart = debugprofilestop()
@@ -383,7 +392,9 @@ local function finishRefresh(job, plan)
         s.skipped = (s.skipped or 0) + 1
         return
     end
-    s.lastRefresh = {cpu = job.cpu, slices = job.slices, at = lastRefreshAt, phases = plan.phases}
+    s.lastRefresh = {cpu = job.cpu, slices = job.slices, at = lastRefreshAt, phases = plan.phases,
+        wall = math.max(0, now() - (job.started or now()))}
+    plan.work = {cpu = job.cpu, wall = s.lastRefresh.wall, slices = job.slices}
     s.refreshes[#s.refreshes + 1] = {at = lastRefreshAt, cpu = job.cpu}
     while s.refreshes[1] and s.refreshes[1].at < lastRefreshAt - 300 do table.remove(s.refreshes, 1) end
     if not plan.error then lastPlanPos = plan.player end
@@ -957,7 +968,7 @@ SlashCmdList.PATHWISE = function(msg)
         if st.zoneSummaryMs then
             print(string.format("zone counts: %.0f ms of work, spread over many frames.", st.zoneSummaryMs))
         end
-        print("Pathwise never uses more than " .. FRAME_BUDGET_MS .. " ms of a frame. /pw hides the window and stops re-planning.")
+        print("Pathwise never uses more than " .. FRAME_BUDGET_MAX_MS .. " ms of a frame (a quarter of it, never under 3 ms). /pw hides the window and stops re-planning.")
     elseif cmd == "check" then
         if not ns.state.ready then print("not started yet.") return end
         if inCombat() then print("try again after combat: positions are hidden from addons during a fight.") return end

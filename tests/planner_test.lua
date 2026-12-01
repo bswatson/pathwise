@@ -344,5 +344,84 @@ do
     check(route[1].task.id == "P:obj1", "dropped when the other is clearly nearer now")
 end
 
+print("The optimiser's quick move checks agree with checking the whole route")
+do
+    math.randomseed(11)
+    local mismatches, checked = 0, 0
+    for _ = 1, 300 do
+        local n = math.random(4, 12)
+        local route, present = {}, {}
+        for k = 1, n do
+            local t = {id = "t" .. k}
+            if k > 1 and math.random() < 0.5 then t.after = {"t" .. math.random(1, n)} end
+            if k > 1 and math.random() < 0.15 then t.follows = "t" .. (k - 1) end
+            route[k] = {task = t, loc = P(0, 0)}
+            present[t.id] = true
+        end
+        if Planner.IsValid(route, present) then
+            for i = 1, n do
+                for e = i, math.min(n, i + 2) do
+                    for g = 1, n + 1 do
+                        if g < i or g > e + 1 then
+                            local c = {}
+                            for k = 1, n do
+                                if k == g then for x = i, e do c[#c + 1] = route[x] end end
+                                if k < i or k > e then c[#c + 1] = route[k] end
+                            end
+                            if g == n + 1 then for x = i, e do c[#c + 1] = route[x] end end
+                            checked = checked + 1
+                            if Planner.IsValid(c, present) ~= Planner.MoveValid(route, i, e, g, present) then mismatches = mismatches + 1 end
+                        end
+                    end
+                    if e > i then
+                        local c = {}
+                        for k = 1, n do c[k] = (k >= i and k <= e) and route[e - (k - i)] or route[k] end
+                        checked = checked + 1
+                        if Planner.IsValid(c, present) ~= Planner.ReverseValid(route, i, e, present) then mismatches = mismatches + 1 end
+                    end
+                end
+            end
+        end
+    end
+    check(checked > 1000 and mismatches == 0, string.format("%d moves checked, %d disagree", checked, mismatches))
+end
+
+print("A re-plan starts from the last plan's order")
+do
+    local tasks = {
+        {id = "A:pickup", candidates = {P(100, 0)}},
+        {id = "A:obj1", candidates = {P(400, 0)}, after = {"A:pickup"}},
+        {id = "A:turnin", candidates = {P(100, 0)}, after = {"A:obj1"}},
+        {id = "B:pickup", candidates = {P(0, 300)}},
+        {id = "B:obj1", candidates = {P(0, 600)}, after = {"B:pickup"}, follows = "B:pickup"},
+        {id = "B:turnin", candidates = {P(0, 300)}, after = {"B:obj1"}},
+    }
+    local first = Planner.Plan(P(0, 0), tasks)
+    local seed = {}
+    for i, st in ipairs(first) do seed[i] = st.task.id end
+    -- One step done, a new quest whose pickup the old order never had.
+    local next = {}
+    for _, t in ipairs(tasks) do if t.id ~= seed[1] then next[#next + 1] = t end end
+    next[#next + 1] = {id = "C:pickup", candidates = {P(50, 50)}}
+    next[#next + 1] = {id = "C:obj1", candidates = {P(60, 60)}, after = {"C:pickup"}}
+    next[#next + 1] = {id = "C:turnin", candidates = {P(50, 50)}, after = {"C:obj1"}}
+    local present = {}
+    for _, t in ipairs(next) do present[t.id] = true end
+    local seeded = Planner.Plan(first[1].loc, next, nil, seed)
+    local fresh = Planner.Plan(first[1].loc, next)
+    check(#seeded == #next and Planner.IsValid(seeded, present), "every step is there, in a valid order")
+    check(Planner.RouteCost(first[1].loc, seeded) <= Planner.RouteCost(first[1].loc, fresh) + 1,
+        "and the route is as short as planning from scratch")
+    local pos = order(seeded)
+    check(pos["B:obj1"] == pos["B:pickup"] + 1, "an escort still comes straight after its pickup")
+    -- A seed that breaks a rule the new tasks bring (B:pickup now waits for C:turnin) isn't used as is.
+    next[#next + 1] = {id = "D:pickup", candidates = {P(10, 10)}}
+    tasks[4].after = {"D:pickup"}
+    present["D:pickup"] = true
+    local fixed = Planner.Plan(first[1].loc, next, nil, seed)
+    check(Planner.IsValid(fixed, present), "a new rule the old order breaks is kept all the same")
+    tasks[4].after = nil
+end
+
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

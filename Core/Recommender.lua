@@ -762,7 +762,11 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
     if dungeonTarget and dungeonTarget.focused then
         route = Rec.PlanRunFirst(player, tasks)
     else
-        route = Planner.Plan(player, tasks, Rec.lastFirstId)
+        route = Planner.Plan(player, tasks, Rec.lastFirstId, Rec.lastOrder)
+        -- The next plan (the next round of suggestions, or the next re-plan) starts from this order.
+        local order = {}
+        for i, step in ipairs(route) do order[i] = step.task.id end
+        Rec.lastOrder = order
     end
     mark("route")
     local plan = {player = player, level = level, log = log, info = info, attunements = attunements,
@@ -2297,19 +2301,6 @@ function Rec.RouteXP(start, route, player, perKill, dist)
     return total, seconds, level
 end
 
-local function orderValid(route)
-    local pos = {}
-    for i, step in ipairs(route) do pos[step.task.id] = i end
-    for i, step in ipairs(route) do
-        for _, dep in ipairs(step.task.after or {}) do
-            if pos[dep] and pos[dep] > i then return false end
-        end
-        local f = step.task.follows
-        if f and pos[f] and pos[f] ~= i - 1 then return false end
-    end
-    return true
-end
-
 ---Reorders hand-ins for the most XP per hour within the travel slack. Returns the route (changed in
 ---place) and whether anything moved.
 function Rec.PolishForXP(start, route, player, perKill, slack)
@@ -2347,20 +2338,35 @@ function Rec.PolishForXP(start, route, player, perKill, slack)
             movable[t.id] = true
         end
     end
+    local present = {}
+    for k = 1, n do present[route[k].task.id] = true end
     for i = 1, n do
         if movable[route[i].task.id] then
             ns.Yield()
             local step = route[i]
             local bestR, bestOrder
+            -- Travel of the route with step i taken out; then each place it could go is priced from
+            -- its new neighbours alone, and only a move within the slack that keeps every rule is
+            -- built and has its XP counted.
+            local function at(k) if k == 0 then return start end return route[k] and route[k].loc end
+            local here, before, after = step.loc, at(i - 1), at(i + 1)
+            local without = cost(route) - dist(before, here) + (after and (dist(here, after) - dist(before, after)) or 0)
+            local function reduced(k) if k == 0 then return start end if k < i then return at(k) end return at(k + 1) end
             for j = 1, n do
                 if j ~= i then
-                    local cand = {}
-                    for k = 1, n do if k ~= i then cand[#cand + 1] = route[k] end end
-                    table.insert(cand, j, step)
-                    if orderValid(cand) and cost(cand) <= limit then
-                        local x, sec = Rec.RouteXP(start, cand, player, perKill, dist)
-                        local rate = sec > 0 and x / sec or 0
-                        if rate > (bestR or bestRate) * 1.002 then bestR, bestOrder = rate, cand end
+                    local p, q = reduced(j - 1), reduced(j)
+                    local c = without + dist(p, here) + (q and (dist(here, q) - dist(p, q)) or 0)
+                    -- In the route with i taken out, place j is the gap before original step j (moving
+                    -- earlier) or j + 1 (moving later).
+                    if c <= limit + 0.01 and Planner.MoveValid(route, i, i, j < i and j or j + 1, present) then
+                        local cand = {}
+                        for k = 1, n do if k ~= i then cand[#cand + 1] = route[k] end end
+                        table.insert(cand, j, step)
+                        if cost(cand) <= limit then
+                            local x, sec = Rec.RouteXP(start, cand, player, perKill, dist)
+                            local rate = sec > 0 and x / sec or 0
+                            if rate > (bestR or bestRate) * 1.002 then bestR, bestOrder = rate, cand end
+                        end
                     end
                 end
             end

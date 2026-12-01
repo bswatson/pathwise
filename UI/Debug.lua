@@ -96,7 +96,9 @@ function Debug.Text(plan, compact)
     if plan.phases then
         local ph = {}
         for _, p in ipairs(plan.phases) do ph[#ph + 1] = string.format("%s %.0fms", p.name, p.ms or 0) end
-        add("Timing: " .. table.concat(ph, ", "))
+        local w = plan.work
+        add("Timing: " .. table.concat(ph, ", ") .. (w and string.format(" (total %.0f ms of work over %.1f s, %d slices)",
+            w.cpu or 0, w.wall or 0, w.slices or 0) or ""))
     end
 
     local x = plan.xp

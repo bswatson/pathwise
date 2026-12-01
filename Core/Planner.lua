@@ -30,8 +30,11 @@ local dist = Geo.Distance
 Planner.CAMP_ENTRY = 250 -- yards' worth
 local SAME_CAMP = 150
 
+local distRows -- the memo's table while planning: rows[a][b] = dist(a, b), read directly in hot loops
+
 local function memoDistance()
     local rows = {}
+    distRows = rows
     local geoDistance = Geo.Distance
     return function(a, b)
         local row = rows[a]
@@ -74,6 +77,60 @@ local function isValid(route, present)
     return true
 end
 Planner.IsValid = isValid
+
+-- Fast checks for the optimiser's moves, without building and checking a whole new route: a move is
+-- only invalid through the steps it carries past each other, and through steps that must follow
+-- straight on (`follows`) at the places it cuts and joins. Each agrees with isValid on the result.
+local function needs(t, set, present)
+    if t.follows and present[t.follows] and set[t.follows] then return true end
+    local after = t.after
+    if after then
+        for _, dep in ipairs(after) do
+            if present[dep] and set[dep] then return true end
+        end
+    end
+    return false
+end
+
+local function joinedAt(route, k, present)
+    local s, prev = route[k], route[k - 1]
+    return s ~= nil and prev ~= nil and s.task.follows ~= nil and present[s.task.follows] == true
+        and s.task.follows == prev.task.id
+end
+
+---Moving route[i..e] into the gap before original position g (g < i or g > e + 1) keeps every rule.
+local function moveValid(route, i, e, g, present)
+    -- Cutting it out and putting it in mustn't separate a step from the one it follows straight on.
+    local f = route[i].task.follows
+    if f and present[f] then return false end
+    if joinedAt(route, e + 1, present) or joinedAt(route, g, present) then return false end
+    local seg = {}
+    for k = i, e do seg[route[k].task.id] = true end
+    if g > e + 1 then
+        -- Moving later: the steps it jumps over now come first, so none may need it.
+        for k = e + 1, g - 1 do if needs(route[k].task, seg, present) then return false end end
+    else
+        -- Moving earlier: it now comes before the steps it jumps over, so it mustn't need any of them.
+        local over = {}
+        for k = g, i - 1 do over[route[k].task.id] = true end
+        for k = i, e do if needs(route[k].task, over, present) then return false end end
+    end
+    return true
+end
+
+---Reversing route[i..e] keeps every rule: nothing in it needs another step in it, and nothing at its
+---ends must follow straight on.
+local function reverseValid(route, i, e, present)
+    if joinedAt(route, i, present) or joinedAt(route, e + 1, present) then return false end
+    local seg = {}
+    for k = i, e do
+        local t = route[k].task
+        if needs(t, seg, present) then return false end
+        seg[t.id] = true
+    end
+    return true
+end
+Planner.MoveValid, Planner.ReverseValid = moveValid, reverseValid
 
 ---True when nothing may go between steps i-1 and i of `route` (step i must follow step i-1 straight away).
 function Planner.Joined(route, i)
@@ -206,32 +263,49 @@ local MAX_SEGMENT = 3
 local function relocate(start, route, present)
     local n = #route
     local improved = false
-    local function loc(k) if k == 0 then return start end return route[k] and route[k].loc end
+    -- The route's places and the cost of each leg, kept up to date as moves are made: the inner loop
+    -- below runs n times per segment, so it reads these (and the distance memo) directly.
+    local L, E = {}, {}
+    local function refresh()
+        L[0] = start
+        for k = 1, n do L[k] = route[k].loc end
+        for k = 1, n do E[k] = dist(L[k - 1], L[k]) end
+    end
+    refresh()
+    local rows = distRows
     for len = 1, MAX_SEGMENT do
         for i = 1, n - len + 1 do
             ns.Yield()
             local e = i + len - 1
-            local before, first, last, after = loc(i - 1), loc(i), loc(e), loc(e + 1)
-            local removeGain = dist(before, first) + (after and (dist(last, after) - dist(before, after)) or 0)
-            -- Gap g sits between original positions g-1 and g (g = 0..n), skipping the segment itself.
+            local before, first, last, after = L[i - 1], L[i], L[e], L[e + 1]
+            local removeGain = E[i] + (after and (E[e + 1] - dist(before, after)) or 0)
+            -- Gap g sits between original positions g-1 and g (g = 1..n+1), skipping the segment itself.
             local bestG, bestDelta
             for g = 1, n + 1 do
                 if g < i or g > e + 1 then
-                    local a, b = loc(g - 1), loc(g)
-                    local delta = dist(a, first) + (b and (dist(last, b) - dist(a, b)) or 0) - removeGain
-                    if delta < -1 and (not bestDelta or delta < bestDelta) then
-                        local candidate = {}
-                        for k = 1, n do
-                            if k == g then for s = i, e do candidate[#candidate + 1] = route[s] end end
-                            if k < i or k > e then candidate[#candidate + 1] = route[k] end
-                        end
-                        if g == n + 1 then for s = i, e do candidate[#candidate + 1] = route[s] end end
-                        if isValid(candidate, present) then bestG, bestDelta = candidate, delta end
+                    local a, b = L[g - 1], L[g]
+                    local ra = rows and rows[a]
+                    local d = ra and ra[first] or dist(a, first)
+                    if b then
+                        local rl = rows and rows[last]
+                        d = d + ((rl and rl[b] or dist(last, b)) - E[g])
+                    end
+                    -- (Summed in this order so equal moves compare exactly as before: the first wins.)
+                    local delta = d - removeGain
+                    if delta < -1 and (not bestDelta or delta < bestDelta) and moveValid(route, i, e, g, present) then
+                        bestG, bestDelta = g, delta
                     end
                 end
             end
             if bestG then
-                for k = 1, n do route[k] = bestG[k] end
+                local candidate = {}
+                for k = 1, n do
+                    if k == bestG then for s = i, e do candidate[#candidate + 1] = route[s] end end
+                    if k < i or k > e then candidate[#candidate + 1] = route[k] end
+                end
+                if bestG == n + 1 then for s = i, e do candidate[#candidate + 1] = route[s] end end
+                for k = 1, n do route[k] = candidate[k] end
+                refresh()
                 improved = true
             end
         end
@@ -253,14 +327,13 @@ local function reverse(start, route, present)
             local a, first, last, b = loc(i - 1), loc(i), loc(e), loc(e + 1)
             local delta = dist(a, last) - dist(a, first)
             if b then delta = delta + dist(first, b) - dist(last, b) end
-            if delta < -1 then
-                local candidate = {}
-                for k = 1, n do
-                    if k >= i and k <= e then candidate[k] = route[e - (k - i)] else candidate[k] = route[k] end
-                end
-                -- Costs can differ by direction (flight paths), so check the whole route really is shorter.
-                if isValid(candidate, present) and routeCost(start, candidate) < routeCost(start, route) - 1 then
-                    for k = 1, n do route[k] = candidate[k] end
+            if delta < -1 and reverseValid(route, i, e, present) then
+                -- Costs can differ by direction (flight paths): add what walking the stretch backwards costs.
+                for k = i, e - 1 do delta = delta + dist(loc(k + 1), loc(k)) - dist(loc(k), loc(k + 1)) end
+                if delta < -1 then
+                    for k = 0, math.floor((e - i - 1) / 2) do
+                        route[i + k], route[e - k] = route[e - k], route[i + k]
+                    end
                     improved = true
                 end
             end
@@ -338,8 +411,92 @@ local function keepFirst(start, route, present, id)
     return route
 end
 
+Planner.SEED_NEW_SHARE = 0.2 -- more new steps than this share of the route: also plan from scratch
+Planner.SEED_MOVED = 1000    -- yards from the old route's first step: also plan from scratch
+
+-- The last plan's order as a starting route: its steps that are still there, in the same order, each at
+-- its nearest place, and the new ones put in where they add the least travel (after what they wait
+-- for). nil when nothing of it is left, or it no longer keeps every rule. Re-planning from it is much
+-- quicker than from scratch: after a few yards walked or one quest done, most of the order still holds.
+local function fromSeed(start, tasks, present, seed)
+    local byId = {}
+    for _, t in ipairs(tasks) do byId[t.id] = t end
+    local route, placed = {}, {}
+    local function nearest(t, from)
+        local best, bestD = t.candidates[1], nil
+        for _, c in ipairs(t.candidates) do
+            local d = dist(from, c)
+            if not bestD or d < bestD then best, bestD = c, d end
+        end
+        return best
+    end
+    local cur, kept = start, 0
+    for _, id in ipairs(seed) do
+        local t = byId[id]
+        if t and not placed[id] then
+            kept = kept + 1
+            local loc = nearest(t, cur)
+            route[#route + 1] = {task = t, loc = loc}
+            placed[id] = true
+            cur = loc
+        end
+    end
+    if #route == 0 then return nil end
+    local function insert(t)
+        local n = #route
+        local pos = {}
+        for k = 1, n do pos[route[k].task.id] = k end
+        local earliest, latest = 1, n + 1
+        for _, dep in ipairs(t.after or {}) do
+            if present[dep] and pos[dep] and pos[dep] + 1 > earliest then earliest = pos[dep] + 1 end
+        end
+        if t.follows and present[t.follows] then earliest, latest = pos[t.follows] + 1, pos[t.follows] + 1 end
+        local me = {[t.id] = true}
+        for k = 1, n do
+            if needs(route[k].task, me, present) and k < latest then latest = k end
+        end
+        local bestAt, bestLoc, bestCost
+        for p = earliest, latest do
+            if (t.follows and present[t.follows]) or not joinedAt(route, p, present) then
+                local prev = p == 1 and start or route[p - 1].loc
+                local nextLoc = route[p] and route[p].loc
+                for _, c in ipairs(t.candidates) do
+                    local cost = dist(prev, c) + (nextLoc and (dist(c, nextLoc) - dist(prev, nextLoc)) or 0)
+                    if not bestCost or cost < bestCost then bestAt, bestLoc, bestCost = p, c, cost end
+                end
+            end
+        end
+        if not bestAt then return false end
+        table.insert(route, bestAt, {task = t, loc = bestLoc})
+        return true
+    end
+    local pending = {}
+    for _, t in ipairs(tasks) do if not placed[t.id] then pending[#pending + 1] = t end end
+    while #pending > 0 do
+        ns.Yield()
+        local rest, progress = {}, false
+        for _, t in ipairs(pending) do
+            local ready = not (t.follows and present[t.follows] and not placed[t.follows])
+            for _, dep in ipairs(t.after or {}) do
+                if present[dep] and not placed[dep] then ready = false break end
+            end
+            if ready then
+                if not insert(t) then return nil end
+                placed[t.id], progress = true, true
+            else
+                rest[#rest + 1] = t
+            end
+        end
+        if not progress then return nil end
+        pending = rest
+    end
+    if not isValid(route, present) then return nil end
+    return route, #tasks - kept
+end
+
 ---@param keep string? the task id the last plan started with (kept first unless clearly worse)
-function Planner.Plan(start, tasks, keep)
+---@param seed string[]? the last plan's task ids in order: planning starts from that order when it still fits
+function Planner.Plan(start, tasks, keep, seed)
     local usable, present = {}, {}
     for _, t in ipairs(tasks) do
         if t.candidates and #t.candidates > 0 then
@@ -364,18 +521,35 @@ function Planner.Plan(start, tasks, keep)
     -- Nearest-first, then improved. That can settle on a route that starts in the wrong place (the
     -- nearest work first, leaving a far area to cross back to later), so also try starting with
     -- work in each of the other places you could go first, and keep the shortest.
-    local route = improve(greedy(start, usable, present))
-    local best = routeCost(start, route)
-    -- The other starts get a quick improvement only; the winner gets the full one.
-    local winner
-    for _, first in ipairs(firstChoices(start, usable, present)) do
-        local other = improve(greedy(start, usable, present, first), QUICK_PASSES)
-        local c = routeCost(start, other)
-        if c < best - 1 then route, best, winner = other, c, true end
+    local seeded, added
+    if seed then seeded, added = fromSeed(start, usable, present, seed) end
+    local route, best
+    if seeded then
+        -- From the last plan's order (which already had the other starts weighed), improved. When much
+        -- has changed (many new steps, or you're somewhere else entirely: a hearthstone, a flight), a
+        -- fresh nearest-first route too, quickly improved, in case that order no longer suits.
+        route = improve(seeded)
+        best = routeCost(start, route)
+        if added > #usable * Planner.SEED_NEW_SHARE
+            or (seeded[1] and (seeded[1].loc.inst ~= start.inst or Geo.Straight(start, seeded[1].loc) > Planner.SEED_MOVED)) then
+            local fresh = improve(greedy(start, usable, present), QUICK_PASSES)
+            local c = routeCost(start, fresh)
+            if c < best - 1 then route, best = improve(fresh), c end
+        end
+    else
+        route = improve(greedy(start, usable, present))
+        best = routeCost(start, route)
+        -- The other starts get a quick improvement only; the winner gets the full one.
+        local winner
+        for _, first in ipairs(firstChoices(start, usable, present)) do
+            local other = improve(greedy(start, usable, present, first), QUICK_PASSES)
+            local c = routeCost(start, other)
+            if c < best - 1 then route, best, winner = other, c, true end
+        end
+        if winner then route = improve(route) end
     end
-    if winner then route = improve(route) end
     route = keepFirst(start, route, present, keep)
-    dist = Geo.Distance
+    dist, distRows = Geo.Distance, nil
     route = hereFirst(start, route, present)
 
     local prev = start
