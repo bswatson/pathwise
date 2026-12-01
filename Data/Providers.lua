@@ -295,9 +295,9 @@ end
 ---Hands the plan's stops to Shortest Path Forever, which guides you through them in order.
 ---@param stops table[] {map, x, y, title, questIDs?}
 ---@return boolean started
--- The whole route drawn at full strength on the world map: since Shortest Path Forever 1.50 the legs
--- past the next stop are drawn faded unless asked, which reads as a path to the first stop only.
-local ROUTE_OPTIONS = {fadeLaterLegs = false}
+-- Shortest Path Forever's own drawing: the leg to the next stop strong, the legs past it faded, so the
+-- next step stands out on the map. (Drawing the whole route at full strength made it hard to see.)
+local ROUTE_OPTIONS = {fadeLaterLegs = true}
 
 function Providers.Guide(stops)
     local api = spf()

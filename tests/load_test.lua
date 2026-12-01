@@ -418,7 +418,7 @@ do
     check(ns.Waypoint.Guide(planA.stops, 1) and sends == 1 and guided.owner == "Pathwise" and #guided.stops == 2
         and guided.stops[1].questIDs[1] == 11 and guided.stops[1].title:find("Pick up: A", 1, true),
         "clicking a stop hands the route over, with each stop's quests")
-    check(guided.options and guided.options.fadeLaterLegs == false, "asking for the whole route drawn at full strength")
+    check(guided.options and guided.options.fadeLaterLegs ~= false, "the legs past the next stop drawn faded, so the next one stands out")
     check(guided.stops[1].hold == true and guided.stops[1].radius,
         "each stop is held: guidance moves on when the work there is done, not when you reach it")
     -- A stop with no quest (a dungeon entrance, a flight master) mustn't make it refuse the route.
