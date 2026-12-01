@@ -209,15 +209,18 @@ local function computePlan(force)
         -- and add the best while your quest log has room at its fullest point along the way.
         if logMax then
             local limit = logMax - (settings.questLogSpare or 2)
-            local slack = limit - Rec.LogPeak(plan)
-            if slack > 0 then
+            -- Again while the log still has room somewhere along the way: each round's quests take the
+            -- route to new places, and hand-ins along a long route free room for more.
+            for _ = 1, Rec.MORE_ROUNDS do
+                local slack = limit - Rec.LogPeak(plan)
+                if slack <= 0 then break end
                 local more = Rec.SuggestMore(plan, settings, suggestions)
-                for i = 1, math.min(slack, #more) do suggestions[#suggestions + 1] = more[i] end
-                if #more > 0 then
-                    plan = Rec.Plan(settings, mark, log, suggestions, target)
-                    mark("more suggestions")
-                end
+                local n = math.min(slack, #more)
+                for i = 1, n do suggestions[#suggestions + 1] = more[i] end
                 Rec.RecordWeighed(more, slack)
+                if n == 0 then break end
+                plan = Rec.Plan(settings, mark, log, suggestions, target)
+                mark("more suggestions")
             end
             -- Too full somewhere along the way (follow-ups picked up before hand-ins): drop the
             -- least worthwhile suggestions until it fits.

@@ -1832,6 +1832,11 @@ function Rec.Suggest(plan, settings)
     plan.questLogMax, plan.questLogRoom = logMax, logRoom
     -- How many ordinary suggestions: as many as your quest log has room for (keeping questLogSpare
     -- free), or maxSuggestions when the game doesn't say how big the log is.
+    -- Quests already complete are handed in along the route, so their slots count as room too (if a
+    -- hand-in comes too late, Rec.LogPeak catches it and the weakest suggestions are dropped).
+    local complete = 0
+    for _, q in ipairs(plan.log or {}) do if q.complete == 1 then complete = complete + 1 end end
+    if logRoom ~= math.huge then logRoom = logRoom + complete end
     local cap = (fromGame and logMax) and math.max(0, logRoom - (settings.questLogSpare or 2)) or settings.maxSuggestions
     plan.suggestionCap = cap
     -- Quests picked up on another continent, or at the dungeon you're heading for, don't use log
@@ -1906,6 +1911,8 @@ end
 ---@param plan table the plan with suggestions woven in
 ---@param chosen table[] the suggestions already in it
 ---@return table[] candidates, best first (the caller takes as many as the quest log allows)
+Rec.MORE_ROUNDS = 3 -- rounds of Rec.SuggestMore while the quest log has room along the route
+
 function Rec.SuggestMore(plan, settings, chosen)
     if not Rec.zoneIndex or not plan.player or not plan.stops then return {} end
     local src = S()

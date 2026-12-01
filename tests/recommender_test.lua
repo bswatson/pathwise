@@ -1299,6 +1299,11 @@ do
     -- Room for 10, keep 2 spare: 8, not maxSuggestions' 6. "Next door" is 500+ yd away, so it's ranked
     -- with the rest and cut.
     check(#out == 8, "with room for 10 quests (2 kept spare), 8 suggestions, not a fixed 6 (got " .. #out .. ")")
+    -- Quests in the log that are already complete are handed in on the way: their slots count as room.
+    local doneLog = {}
+    for i = 1, 10 do doneLog[i] = {questId = 8100 + i, complete = i <= 4 and 1 or 0} end
+    local withDone = Rec.Suggest({player = world.player, level = 37, stops = {{loc = P(0, 0)}}, log = doneLog}, s)
+    check(#withDone == 10, "4 complete quests to hand in free their slots: all 10 suggested (got " .. #withDone .. ")")
     local cut
     for _, x in ipairs(Rec.lastSuggestions) do if x.questId == 2050 then cut = x.cut end end
     -- After weaving in, the route has a stop at the "Worth it" givers.
