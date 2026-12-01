@@ -686,6 +686,17 @@ log[1].quest.Objectives = {{Description = "Wolf pelts", Completed = false, Neede
 onEvent(eventFrame, "QUEST_LOG_UPDATE")
 pump()
 check(ns.state.plan ~= planBefore, "objective progress triggers a new plan")
+-- With the planner closed, the guide still needs the plan kept up to date.
+ns.settings.shown = false
+log[1].quest.Objectives = {{Description = "Wolf pelts", Completed = false, Needed = 8, Collected = 4}}
+local planGuideOnly = ns.state.plan
+onEvent(eventFrame, "QUEST_LOG_UPDATE")
+pump()
+check(ns.state.plan ~= planGuideOnly, "with only the guide open, progress still re-plans")
+ns.settings.shown = true
+log[1].quest.Objectives = {{Description = "Wolf pelts", Completed = false, Needed = 8, Collected = 3}}
+onEvent(eventFrame, "QUEST_LOG_UPDATE")
+pump()
 log[1].quest.Objectives = {}
 
 for _, e in ipairs({"QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA"}) do

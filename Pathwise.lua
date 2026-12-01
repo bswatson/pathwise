@@ -389,8 +389,17 @@ end
 
 local refreshAfterCombat = false
 
+---Is anything showing the plan? The planner, the guide or Shortest Path Forever's guidance: then
+---it's kept up to date as you play. With all of them off, Pathwise rests until one opens.
+function ns.PlanWanted()
+    local s = ns.settings
+    if s.shown then return true end
+    if s.guideShown ~= false then return true end
+    return ns.Waypoint and ns.Waypoint.Following and ns.Waypoint.Following() or false
+end
+
 startRefresh = function(force)
-    if not ns.state.ready or not ns.settings.shown then return end
+    if not ns.state.ready or not ns.PlanWanted() then return end
     if inCombat() then
         refreshAfterCombat = (force and "force") or refreshAfterCombat or "auto"
         return
@@ -485,7 +494,7 @@ NewTicker(4, function()
     if not riding then ns.Places.Record(here) end
     ns.Pace.Tick()
     -- While riding, the plan already starts where the ride lands: don't chase your position.
-    if not ns.settings.shown or not lastPlanPos or riding then return end
+    if not ns.PlanWanted() or not lastPlanPos or riding then return end
     local pos = Source.PlayerPosition()
     if pos and (pos.inst ~= lastPlanPos.inst or ns.Geo.Straight(pos, lastPlanPos) > ns.settings.replanDistance) then
         ns.ScheduleRefresh(0.1)
@@ -891,6 +900,7 @@ SlashCmdList.PATHWISE = function(msg)
         s.guideShown = not (s.guideShown ~= false)
         print("guide: " .. onOff(s.guideShown))
         ns.Guide.Update(ns.state.plan)
+        if s.guideShown then ns.Refresh() end
     elseif cmd == "target" then
         s.targetButton = not s.targetButton
         print("target button: " .. onOff(s.targetButton) .. (s.targetButton and ". Bind a key to it under Key Bindings > AddOns > Pathwise." or ""))

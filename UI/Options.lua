@@ -37,8 +37,8 @@ local function changed(key, label)
         table.sort(names)
         ns.Print("settings changed (" .. table.concat(names, "; ") .. ").")
         if not ns.state.ready then return end
-        if not ns.settings.shown then
-            ns.Print("the window is closed: Pathwise re-plans when you open it (/pw).")
+        if not ns.PlanWanted() then
+            ns.Print("the planner and the guide are closed: Pathwise re-plans when you open one (/pw).")
             return
         end
         ns.Refresh(true)
