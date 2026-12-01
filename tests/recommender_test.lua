@@ -1732,6 +1732,23 @@ do
     ns.Source.ObjectivesFromDB, ns.Source.NpcPoints = savedObj, savedNpc
 end
 
+print("A quest you skip isn't planned as another quest's source either")
+do
+    local saved = ns.settings
+    ns.settings = {}
+    local world = {player = P(0, 0), currentArea = ZONE_A, quests = {[1714] = {name = "Essence of the Exile"}}}
+    ns.Source = fakeSource(world)
+    ns.Source.IsRepeatable = function() return true end
+    local need = {kind = "item", itemId = 1, rewardOf = {1714}, drops = {}}
+    local canDo = Rec.CanComplete
+    Rec.CanComplete = function() return true end
+    check(Rec.SourceQuest(need, 39, settings()) == 1714, "a quest whose reward is the item is a way to get it")
+    Rec.Skip(1714, "Essence of the Exile", true)
+    check(Rec.SourceQuest(need, 39, settings()) == nil, "not once you've chosen never to see it")
+    Rec.CanComplete = canDo
+    ns.settings = saved
+end
+
 print("Quests that open up as you level along the route")
 do
     local world = {player = P(0, 0), currentArea = ZONE_A, quests = {

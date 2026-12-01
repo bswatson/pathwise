@@ -330,7 +330,8 @@ function Rec.SourceQuest(need, level, settings)
     local found
     for _, rq in ipairs(need.rewardOf) do
         local repeatable = src.IsRepeatable(rq)
-        if (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
+        -- A quest you skipped (for now or for good) is no way to get it.
+        if not Rec.SkipState(rq) and (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
             and Rec.CanComplete(rq, level, settings) then
             found = rq
             break
@@ -387,6 +388,7 @@ function Rec.ObjectiveCount(questId, o, objectiveCount)
 end
 
 local function addSourceQuest(tasks, ctx, rq, times, forName, itemName, afterId)
+    if Rec.SkipState(rq) then return nil end -- skipped: never planned, not even as another quest's source
     ctx.sources = ctx.sources or {}
     if ctx.sources[rq] then return ctx.sources[rq] end
     local src = S()
@@ -1435,6 +1437,8 @@ function Rec.Skip(questId, name, forGood)
     else
         s.skipped[questId] = {name = name, untilTime = clock() + Rec.SKIP_MINUTES * 60}
     end
+    -- Other quests' verdicts may have leaned on it (as the source of an item): judge them again.
+    if Rec.ClearCaches then Rec.ClearCaches() end
 end
 
 ---Brings a skipped or excluded quest back.
@@ -1442,6 +1446,7 @@ function Rec.Unskip(questId)
     local s = skipStore()
     if not s then return end
     s.skipped[questId], s.excluded[questId] = nil, nil
+    if Rec.ClearCaches then Rec.ClearCaches() end
 end
 
 ---Every quest left out now: {questId, name, state, untilTime?}, skipped ones first.
