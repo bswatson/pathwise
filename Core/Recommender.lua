@@ -1274,6 +1274,24 @@ function Rec.AddTrainer(plan, settings, trainers)
     return true
 end
 
+---Last of all: a pickup or hand-in where you're standing goes first, whatever the steps after
+---planning moved. Returns true when it changed the route.
+function Rec.HereFirst(plan, settings)
+    if not plan.route or #plan.route < 2 or not plan.player then return false end
+    local route, moved = Planner.HereFirst(plan.player, plan.route)
+    if not moved then return false end
+    local prev = plan.player
+    for i = 1, #route do
+        plan.route[i] = route[i]
+        local c, fromNode, toNode = Geo.Leg(prev, route[i].loc)
+        route[i].travel = c
+        route[i].flight = fromNode and {from = fromNode, to = toNode} or nil
+        prev = route[i].loc
+    end
+    Rec.GroupStops(plan, settings)
+    return true
+end
+
 ---Once the plan is final: if its route levels you up, order hand-ins for the most XP per hour
 ---(within a little more travel). Done once per re-plan, on the finished plan only: it's the costly part.
 function Rec.OrderForXP(plan, settings, me, perKill)

@@ -278,7 +278,8 @@ local function hereFirst(start, route, present)
     while i <= #route do
         local step = route[i]
         local k = step.task.kind
-        if i > moved + 1 and (k == "pickup" or k == "turnin") and not step.task.follows
+        -- Not a quest you can only take at a level you reach later on the route.
+        if i > moved + 1 and (k == "pickup" or k == "turnin") and not step.task.follows and not step.task.unlockedAt
             and not Planner.Joined(route, i + 1) and step.loc.inst == start.inst
             and Geo.Straight(start, step.loc) <= HERE then
             local candidate = {}
@@ -296,6 +297,19 @@ local function hereFirst(start, route, present)
         i = i + 1
     end
     return route
+end
+
+---hereFirst on a finished route: the steps added or moved after planning (XP order, farming, quests
+---you level into) can leave a pickup or hand-in where you stand further down. Returns the route and
+---whether anything moved.
+function Planner.HereFirst(start, route)
+    local present = {}
+    for _, step in ipairs(route) do present[step.task.id] = true end
+    local before = {}
+    for i, step in ipairs(route) do before[i] = step end
+    local after = hereFirst(start, route, present)
+    for i, step in ipairs(after) do if before[i] ~= step then return after, true end end
+    return after, false
 end
 
 ---@param start table point where the player is now

@@ -260,6 +260,8 @@ local function computePlan(force)
             and Source.ClassTrainers then
             if Rec.AddTrainer(plan, settings, Source.ClassTrainers()) then mark("trainer") end
         end
+        -- Whatever moved after planning, a pickup or hand-in where you stand still comes first.
+        if not plan.error and Rec.HereFirst(plan, settings) then mark("here first") end
         -- What it sends you to first: kept first next time unless a new route is clearly better.
         Rec.lastFirstId = plan.route and plan.route[1] and plan.route[1].task.id or nil
         plan.suggestions = suggestions

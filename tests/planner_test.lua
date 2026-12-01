@@ -272,6 +272,22 @@ do
     })
     pos, ids = order(route)
     check(pos["K:pickup"] == 1, "taken now, not on the way back (" .. ids .. ")")
+    -- A finished route that later steps reordered (XP order) gets the same treatment.
+    local moved = {
+        {task = {id = "A:obj1", kind = "objective"}, loc = P(-500, 0)},
+        {task = {id = "T:turnin", kind = "turnin"}, loc = P(30, 20)},
+        {task = {id = "A:turnin", kind = "turnin", after = {"A:obj1"}}, loc = P(700, 0)},
+    }
+    local fixed, changed = Planner.HereFirst(P(0, 0), moved)
+    check(changed and fixed[1].task.id == "T:turnin", "a hand-in where you stand, moved later after planning, comes first again")
+    local gated = {
+        {task = {id = "A:obj1", kind = "objective"}, loc = P(-500, 0)},
+        {task = {id = "L:pickup", kind = "pickup", unlockedAt = 40}, loc = P(30, 20)},
+    }
+    local _, gatedMoved = Planner.HereFirst(P(0, 0), gated)
+    check(not gatedMoved, "but not a pickup you can only take at a level you reach later")
+    local same, again = Planner.HereFirst(P(0, 0), fixed)
+    check(not again and same[1].task.id == "T:turnin", "and nothing moves when it's already first")
 end
 
 print("A shuttle quest's hand-in comes straight after its work")
