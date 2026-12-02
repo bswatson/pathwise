@@ -1711,7 +1711,10 @@ function UI.Create()
     Theme.Panel(frame, Theme.C.bg, Theme.C.border)
     local size = ns.settings.size
     frame:SetSize(size and size[1] or WIDTH, size and size[2] or ns.settings.height or HEIGHT)
-    frame:SetFrameStrata("MEDIUM")
+    -- A layer above the guide and the target button (MEDIUM): in the same layer their rows and text
+    -- interleave where the windows overlap, instead of one covering the other.
+    frame:SetFrameStrata("HIGH")
+    if frame.SetToplevel then frame:SetToplevel(true) end
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
