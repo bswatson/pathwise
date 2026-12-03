@@ -18,23 +18,21 @@ and the packager fills in the tag.
    A tag with `alpha` or `beta` in it (`v1.1.0-beta1`) is published as a beta.
 
 The **Release** workflow then runs the CI checks, builds `QuestLogRouter-v1.0.1-forever.zip`, creates the GitHub
-release with `CHANGELOG.md` as its notes, and uploads to CurseForge once that's set up.
+release with `CHANGELOG.md` as its notes, and uploads it to CurseForge.
 
 To preview a release locally, run `make package`; the ZIP lands in `.release/`.
 
-## Setting up CurseForge (once)
+## CurseForge
 
-Until both of these exist, releases go to GitHub only.
+Releases upload to the [CurseForge project](https://www.curseforge.com/projects/1848327) (ID 1848327)
+through two pieces of setup:
 
-1. Create the project on CurseForge and note its **Project ID** (shown on the project page). Add it to
-   `QuestLogRouter.toc`:
+- `## X-Curse-Project-ID: 1848327` in `QuestLogRouter.toc`, which tells the packager where to upload.
+- The `CF_API_TOKEN` Actions secret (Settings > Secrets and variables > Actions), which the Release
+  workflow passes to the packager. Tokens are made at <https://authors.curseforge.com/#/settings/api-tokens>;
+  if uploads start failing with an authorization error, make a new one and replace the secret.
 
-   ```
-   ## X-Curse-Project-ID: 123456
-   ```
-
-2. Create an API token at <https://authors.curseforge.com/#/settings/api-tokens> and add it to the
-   repository as an Actions secret named `CF_API_TOKEN` (Settings > Secrets and variables > Actions).
+If either is missing, the packager skips CurseForge and still makes the GitHub release.
 
 The game version is taken from `## Interface:` in the TOC (16001 is WoW Forever).
 
