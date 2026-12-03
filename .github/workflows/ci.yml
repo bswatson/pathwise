@@ -1,0 +1,78 @@
+name: CI
+
+# Lint, test and package every push and pull request. Each run leaves a downloadable test build
+# (the same ZIP a release would make, without uploading it anywhere).
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_call:
+
+# A newer push to a pull request cancels its running checks. Pushes to a branch queue instead (a
+# newer queued run replaces an older queued one). A release runs this under its own tag's group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  luacheck:
+    runs-on: ubuntu-latest
+    # A pull request from a branch in this repository is already checked by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Luacheck
+        uses: nebularg/actions-luacheck@d4137dd840545b28521ed21931e06913d93c0bc1 # v1.1.2
+        with:
+          files: .
+          args: -q
+
+  tests:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install LuaJIT
+        run: sudo apt-get update -q && sudo apt-get install -y -q luajit
+
+      - name: Run tests
+        run: ./tests/run.sh
+
+  package:
+    runs-on: ubuntu-latest
+    needs: [luacheck, tests]
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the packager names the build from tags and commits
+
+      # Keep in step with the packager version in the Makefile.
+      - name: Package (no upload)
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -d
+
+      - name: Upload test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Pathwise-${{ github.sha }}
+          path: .release/*.zip
+          include-hidden-files: true # .release is a dot folder
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
