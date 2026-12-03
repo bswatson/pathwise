@@ -1,0 +1,11 @@
+name: Idea or request
+description: Something Pathwise should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Pathwise to do?
+      description: What you were trying to do in the game, and how Pathwise could help.
+    validations:
+      required: true

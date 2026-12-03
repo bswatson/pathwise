@@ -37,7 +37,7 @@ function ns.LogError(where, message, stack)
     local now = GetTime and GetTime() or 0
     if now - lastNotice >= CHAT_EVERY and DEFAULT_CHAT_FRAME then
         lastNotice = now
-        DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffPathwise|r: hit an error (logged, the game is unaffected). Type /pw errors to see and copy it.")
+        DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffPathwise|r: hit an error (logged, the game is unaffected). Type /pw errors to see it, or /pw bug to report it.")
     end
 end
 

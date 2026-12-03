@@ -15,6 +15,9 @@ First public release.
 - Shift-click a quest to skip it for 30 minutes (an escort whose NPC isn't there) or never see it
   again; bring it back from the Plan tab, `/pw unskip`, or the settings.
 - Debug snapshots, the debug log and the error log record the version (and commit) they came from.
+- `/pw bug` (or *Report a bug* in the window) builds a bug report to paste into the GitHub issue form.
+  Only the version and what you wrote go in unless you tick diagnostics (game and addon details,
+  recent errors, your route), and your character's name only if you tick that too.
 - Escort quests are done straight after you pick them up, with nothing planned in between.
 - Hand-ins and quest givers in zones whose mobs are 4+ levels above you wait under Not now (towns
   with a flight master are fine).

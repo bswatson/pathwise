@@ -6,6 +6,7 @@ ignore:
   - README.md
   - .impeccable
   - tools
+  - .github
 
 manual-changelog:
   filename: CHANGELOG.md
