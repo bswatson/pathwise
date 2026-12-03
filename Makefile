@@ -11,10 +11,14 @@ test:
 
 # Builds the release ZIP into .release/ with the BigWigs packager, without uploading anything.
 # Needs bash, git and curl; fetches the packager script on first use.
-PACKAGER = .packager/release.sh
+# Keep PACKAGER_VERSION in step with BigWigsMods/packager in .github/workflows (Dependabot bumps those).
+PACKAGER_VERSION = v2.7.0
+PACKAGER = .packager/release-$(PACKAGER_VERSION).sh
 package:
 	@mkdir -p .packager
-	@test -f $(PACKAGER) || curl -fsSL -o $(PACKAGER) https://raw.githubusercontent.com/BigWigsMods/packager/v2.7.0/release.sh
+	@test -f $(PACKAGER) || { curl -fsSL -o $(PACKAGER).part \
+		https://raw.githubusercontent.com/BigWigsMods/packager/$(PACKAGER_VERSION)/release.sh \
+		&& mv $(PACKAGER).part $(PACKAGER); } || { rm -f $(PACKAGER).part; exit 1; }
 	bash $(PACKAGER) -d
 
 hooks:

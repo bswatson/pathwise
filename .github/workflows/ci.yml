@@ -10,9 +10,10 @@ on:
     types: [opened, synchronize, reopened]
   workflow_call:
 
-# A newer push to a pull request supersedes its running checks.
+# A newer push to a pull request cancels its running checks. Pushes to a branch queue instead (a
+# newer queued run replaces an older queued one). A release runs this under its own tag's group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -45,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Install LuaJIT
-        run: sudo apt-get install -y -q luajit
+        run: sudo apt-get update -q && sudo apt-get install -y -q luajit
 
       - name: Run tests
         run: ./tests/run.sh
@@ -60,6 +61,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the packager names the build from tags and commits
 
+      # Keep in step with the packager version in the Makefile.
       - name: Package (no upload)
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:

@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
+# One group per tag: tags pushed close together each get released, never dropped from a queue.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,5 +37,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # Keep in step with the packager version in the Makefile.
       - name: Package and publish
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0

@@ -42,4 +42,5 @@ The game version is taken from `## Interface:` in the TOC (16001 is WoW Forever)
 
 - A failed release leaves the tag in place. Fix the problem, delete the tag
   (`git push origin :refs/tags/v1.0.1` and `git tag -d v1.0.1`), and tag again.
-- The packager never overwrites an existing GitHub release; delete it first if you re-release a tag.
+- Re-releasing a tag updates its existing GitHub release: the packager replaces the notes with
+  `CHANGELOG.md` and the ZIP with the new build, so edit notes in `CHANGELOG.md`, not on GitHub.
