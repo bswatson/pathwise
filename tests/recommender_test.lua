@@ -1,9 +1,9 @@
 -- Run from the addon folder:  luajit tests/recommender_test.lua
 -- Exercises Core/Recommender.lua against a fake ns.Source, so no game or Questie is needed.
 local ns = {}
-assert(loadfile("Core/Geo.lua"))("Pathwise", ns)
-assert(loadfile("Core/Planner.lua"))("Pathwise", ns)
-assert(loadfile("Core/Recommender.lua"))("Pathwise", ns)
+assert(loadfile("Core/Geo.lua"))("QuestLogRouter", ns)
+assert(loadfile("Core/Planner.lua"))("QuestLogRouter", ns)
+assert(loadfile("Core/Recommender.lua"))("QuestLogRouter", ns)
 local Rec, Geo = ns.Recommender, ns.Geo
 
 local failures = 0
@@ -815,7 +815,7 @@ print("Gathering skills (Mining, Herbalism)")
 ---------------------------------------------------------------------------------------------------
 do
     local gns = {}
-    assert(loadfile("Data/Gathering.lua"))("Pathwise", gns)
+    assert(loadfile("Data/Gathering.lua"))("QuestLogRouter", gns)
     local skills = {Mining = 150, Blacksmithing = 160}
     GetNumSkillLines = function() return 4 end
     GetSkillLineInfo = function(i)
@@ -1215,7 +1215,7 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
-print("Quests right on the way are always suggested; /pw why explains")
+print("Quests right on the way are always suggested; /qlr why explains")
 ---------------------------------------------------------------------------------------------------
 do
     local quests = {}
@@ -1241,14 +1241,14 @@ do
     local rich = (got[1901] and 1 or 0) + (got[1902] and 1 or 0) + (got[1903] and 1 or 0)
     check(rich == 2, "and it doesn't take one of the limited suggestion slots")
     local text = table.concat(Rec.Explain(1911, plan, s), "\n")
-    check(text:find("can't take it until level 40", 1, true), "/pw why: a quest you're too low for says so")
+    check(text:find("can't take it until level 40", 1, true), "/qlr why: a quest you're too low for says so")
     text = table.concat(Rec.Explain(1903, plan, s), "\n")
     local cutOne = not got[1903] and 1903 or (not got[1902] and 1902 or 1901)
     text = table.concat(Rec.Explain(cutOne, plan, s), "\n")
-    check(text:find("suggestion slots", 1, true), "/pw why: a quest left out for better ones says so")
+    check(text:find("suggestion slots", 1, true), "/qlr why: a quest left out for better ones says so")
     text = table.concat(Rec.Explain(1910, plan, s), "\n")
     check(text:find("suggested in the current plan", 1, true) and text:find("right on the way", 1, true),
-        "/pw why: a suggested quest says it is")
+        "/qlr why: a suggested quest says it is")
     check(#Rec.FindQuests("hand of", plan) == 1 and Rec.FindQuests("hand of", plan)[1] == 1910, "quests are found by part of their name")
 end
 
@@ -1270,7 +1270,7 @@ do
     out = Rec.Suggest(plan, settings())
     check(#out == 0 and plan.questLogRoom == 0, "a full log: nothing new suggested")
     local text = table.concat(Rec.Explain(1950, plan, settings()), "\n")
-    check(text:find("quest log is full (25 of 25)", 1, true), "/pw why says the log is full")
+    check(text:find("quest log is full (25 of 25)", 1, true), "/qlr why says the log is full")
     ns.Source.QuestLogMax = function() return 20 end
     out = Rec.Suggest(plan, settings())
     check(#out == 1 and plan.questLogMax == nil, "more quests than the game's stated limit: the limit is wrong, so don't hold back")

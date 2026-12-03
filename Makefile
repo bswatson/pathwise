@@ -1,4 +1,4 @@
-# Pathwise development commands. Run from the addon folder; see docs/development.md.
+# Quest Log Router development commands. Run from the addon folder; see docs/development.md.
 .PHONY: check lint test package hooks
 
 check: lint test

@@ -1,4 +1,4 @@
--- Pathwise: the guide. A small panel that stays on screen while you play, for doing the route rather
+-- Quest Log Router: the guide. A small panel that stays on screen while you play, for doing the route rather
 -- than planning it: the stop you're heading for, what to do there (with progress), what comes next,
 -- and buttons to skip the stop, be guided there, or open the planner. The target button sits on top of
 -- it. In combat it shrinks to the stop's name and the first task.
@@ -149,7 +149,7 @@ end
 
 local function create()
     if frame then return end
-    frame = CreateFrame("Frame", "PathwiseGuide", UIParent, "BackdropTemplate")
+    frame = CreateFrame("Frame", "QuestLogRouterGuide", UIParent, "BackdropTemplate")
     Theme.Panel(frame, {0.047, 0.051, 0.063, 0.88}, Theme.C.border)
     frame:SetWidth(WIDTH)
     frame:SetHeight(120)
@@ -174,7 +174,7 @@ local function create()
     frame.title = frame:CreateFontString(nil, "OVERLAY")
     frame.title:SetFontObject(Theme.Font("title"))
     frame.title:SetPoint("TOPLEFT", 14, -10)
-    frame.title:SetText("Pathwise")
+    frame.title:SetText("Quest Log Router")
     frame.levelText = frame:CreateFontString(nil, "OVERLAY")
     frame.levelText:SetFontObject(Theme.Font("small"))
     frame.levelText:SetPoint("TOPRIGHT", -14, -12)

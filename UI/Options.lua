@@ -1,4 +1,4 @@
--- Pathwise: the settings panel under Options > AddOns > Pathwise (and /pw options).
+-- Quest Log Router: the settings panel under Options > AddOns > Quest Log Router (and /qlr options).
 -- Everything here is also a slash command; the panel is the easy way to see and change it. A change
 -- re-plans right away (a slider waits until you stop dragging).
 local _, ns = ...
@@ -38,7 +38,7 @@ local function changed(key, label)
         ns.Print("settings changed (" .. table.concat(names, "; ") .. ").")
         if not ns.state.ready then return end
         if not ns.PlanWanted() then
-            ns.Print("the planner and the guide are closed: Pathwise re-plans when you open one (/pw).")
+            ns.Print("the planner and the guide are closed: Quest Log Router re-plans when you open one (/qlr).")
             return
         end
         ns.Refresh(true)
@@ -175,8 +175,8 @@ local function button(label, width, onClick, x)
 end
 
 local function build()
-    outer = CreateFrame("Frame", "PathwiseOptionsPanel")
-    outer.name = "Pathwise"
+    outer = CreateFrame("Frame", "QuestLogRouterOptionsPanel")
+    outer.name = "Quest Log Router"
     -- The settings are taller than the Options window: they scroll.
     local scroll = CreateFrame("ScrollFrame", nil, outer, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 0, -4)
@@ -187,11 +187,11 @@ local function build()
     outer:SetScript("OnSizeChanged", function(_, w) if w and w > 100 then panel:SetWidth(w - 32) end end)
 
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetText("Pathwise")
+    title:SetText("Quest Log Router")
     place(title, 24)
     note("Plans the quests you can actually do, in the order that saves the most travel. Every change re-plans.")
     note("|cff808080Version " .. tostring(ns.VERSION) .. "|r")
-    button("Open Pathwise's own settings", 220, function()
+    button("Open Quest Log Router's own settings", 220, function()
         if ns.UI then ns.UI.ShowTab("settings") end
         if HideUIPanel and SettingsPanel then HideUIPanel(SettingsPanel) end
     end)
@@ -226,11 +226,11 @@ local function build()
     check("learnFlightPaths", "Learn new flight paths on the way",
         "Adds a stop at a flight master you don't know yet when it's close to your route.")
     slider("flightPathDetour", "Most extra walking to learn a flight path",
-        "How far out of the way Pathwise sends you for a new flight path.", 0, 1000, 50, " yd")
+        "How far out of the way Quest Log Router sends you for a new flight path.", 0, 1000, 50, " yd")
     check("guideShown", "Show the guide",
         "The small panel with your next stop and what to do there, on screen while you play.")
     check("targetButton", "Show a button that targets your next stop's NPC or mobs",
-        "Click it, or bind a key to it under Key Bindings > AddOns > Pathwise. It targets the quest giver, the NPC "
+        "Click it, or bind a key to it under Key Bindings > AddOns > Quest Log Router. It targets the quest giver, the NPC "
             .. "to hand in to, or the mobs to kill, whichever is nearby.")
     check("tomtom", "Keep a TomTom arrow on your next stop",
         "Needs TomTom. Shortest Path Forever guidance (click a stop) works without it.",
@@ -263,11 +263,11 @@ local function build()
     button("Reset its position", 140, function() if ns.UI then ns.UI.ResetPosition() end end, 210)
     button("Copy debug info", 140, function() if ns.Debug then ns.Debug.Show() end end, 360)
     check("debugLog", "Keep a debug log",
-        "Saves what Pathwise planned and what then happened (quests, levels, kills, zones, a snapshot every 10 minutes) "
-            .. "for review afterwards. Written to Pathwise's saved variables on /reload or logout. /pw log clear empties it.")
+        "Saves what Quest Log Router planned and what then happened (quests, levels, kills, zones, a snapshot every 10 minutes) "
+            .. "for review afterwards. Written to Quest Log Router's saved variables on /reload or logout. /qlr log clear empties it.")
 
     header("Optional addons")
-    note("Pathwise only needs Questie. Each of these adds something when installed:")
+    note("Quest Log Router only needs Questie. Each of these adds something when installed:")
     local status = {}
     for i = 1, 8 do status[i] = note("") end
     controls[#controls + 1] = {refresh = function()
@@ -294,14 +294,14 @@ function Options.Register()
     if panel then return end
     build()
     if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-        category = Settings.RegisterCanvasLayoutCategory(outer, "Pathwise")
+        category = Settings.RegisterCanvasLayoutCategory(outer, "Quest Log Router")
         Settings.RegisterAddOnCategory(category)
     elseif InterfaceOptions_AddCategory then
         InterfaceOptions_AddCategory(outer)
     end
 end
 
----Opens the panel (/pw options).
+---Opens the panel (/qlr options).
 function Options.Open()
     Options.Register()
     if Settings and Settings.OpenToCategory and category then

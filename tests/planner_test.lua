@@ -1,7 +1,7 @@
 -- Run from the addon folder:  lua tests/planner_test.lua
 local ns = {}
-assert(loadfile("Core/Geo.lua"))("Pathwise", ns)
-assert(loadfile("Core/Planner.lua"))("Pathwise", ns)
+assert(loadfile("Core/Geo.lua"))("QuestLogRouter", ns)
+assert(loadfile("Core/Planner.lua"))("QuestLogRouter", ns)
 local Planner, Geo = ns.Planner, ns.Geo
 
 local function P(x, y, inst) return {x = x, y = y, inst = inst or 0} end

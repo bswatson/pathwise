@@ -1,4 +1,4 @@
--- Pathwise: every read of Questie / QuestieDB goes through this file, so if either addon changes its
+-- Quest Log Router: every read of Questie / QuestieDB goes through this file, so if either addon changes its
 -- internals, this is the only place that needs fixing.
 --
 -- Static data (quests, NPCs, objects, items, spawns) comes from QuestieDB's public API (LibQuestieDB).
@@ -47,7 +47,7 @@ function Source.Init()
         ["QuestieLib.GetEffectiveQuestLevel"] = QuestieLib.GetEffectiveQuestLevel,
     }) do
         if type(fn) ~= "function" then
-            return false, "this Questie version has no " .. name .. " (Pathwise needs updating)"
+            return false, "this Questie version has no " .. name .. " (Quest Log Router needs updating)"
         end
     end
     return true
@@ -154,9 +154,9 @@ function Source.PlayerPosition()
     return {x = x, y = y, inst = inst}
 end
 
----For `/pw check`: the game's own map position next to Pathwise's world -> zone round trip.
+---For `/qlr check`: the game's own map position next to Quest Log Router's world -> zone round trip.
 ---The two should match to within a fraction of a percent if the zone mapping is right.
----@return table? {areaId, uiMapId, gameX, gameY, pathwiseX, pathwiseY, worldX, worldY, inst}
+---@return table? {areaId, uiMapId, gameX, gameY, routerX, routerY, worldX, worldY, inst}
 function Source.PositionCheck()
     local areaId = Source.CurrentAreaId()
     local world = Source.PlayerPosition()
@@ -170,7 +170,7 @@ function Source.PositionCheck()
         out.gameX, out.gameY = out.gameX * 100, out.gameY * 100
     end
     world.areaId = areaId
-    out.pathwiseX, out.pathwiseY = Source.ToZone(world)
+    out.routerX, out.routerY = Source.ToZone(world)
     return out
 end
 

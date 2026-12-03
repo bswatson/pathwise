@@ -1,5 +1,5 @@
--- Pathwise: dungeon keys and raid attunements, by the quest that finally grants access.
--- Pathwise walks each goal's prerequisites in the quest database, so the whole chain, however early
+-- Quest Log Router: dungeon keys and raid attunements, by the quest that finally grants access.
+-- Quest Log Router walks each goal's prerequisites in the quest database, so the whole chain, however early
 -- it starts, is found from this one id. List alternatives (one per faction, or one per reputation
 -- level) in `goals`; the first one meant for your character is used, and finishing any of them counts.
 --

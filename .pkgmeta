@@ -1,4 +1,4 @@
-package-as: Pathwise
+package-as: QuestLogRouter
 
 ignore:
   - AGENTS.md

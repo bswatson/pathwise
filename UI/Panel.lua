@@ -1,4 +1,4 @@
--- Pathwise: the planner. A flat dark window (UI/Theme.lua) with its sections down the left (Route,
+-- Quest Log Router: the planner. A flat dark window (UI/Theme.lua) with its sections down the left (Route,
 -- Goals, Quest log, Where next, Settings), the selected section in the middle, and a detail pane on the
 -- right for whatever you click: a stop, a quest or a dungeon, with what you can do about it.
 -- Doing the route is the guide's job (UI/Guide.lua): this window is for deciding.
@@ -352,7 +352,7 @@ end
 -- Actions
 ---------------------------------------------------------------------------------------------------
 
----"Mirage Raceway, Thousand Needles (78, 77)": the local place name when Pathwise has learned it
+---"Mirage Raceway, Thousand Needles (78, 77)": the local place name when Quest Log Router has learned it
 ---(see Data/Places.lua), the zone, and the coordinates.
 local function placeText(loc)
     local zone = ns.Source.ZoneName(loc.areaId)
@@ -363,7 +363,7 @@ local function placeText(loc)
     return name, name
 end
 
----Guides you from stop `first` onward, on request (a click). Pathwise itself never draws arrows:
+---Guides you from stop `first` onward, on request (a click). Quest Log Router itself never draws arrows:
 ---Shortest Path Forever does the guiding when it is loaded (and keeps getting the route as the plan
 ---changes, see UI/Waypoint.lua), else TomTom gets a waypoint.
 local function guideFrom(stops, first)
@@ -465,7 +465,7 @@ local function gearLines(tip, gear)
     end
 end
 
----Why Pathwise added a quest to your plan (see Rec.Suggest).
+---Why Quest Log Router added a quest to your plan (see Rec.Suggest).
 local function suggestionLines(tip, s)
     if s.later then
         tip[#tip + 1] = c("blue", "Pick it up now while you're here: you won't likely pass this way again.")
@@ -534,7 +534,7 @@ end
 
 -- Shift-click a quest to leave it out of the plan: for now, or for good.
 -- Only a field of StaticPopupDialogs is set, never the global itself: writing the global (even to its
--- own value) taints it, and every popup and the Esc menu after that are blocked as if Pathwise ran them.
+-- own value) taints it, and every popup and the Esc menu after that are blocked as if Quest Log Router ran them.
 local skipDialog = {
     text = "Leave %s out of your plan?\n\nFor now: for " .. ns.Recommender.SKIP_MINUTES
         .. " minutes (say, an escort whose NPC isn't there yet).\nNever show: until you bring it back from the Plan tab or the settings.",
@@ -543,14 +543,14 @@ local skipDialog = {
     OnAlt = function(_, data) if data then ns.SkipQuest(data.questId, data.name, true) end end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
-if type(StaticPopupDialogs) == "table" then StaticPopupDialogs.PATHWISE_SKIP = skipDialog end
+if type(StaticPopupDialogs) == "table" then StaticPopupDialogs.QUESTLOGROUTER_SKIP = skipDialog end
 
 ---Asks whether to skip a quest for now or for good.
 function UI.AskSkip(questId, name)
     if not questId then return end
     name = name or ns.Source.QuestName(questId) or ("quest " .. questId)
     if StaticPopup_Show then
-        StaticPopup_Show("PATHWISE_SKIP", name, nil, {questId = questId, name = name})
+        StaticPopup_Show("QUESTLOGROUTER_SKIP", name, nil, {questId = questId, name = name})
     else
         ns.SkipQuest(questId, name, false)
     end
@@ -667,7 +667,7 @@ local function summary(plan)
         tooltip = p and {"This route", string.format("About %s XP: %s from hand-ins, %s from about %d kills.",
             thousands(p.totalXP), thousands(p.questXP), thousands(p.mobXP + p.restedBonus), p.kills),
             p.pace and string.format("Kill time from your last %d fights: %.0f s a kill.", p.pace.fights, p.pace.secondsPerKill)
-                or string.format("Using %d s a kill until Pathwise has timed 5 of your fights.", ns.Recommender.SECONDS_PER_KILL)} or nil})
+                or string.format("Using %d s a kill until Quest Log Router has timed 5 of your fights.", ns.Recommender.SECONDS_PER_KILL)} or nil})
     if plan.questLogRoom and plan.questLogRoom <= 0 then
         addRow({text = c("warn", string.format("Quest log full (%d of %d): no new quests suggested. See Quest log.",
             #(plan.log or {}), plan.questLogMax or 0)), height = 18, onClick = function() UI.ShowTab("log") end})
@@ -763,7 +763,7 @@ local levelUpAt = {} -- stop index -> the level you reach there (from Rec.Estima
 local function renderStop(stops, i)
     local stop = stops[i]
     local place = placeText(stop.loc)
-    -- Shortest Path Forever's time (every way of travelling) when there is one, else Pathwise's own.
+    -- Shortest Path Forever's time (every way of travelling) when there is one, else Quest Log Router's own.
     local legTime = stop.eta and duration(stop.eta) or travelTime(stop.travel)
     local tip = {place, "Travel from the previous stop: " .. legTime}
     if (stop.workSeconds or 0) > 0 then
@@ -967,7 +967,7 @@ local function renderZones(plan)
         end
     end
     if not (z and #z.best > 0) then
-        addRow({text = c("grey", "Pathwise is still reading the quest database, or no zone at your level has quests left."), height = 32})
+        addRow({text = c("grey", "Quest Log Router is still reading the quest database, or no zone at your level has quests left."), height = 32})
     end
 end
 
@@ -999,7 +999,7 @@ local function questRow(q, label, extra)
         onClick = function() showQuest(questId, area) end})
 end
 
----"~3 h 20 min" once Pathwise knows your real pace and it's less than half a day away; otherwise how
+---"~3 h 20 min" once Quest Log Router knows your real pace and it's less than half a day away; otherwise how
 ---many levels away, which is what you can actually plan with.
 local function waitText(plan, seconds, levels)
     local rate = plan.rate
@@ -1287,7 +1287,7 @@ local function renderLoading()
     local secs = loadingSince and math.floor((GetTime and GetTime() or 0) - loadingSince) or 0
     addRow({text = c("head", "Planning your route") .. c("grey", secs > 0 and string.format("  %d s", secs) or ""),
         font = "heading", height = 22})
-    addRow({text = c("grey", "The first plan after logging in takes a few seconds while Pathwise reads "
+    addRow({text = c("grey", "The first plan after logging in takes a few seconds while Quest Log Router reads "
         .. "your quest log and Questie's database. Later updates are quicker."), height = 44})
     content:SetHeight(math.max(y, 1))
 end
@@ -1342,7 +1342,7 @@ local SETTINGS = {
             label = "Extra travel for more XP an hour", help = "When the route levels you up, hand-ins move earlier if travel grows by no more than this."},
         {check = "learnFlightPaths", label = "Learn new flight paths on the way", help = "Adds a flight master you don't know when it's close to your route."},
         {slider = {kind = "slider", key = "flightPathDetour", min = 0, max = 1000, step = 50, unit = " yd"},
-            label = "Furthest out of the way for a flight path", help = "How far Pathwise sends you for a new flight path."},
+            label = "Furthest out of the way for a flight path", help = "How far Quest Log Router sends you for a new flight path."},
         {check = "trainerStops", default = true, label = "Visit your class trainer", help = "A stop at each even level until you've learned everything new."},
     }},
     {title = "Quests to suggest", rows = {
@@ -1362,7 +1362,7 @@ local SETTINGS = {
     }},
     {title = "Guide and targeting", rows = {
         {check = "guideShown", default = true, label = "Show the guide", help = "The small panel with your next stop, on screen while you play."},
-        {check = "targetButton", label = "Target button", help = "Targets your next stop's quest giver or mobs. Bind a key under Key Bindings > AddOns > Pathwise."},
+        {check = "targetButton", label = "Target button", help = "Targets your next stop's quest giver or mobs. Bind a key under Key Bindings > AddOns > Quest Log Router."},
         {check = "tomtom", label = "TomTom arrow on your next stop", help = "Needs TomTom. Shortest Path Forever guides without it."},
     }},
     {title = "Quest log", rows = {
@@ -1370,7 +1370,7 @@ local SETTINGS = {
             label = "Quest log slots to keep free", help = "Suggestions stop when your log, at its fullest along the route, would have fewer free."},
     }},
     {title = "Help and debug", rows = {
-        {check = "debugLog", label = "Keep a debug log", help = "Plans and what happened, saved on /reload or logout. /pw log clear empties it."},
+        {check = "debugLog", label = "Keep a debug log", help = "Plans and what happened, saved on /reload or logout. /qlr log clear empties it."},
     }},
 }
 
@@ -1497,7 +1497,7 @@ local function renderDetail(plan)
             end
             dButton("Show on map", "plain", function() openMap(stop.loc.areaId) end)
             dButton(i == 1 and "Guide the route" or "Guide from here", "primary", function()
-                if not guideFrom(stops, i) then setWaypoint(stop.loc, "Pathwise stop " .. i) end
+                if not guideFrom(stops, i) then setWaypoint(stop.loc, "Quest Log Router stop " .. i) end
             end)
         end
     elseif sel and sel.kind == "quest" then
@@ -1707,7 +1707,7 @@ end
 
 function UI.Create()
     if frame then return end
-    frame = CreateFrame("Frame", "PathwiseFrame", UIParent, "BackdropTemplate")
+    frame = CreateFrame("Frame", "QuestLogRouterFrame", UIParent, "BackdropTemplate")
     Theme.Panel(frame, Theme.C.bg, Theme.C.border)
     local size = ns.settings.size
     frame:SetSize(size and size[1] or WIDTH, size and size[2] or ns.settings.height or HEIGHT)
@@ -1727,7 +1727,7 @@ function UI.Create()
     end)
     if UISpecialFrames and not ns.state.escRegistered then
         -- Esc closes it like any window. (A table insert, not a write of the global: no taint.)
-        table.insert(UISpecialFrames, "PathwiseFrame")
+        table.insert(UISpecialFrames, "QuestLogRouterFrame")
         ns.state.escRegistered = true
     end
     if frame.SetResizable then
@@ -1758,7 +1758,7 @@ function UI.Create()
     local title = frame:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(Theme.Font("title"))
     title:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -11)
-    title:SetText("Pathwise")
+    title:SetText("Quest Log Router")
     local line = Theme.Fill(frame, Theme.C.line, "BORDER")
     line:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -35)
     line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -35)
@@ -1843,7 +1843,7 @@ function UI.Toggle(show)
     if show then ns.Refresh() end
 end
 
--- The Dungeons window became the Dungeons tab; /pw dg and older calls land there.
+-- The Dungeons window became the Dungeons tab; /qlr dg and older calls land there.
 ns.DungeonsUI = {
     Toggle = function() UI.ShowTab("dungeons") end,
     Render = function() end,

@@ -1,6 +1,6 @@
 # Code of conduct
 
-Pathwise follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
+Quest Log Router follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
 
 In short: be respectful and welcoming, assume good intent, keep criticism about the work rather than
 the person, and don't harass anyone. This applies in issues, pull requests, reviews, and anywhere

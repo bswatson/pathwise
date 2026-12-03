@@ -1,4 +1,4 @@
--- Pathwise: data from other well-maintained addons, so Pathwise does not keep its own copies.
+-- Quest Log Router: data from other well-maintained addons, so Quest Log Router does not keep its own copies.
 --   Attune (Attune_Data)              dungeon quest lists and level ranges, keys and raid attunement chains,
 --                                     including the dungeons new in WoW Forever
 --   Shortest Path Forever (its API)   real travel times (paths, flight paths, boats, zeppelins, portals)
@@ -9,7 +9,7 @@
 --   Auctionator                       Auction House prices (read in Data/Market.lua)
 -- Each one is read only here, and only through its public data or API, so a change in one of them
 -- means fixing this file. All of them are optional (only Questie is required): when an addon is missing
--- or has changed, Pathwise falls back to its own data (Data/Attunements.lua, its own travel model) instead of breaking.
+-- or has changed, Quest Log Router falls back to its own data (Data/Attunements.lua, its own travel model) instead of breaking.
 -- tests/run.sh checks this by running the load test again with only Questie installed.
 local _, ns = ...
 
@@ -57,7 +57,7 @@ function Providers.Attunes()
     local groups = attuneGroups()
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     -- Not ready yet (Attune still loading, or your faction not known so early): try again next time
-    -- rather than settling on Pathwise's own, rougher dungeon list for the whole session.
+    -- rather than settling on Quest Log Router's own, rougher dungeon list for the whole session.
     if type(data) ~= "table" or type(data.attunes) ~= "table" or type(data.steps) ~= "table" or not groups
         or not faction then
         return nil
@@ -262,7 +262,7 @@ end
 -- Shortest Path Forever
 ---------------------------------------------------------------------------------------------------
 
-local OWNER = "Pathwise"
+local OWNER = "QuestLogRouter"
 
 local function spf()
     local api = ShortestPathForever and ShortestPathForever.API
@@ -314,8 +314,8 @@ function Providers.Guide(stops)
     return ok and started == true
 end
 
----Which of Pathwise's stops Shortest Path Forever is guiding you to now (1, 2, ...), or nil when it
----isn't guiding a Pathwise route.
+---Which of Quest Log Router's stops Shortest Path Forever is guiding you to now (1, 2, ...), or nil when it
+---isn't guiding a Quest Log Router route.
 function Providers.GuidedStop()
     local api = spf()
     if not api or type(api.CurrentStop) ~= "function" then return nil end
@@ -323,7 +323,7 @@ function Providers.GuidedStop()
     return ok and type(index) == "number" and index or nil
 end
 
----Why Pathwise's route last ended: "arrived" (you reached its last stop), "cancelled", "replaced"
+---Why Quest Log Router's route last ended: "arrived" (you reached its last stop), "cancelled", "replaced"
 ---(you or another addon chose somewhere else), "cleared", or nil.
 function Providers.GuideEnded()
     local api = spf()
@@ -337,7 +337,7 @@ end
 ---------------------------------------------------------------------------------------------------
 
 ---How many of an item you (this character) have in the bank and the mailbox, per Syndicator.
----How many of an item you (this character) have put away: the bank as Pathwise last saw it
+---How many of an item you (this character) have put away: the bank as Quest Log Router last saw it
 ---(Data/Bank.lua), or Syndicator's bank and mailbox counts, whichever knows more.
 function Providers.StoredCount(itemId)
     local own = ns.Bank and ns.Bank.Count(itemId) or 0
@@ -426,7 +426,7 @@ function Providers.GearPick(itemId, level)
     return ok and pick or nil
 end
 
----Which of the providers are loaded, for /pw sources.
+---Which of the providers are loaded, for /qlr sources.
 function Providers.Status()
     return {
         {"Dungeon Journal", Providers.JournalDungeons() ~= nil, "dungeon levels, quests, pickup spots and quest chains"},

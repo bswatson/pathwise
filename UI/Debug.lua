@@ -1,4 +1,4 @@
--- Pathwise: /pw debug. Everything behind the current plan, as plain text to copy and paste: where you
+-- Quest Log Router: /qlr debug. Everything behind the current plan, as plain text to copy and paste: where you
 -- are, the settings, every stop in order with why each step is there, every quest that was weighed as
 -- a suggestion (kept or cut, with its numbers), and every other quest nearby with the reason it wasn't
 -- weighed at all.
@@ -71,7 +71,7 @@ function Debug.Text(plan, compact)
     local Rec, Source, s = ns.Recommender, ns.Source, ns.settings
     local out = {}
     local function add(line) out[#out + 1] = line end
-    add("Pathwise debug " .. (date and date("%Y-%m-%d %H:%M:%S") or "") .. ", version " .. tostring(ns.VERSION))
+    add("Quest Log Router debug " .. (date and date("%Y-%m-%d %H:%M:%S") or "") .. ", version " .. tostring(ns.VERSION))
     if not plan then add("No plan yet."); return table.concat(out, "\n") end
     if plan.error then add("Plan error: " .. plan.error) end
     local here = Source.PlayerPosition()
@@ -158,7 +158,7 @@ function Debug.Text(plan, compact)
     add("")
     add(string.format("Quest log: %d of %s quests (room for %s more).", #(plan.log or {}), tostring(plan.questLogMax or "unknown"),
         plan.questLogMax and tostring(plan.questLogRoom) or "any number"))
-    add(string.format("At its fullest along this route your log holds %d (the most Pathwise plans for is %s).",
+    add(string.format("At its fullest along this route your log holds %d (the most Quest Log Router plans for is %s).",
         Rec.LogPeak(plan), plan.questLogMax and tostring(plan.questLogMax - (s.questLogSpare or 2)) or "unknown"))
     add("== Suggestions weighed (" .. #weighed .. "), best first. detour = extra yd: giver + objectives + hand-in")
     for _, x in ipairs(weighed) do
@@ -243,9 +243,9 @@ function Debug.Text(plan, compact)
 end
 
 ---------------------------------------------------------------------------------------------------
--- The debug log (/pw log on): what Pathwise planned and what then happened, over real play
+-- The debug log (/qlr log on): what Quest Log Router planned and what then happened, over real play
 ---------------------------------------------------------------------------------------------------
--- Kept in the saved variables (PathwiseDB.debugRecord), which the game writes on /reload and logout, so
+-- Kept in the saved variables (QuestLogRouterDB.debugRecord), which the game writes on /reload and logout, so
 -- it can be read afterwards and plans compared with what actually happened: snapshots of the whole
 -- plan every few minutes and at each level, plus a line for every event that matters (quests taken
 -- and handed in with their XP, levels, zones, kills, and each new first stop of the plan).
@@ -256,8 +256,8 @@ Debug.SNAPSHOT_EVERY = 10 * 60 -- seconds
 
 local function log(always)
     if not always and not (ns.settings and ns.settings.debugLog) then return nil end
-    PathwiseDB.debugRecord = PathwiseDB.debugRecord or {snapshots = {}, events = {}}
-    local l = PathwiseDB.debugRecord
+    QuestLogRouterDB.debugRecord = QuestLogRouterDB.debugRecord or {snapshots = {}, events = {}}
+    local l = QuestLogRouterDB.debugRecord
     -- A new version starts a line in the log, so what follows can be matched to the code behind it.
     if l.version ~= ns.VERSION then
         l.version = ns.VERSION
@@ -290,8 +290,8 @@ function Debug.LogEvent(kind, detail)
     trim(l.events, Debug.MAX_EVENTS)
 end
 
----A copy of the whole plan as /pw debug shows it (the short version).
----`full`: the whole /pw debug text, with the long lists (a snapshot you asked for).
+---A copy of the whole plan as /qlr debug shows it (the short version).
+---`full`: the whole /qlr debug text, with the long lists (a snapshot you asked for).
 ---`always`: saved even with the log off.
 function Debug.Snapshot(reason, full, always)
     local l = log(always)
@@ -330,16 +330,16 @@ function Debug.CountKill()
 end
 
 function Debug.ClearLog()
-    if PathwiseDB then PathwiseDB.debugRecord = nil end
+    if QuestLogRouterDB then QuestLogRouterDB.debugRecord = nil end
 end
 
 ---"12 snapshots, 340 events".
 function Debug.LogSummary()
-    local l = PathwiseDB and PathwiseDB.debugRecord
+    local l = QuestLogRouterDB and QuestLogRouterDB.debugRecord
     if not l then return "empty" end
     return string.format("%d snapshots, %d events", #l.snapshots, #l.events)
 end
 
 function Debug.Show()
-    ns.ShowCopyWindow("Pathwise debug", Debug.Text(ns.state.plan))
+    ns.ShowCopyWindow("Quest Log Router debug", Debug.Text(ns.state.plan))
 end

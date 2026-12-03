@@ -1,4 +1,4 @@
--- Pathwise: orders a set of quest tasks so that total travel is short, while respecting the order the
+-- Quest Log Router: orders a set of quest tasks so that total travel is short, while respecting the order the
 -- game forces on you (objectives before turn-in, turn-in before picking up the follow-up, ...).
 -- Pure Lua, no WoW API calls.
 --

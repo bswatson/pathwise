@@ -1,4 +1,4 @@
--- Pathwise: startup, events, background work and slash commands.
+-- Quest Log Router: startup, events, background work and slash commands.
 local addonName, ns = ...
 
 local Source, Rec = ns.Source, ns.Recommender
@@ -26,7 +26,7 @@ local DEFAULTS = {
     includeDungeons = false,
     includePvP = false,     -- PvP, arena and battleground quests
     allowGroup = false,     -- plan quests with elites as if you had a group
-    debugLog = false,        -- keep a log of plans and what happened (PathwiseDB.debugRecord), for review
+    debugLog = false,        -- keep a log of plans and what happened (QuestLogRouterDB.debugRecord), for review
     preferNewContent = true, -- new WoW Forever quests count as worth more when ranking
     preferGear = true,       -- quests whose rewards are upgrades for you count as worth more
     learnFlightPaths = true, -- add a stop to learn a new flight path near the route
@@ -45,7 +45,7 @@ local function After(delay, fn) C_Timer.After(delay, ns.Safe("timer", fn)) end
 local function NewTicker(seconds, fn) return C_Timer.NewTicker(seconds, ns.Safe("ticker", fn)) end
 
 local function print(...)
-    DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffPathwise|r: " .. table.concat({...}, " "))
+    DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffQuest Log Router|r: " .. table.concat({...}, " "))
 end
 ns.Print = print
 
@@ -56,7 +56,7 @@ ns.Print = print
 
 local jobs = {}
 local jobFrame = CreateFrame("Frame")
--- Pathwise's work per frame: a quarter of the frame at your frame rate, between 3 and 6 ms. A fixed
+-- Quest Log Router's work per frame: a quarter of the frame at your frame rate, between 3 and 6 ms. A fixed
 -- 3 ms left a long re-plan crawling at a high frame rate's cost and a low one's alike.
 local FRAME_BUDGET_MS = 3
 local FRAME_BUDGET_MAX_MS = 6
@@ -79,13 +79,13 @@ end
 
 local currentJob
 
----Work done so far by the running job, in ms (for /pw timing).
+---Work done so far by the running job, in ms (for /qlr timing).
 local function jobWork()
     return currentJob and (currentJob.cpu + debugprofilestop() - sliceStart) or 0
 end
 
 -- In combat, WoW Forever hides some values from addons ("secret" values: your speed, and possibly
--- position and more), and comparing one is an error. So Pathwise does no work in combat at all:
+-- position and more), and comparing one is an error. So Quest Log Router does no work in combat at all:
 -- jobs pause, the ticker skips, and a re-plan asked for in combat runs once the fight is over.
 local function inCombat()
     return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
@@ -365,7 +365,7 @@ local function snapshot(plan)
             tostring(n.status), table.concat(n.reasons or {}, "; "))
     end
     local p = plan.player
-    PathwiseDB.lastPlan = {at = date and date("%Y-%m-%d %H:%M:%S") or nil, level = plan.level,
+    QuestLogRouterDB.lastPlan = {at = date and date("%Y-%m-%d %H:%M:%S") or nil, level = plan.level,
         from = p and string.format("%.0f, %.0f, %s", p.x, p.y, tostring(p.inst)) or nil, stops = stops, left = left}
 end
 
@@ -418,7 +418,7 @@ end
 local refreshAfterCombat = false
 
 ---Is anything showing the plan? The planner, the guide or Shortest Path Forever's guidance: then
----it's kept up to date as you play. With all of them off, Pathwise rests until one opens.
+---it's kept up to date as you play. With all of them off, Quest Log Router rests until one opens.
 function ns.PlanWanted()
     local s = ns.settings
     if s.shown then return true end
@@ -569,7 +569,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 -- "Interface action failed because of an AddOn": the game says which addon and what it tried, in
--- these two events. Logged (/pw errors) and said once in chat, whichever addon it was.
+-- these two events. Logged (/qlr errors) and said once in chat, whichever addon it was.
 events:RegisterEvent("ADDON_ACTION_BLOCKED")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 local blockedSeen = {}
@@ -578,14 +578,14 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         local who, what = tostring(arg1), tostring(arg2)
         local text = string.format("%s: %s tried %s%s", event == "ADDON_ACTION_BLOCKED" and "blocked" or "forbidden",
             who, what, InCombatLockdown and InCombatLockdown() and " (in combat)" or "")
-        -- Only Pathwise's own go in /pw errors; another addon's is named once in chat and noted in the debug log.
-        if who == "Pathwise" then ns.LogError("interface action", text, debugstack and debugstack(2, 8, 0) or "") end
+        -- Only Quest Log Router's own go in /qlr errors; another addon's is named once in chat and noted in the debug log.
+        if who == "QuestLogRouter" then ns.LogError("interface action", text, debugstack and debugstack(2, 8, 0) or "") end
         if ns.Debug then ns.Debug.LogEvent("interface action", text) end
         local key = who .. ":" .. what
         if not blockedSeen[key] then
             blockedSeen[key] = true
             print("\"Interface action failed\" came from " .. who .. " (" .. what .. ")."
-                .. (who == "Pathwise" and " /pw errors keeps the details." or " That's not Pathwise."))
+                .. (who == "QuestLogRouter" and " /qlr errors keeps the details." or " That's not Quest Log Router."))
         end
         return
     end
@@ -612,11 +612,11 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         end)()
     end
     if event == "ADDON_LOADED" and arg1 == addonName then
-        PathwiseDB = PathwiseDB or {}
+        QuestLogRouterDB = QuestLogRouterDB or {}
         for k, v in pairs(DEFAULTS) do
-            if PathwiseDB[k] == nil then PathwiseDB[k] = v end
+            if QuestLogRouterDB[k] == nil then QuestLogRouterDB[k] = v end
         end
-        ns.settings = PathwiseDB
+        ns.settings = QuestLogRouterDB
         if ns.Options then ns.Safe("options", ns.Options.Register)() end
     elseif event == "PLAYER_LOGIN" then
         waitForQuestie()
@@ -762,7 +762,7 @@ function ns.SkipQuest(questId, name, forGood)
     Rec.Skip(questId, name, forGood)
     name = name or Source.QuestName(questId) or ("quest " .. questId)
     if forGood then
-        ns.Print(name .. " won't be planned or suggested again. Bring it back from the Plan tab (Skipped) or /pw unskip.")
+        ns.Print(name .. " won't be planned or suggested again. Bring it back from the Plan tab (Skipped) or /qlr unskip.")
     else
         ns.Print(string.format("%s skipped for %d minutes.", name, Rec.SKIP_MINUTES))
         -- Plan it again once the skip runs out.
@@ -827,9 +827,9 @@ end
 
 local function onOff(value) return value and "on" or "off" end
 
-SLASH_PATHWISE1 = "/pathwise"
-SLASH_PATHWISE2 = "/pw"
-SlashCmdList.PATHWISE = function(msg)
+SLASH_QUESTLOGROUTER1 = "/questlogrouter"
+SLASH_QUESTLOGROUTER2 = "/qlr"
+SlashCmdList.QUESTLOGROUTER = function(msg)
     local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
     local s = ns.settings
     if cmd == "" or cmd == "toggle" then
@@ -866,7 +866,7 @@ SlashCmdList.PATHWISE = function(msg)
             print("debug log cleared.")
         else
             print("debug log: " .. (s.debugLog and "on" or "off") .. ", " .. ns.Debug.LogSummary()
-                .. ". /pw log on, /pw log off, /pw log clear.")
+                .. ". /qlr log on, /qlr log off, /qlr log clear.")
         end
     elseif cmd == "debug" then
         local note = arg:match("^snapshot") and ((msg or ""):match("^%s*%S+%s+%S+%s*(.-)%s*$") or "")
@@ -882,9 +882,9 @@ SlashCmdList.PATHWISE = function(msg)
         end
     elseif cmd == "why" then
         local text = arg or ""
-        if text == "" then print("Pathwise: /pw why <quest name or id>"); return end
+        if text == "" then print("Quest Log Router: /qlr why <quest name or id>"); return end
         local found = Rec.FindQuests(text, ns.state.plan)
-        if #found == 0 then print("Pathwise: no quest near you or in your log matches \"" .. text .. "\".") return end
+        if #found == 0 then print("Quest Log Router: no quest near you or in your log matches \"" .. text .. "\".") return end
         for i = 1, math.min(#found, 3) do
             for _, line in ipairs(Rec.Explain(found[i], ns.state.plan, s)) do print("  " .. line) end
         end
@@ -904,7 +904,7 @@ SlashCmdList.PATHWISE = function(msg)
                     sk.state == "dungeon" and "dungeon, never run (bring it back from Goals)"
                         or sk.state == "excluded" and "never shown" or "for now"))
             end
-            print("  /pw skip <quest>, /pw never <quest>, /pw unskip <quest|all>. Or shift-click a quest in the window.")
+            print("  /qlr skip <quest>, /qlr never <quest>, /qlr unskip <quest|all>. Or shift-click a quest in the window.")
             return
         end
         local found = Rec.FindQuests(text, ns.state.plan)
@@ -917,9 +917,9 @@ SlashCmdList.PATHWISE = function(msg)
             end
             found = list
         end
-        if #found == 0 then print("Pathwise: no quest matches \"" .. text .. "\".") return end
+        if #found == 0 then print("Quest Log Router: no quest matches \"" .. text .. "\".") return end
         if #found > 1 then
-            print(string.format("Pathwise: %d quests match \"%s\". Use the quest's id:", #found, text))
+            print(string.format("Quest Log Router: %d quests match \"%s\". Use the quest's id:", #found, text))
             for i = 1, math.min(#found, 5) do print(string.format("  %s [%d]", tostring(Source.QuestName(found[i])), found[i])) end
             return
         end
@@ -931,12 +931,12 @@ SlashCmdList.PATHWISE = function(msg)
         if s.guideShown then ns.Refresh() end
     elseif cmd == "target" then
         s.targetButton = not s.targetButton
-        print("target button: " .. onOff(s.targetButton) .. (s.targetButton and ". Bind a key to it under Key Bindings > AddOns > Pathwise." or ""))
+        print("target button: " .. onOff(s.targetButton) .. (s.targetButton and ". Bind a key to it under Key Bindings > AddOns > Quest Log Router." or ""))
         ns.Target.Update(ns.state.plan)
     elseif cmd == "arrow" or cmd == "tomtom" then
         s.tomtom = not s.tomtom
         if not (TomTom and TomTom.AddWaypoint) then
-            print("Pathwise: TomTom isn't installed, so there's no waypoint to set.")
+            print("Quest Log Router: TomTom isn't installed, so there's no waypoint to set.")
         else
             print("TomTom waypoint on your next stop: " .. onOff(s.tomtom))
             ns.Waypoint.Update(ns.state.plan)
@@ -968,7 +968,7 @@ SlashCmdList.PATHWISE = function(msg)
         if st.zoneSummaryMs then
             print(string.format("zone counts: %.0f ms of work, spread over many frames.", st.zoneSummaryMs))
         end
-        print("Pathwise never uses more than " .. FRAME_BUDGET_MAX_MS .. " ms of a frame (a quarter of it, never under 3 ms). /pw hides the window and stops re-planning.")
+        print("Quest Log Router never uses more than " .. FRAME_BUDGET_MAX_MS .. " ms of a frame (a quarter of it, never under 3 ms). /qlr hides the window and stops re-planning.")
     elseif cmd == "check" then
         if not ns.state.ready then print("not started yet.") return end
         if inCombat() then print("try again after combat: positions are hidden from addons during a fight.") return end
@@ -978,7 +978,7 @@ SlashCmdList.PATHWISE = function(msg)
         print(string.format("%s: area %d, map %s (game uses map %s)", Source.ZoneName(c.areaId), c.areaId,
             tostring(c.uiMapId), tostring(c.gameMap)))
         print("  game:     " .. f(c.gameX) .. ", " .. f(c.gameY))
-        print("  pathwise: " .. f(c.pathwiseX) .. ", " .. f(c.pathwiseY))
+        print("  router:   " .. f(c.routerX) .. ", " .. f(c.routerY))
         local stop = ns.state.plan and ns.state.plan.stops and ns.state.plan.stops[1]
         if stop then
             local x, y = Source.ToZone(stop.loc)
@@ -1032,43 +1032,43 @@ SlashCmdList.PATHWISE = function(msg)
         print("gathering: " .. ns.Gathering.Summary() .. ".")
         local n, professions = ns.Market.RecipeCount()
         print(string.format("%d recipe(s) known from: %s.", n, #professions > 0 and table.concat(professions, ", ") or "none yet"))
-        if n == 0 then print("  open each profession window once so Pathwise can see what you can craft.") end
+        if n == 0 then print("  open each profession window once so Quest Log Router can see what you can craft.") end
         print("  Auction House prices: " .. ((Auctionator and Auctionator.API) and "from Auctionator" or "not available (Auctionator not loaded)"))
     elseif cmd == "reset" then
         s.point = nil
         if ns.UI then ns.UI.ResetPosition() end
     else
         print("version " .. tostring(ns.VERSION) .. ". commands:")
-        print("  /pw  - show or hide the planner")
-        print("  /pw refresh  - plan again now")
-        print("  /pw depth 0-3  - follow-up quests to plan ahead (now " .. s.followUpDepth .. ")")
-        print("  /pw spare 0-10  - quest log slots to keep free (now " .. (s.questLogSpare or 2) .. ")")
-        print("  /pw detour <yards>  - most extra travel for a suggestion (now " .. s.maxDetour .. ")")
-        print("  /pw dg  - the Dungeons window: every dungeon at or near your level, and its quests")
-        print("  /pw dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
-        print("  /pw pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
-        print("  /pw why <quest>  - why a quest is or isn't suggested")
-        print("  /pw skip <quest>  - leave a quest out for " .. Rec.SKIP_MINUTES .. " minutes (or shift-click it)")
-        print("  /pw never <quest>  - never plan or suggest a quest; /pw unskip <quest|all> brings it back")
-        print("  /pw options  - the settings panel (also under Options > AddOns > Pathwise)")
-        print("  /pw log on|off|clear  - keep a log of plans and what happened, for review")
-        print("  /pw debug snapshot [note]  - save the debug text now, with an optional note, for review")
-        print("  /pw debug  - everything behind the current plan, ready to copy")
-        print("  /pw guide  - show or hide the guide (your next stop, on screen while you play)")
-        print("  /pw target  - show or hide the button that targets your next stop's NPC or mobs (now " .. onOff(s.targetButton) .. ")")
-        print("  /pw arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
-        print("  /pw timing  - how much time Pathwise spends planning")
-        print("  /pw recipes  - recipes Pathwise knows you can craft")
-        print("  /pw sources  - which data addons Pathwise is using")
-        print("  /pw bug [what happened]  - report a bug: you choose what's included, then copy it to the issue form")
-        print("  /pw errors  - Pathwise's error log, ready to copy (/pw errors clear to empty it)")
-        print("  /pw pace  - your measured kill speed and mob XP (/pw pace reset to start over)")
-        print("  /pw reset  - move the window back to its default spot")
-        print("  /pw check  - compare your map position with Pathwise's zone mapping")
-        print("  /pw flights  - flight paths Pathwise plans with (/pw flights forget to clear them)")
+        print("  /qlr  - show or hide the planner")
+        print("  /qlr refresh  - plan again now")
+        print("  /qlr depth 0-3  - follow-up quests to plan ahead (now " .. s.followUpDepth .. ")")
+        print("  /qlr spare 0-10  - quest log slots to keep free (now " .. (s.questLogSpare or 2) .. ")")
+        print("  /qlr detour <yards>  - most extra travel for a suggestion (now " .. s.maxDetour .. ")")
+        print("  /qlr dg  - the Dungeons window: every dungeon at or near your level, and its quests")
+        print("  /qlr dungeons  - include dungeon quests in suggestions (now " .. onOff(s.includeDungeons) .. ")")
+        print("  /qlr pvp  - include PvP and battleground quests (now " .. onOff(s.includePvP) .. ")")
+        print("  /qlr why <quest>  - why a quest is or isn't suggested")
+        print("  /qlr skip <quest>  - leave a quest out for " .. Rec.SKIP_MINUTES .. " minutes (or shift-click it)")
+        print("  /qlr never <quest>  - never plan or suggest a quest; /qlr unskip <quest|all> brings it back")
+        print("  /qlr options  - the settings panel (also under Options > AddOns > Quest Log Router)")
+        print("  /qlr log on|off|clear  - keep a log of plans and what happened, for review")
+        print("  /qlr debug snapshot [note]  - save the debug text now, with an optional note, for review")
+        print("  /qlr debug  - everything behind the current plan, ready to copy")
+        print("  /qlr guide  - show or hide the guide (your next stop, on screen while you play)")
+        print("  /qlr target  - show or hide the button that targets your next stop's NPC or mobs (now " .. onOff(s.targetButton) .. ")")
+        print("  /qlr arrow  - keep a TomTom waypoint on your next stop (now " .. onOff(s.tomtom) .. ")")
+        print("  /qlr timing  - how much time Quest Log Router spends planning")
+        print("  /qlr recipes  - recipes Quest Log Router knows you can craft")
+        print("  /qlr sources  - which data addons Quest Log Router is using")
+        print("  /qlr bug [what happened]  - report a bug: you choose what's included, then copy it to the issue form")
+        print("  /qlr errors  - Quest Log Router's error log, ready to copy (/qlr errors clear to empty it)")
+        print("  /qlr pace  - your measured kill speed and mob XP (/qlr pace reset to start over)")
+        print("  /qlr reset  - move the window back to its default spot")
+        print("  /qlr check  - compare your map position with Quest Log Router's zone mapping")
+        print("  /qlr flights  - flight paths Quest Log Router plans with (/qlr flights forget to clear them)")
     end
 end
 
 -- Events and slash commands run through ns.Safe too: errors are logged, never shown mid-fight.
 events:SetScript("OnEvent", ns.Safe("events", events:GetScript("OnEvent")))
-SlashCmdList.PATHWISE = ns.Safe("slash", SlashCmdList.PATHWISE)
+SlashCmdList.QUESTLOGROUTER = ns.Safe("slash", SlashCmdList.QUESTLOGROUTER)

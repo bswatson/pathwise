@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: Pathwise
+## Title: Quest Log Router
 ## Notes: Plans the quests you can actually do in the order that saves the most travel, suggests quests, dungeons and attunements that fit. Guides you only when you click a stop.
 ## Author: Brian
 ## Version: @project-version@
@@ -7,8 +7,8 @@
 ## X-License: GPL-3.0
 ## Dependencies: Questie
 ## OptionalDeps: QuestieDB, Attune, ShortestPathForever, ForeverDungeonJournal, Auctionator, Syndicator, Pawn, GearQuestForever, TomTom
-## SavedVariables: PathwisePlaces
-## SavedVariablesPerCharacter: PathwiseDB
+## SavedVariables: QuestLogRouterPlaces
+## SavedVariablesPerCharacter: QuestLogRouterDB
 
 Core\DevBuild.lua
 Core\Version.lua
@@ -34,4 +34,4 @@ UI\Guide.lua
 UI\Debug.lua
 UI\BugReport.lua
 UI\Options.lua
-Pathwise.lua
+QuestLogRouter.lua

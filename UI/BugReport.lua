@@ -1,4 +1,4 @@
--- Pathwise: /pw bug and the "Report a bug" button. Addons can't send anything over the internet, so a
+-- Quest Log Router: /qlr bug and the "Report a bug" button. Addons can't send anything over the internet, so a
 -- report is text the player copies and pastes into the GitHub issue form (the link is shown beside it).
 -- Nothing beyond the version and what the player wrote goes in unless they tick a box for it, and
 -- everything that goes in is on screen before they copy it. Their character's name and realm only go in
@@ -8,7 +8,7 @@ local _, ns = ...
 local BugReport = {}
 ns.BugReport = BugReport
 
-BugReport.URL = "https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml"
+BugReport.URL = "https://github.com/bswatson/quest-log-router/issues/new?template=bug_report.yml"
 BugReport.MAX_DESCRIPTION = 2000
 BugReport.MAX_ERRORS = 5       -- most recent errors in a report
 BugReport.MAX_ROUTE = 30000    -- characters of the route before it's cut (GitHub takes 65536 in all)
@@ -52,7 +52,7 @@ function BugReport.LoadedAddons()
     local names = {}
     for i = 1, n do
         local name = addonCall("GetAddOnInfo", i)
-        if name and loaded(name) and name ~= "Pathwise" then
+        if name and loaded(name) and name ~= "QuestLogRouter" then
             local v = meta(name, "Version")
             names[#names + 1] = name .. (v and v ~= "" and (" " .. v) or "")
         end
@@ -84,12 +84,12 @@ local function wrap(items, width)
     return table.concat(lines, "\n")
 end
 
----The short facts about the game, the character and Pathwise, one a line.
+---The short facts about the game, the character and Quest Log Router, one a line.
 function BugReport.Environment(opts)
     opts = opts or {}
     local out = {}
     local function add(line) out[#out + 1] = line end
-    add("Pathwise " .. tostring(ns.VERSION))
+    add("Quest Log Router " .. tostring(ns.VERSION))
     local version, build, buildDate, toc = call(GetBuildInfo)
     add(string.format("Game: %s (build %s, %s, interface %s), locale %s", tostring(version), tostring(build),
         tostring(buildDate), tostring(toc), tostring(call(GetLocale))))
@@ -116,7 +116,7 @@ function BugReport.Environment(opts)
         local parts = {}
         for _, p in ipairs(call(ns.Providers.Status) or {}) do parts[#parts + 1] = p[1] .. (p[2] and " yes" or " no") end
         parts[#parts + 1] = "TomTom " .. ((TomTom and TomTom.AddWaypoint) and "yes" or "no")
-        add("Used by Pathwise: " .. table.concat(parts, ", "))
+        add("Used by Quest Log Router: " .. table.concat(parts, ", "))
     end
     add("Settings: " .. wrap(settingsList(), 100):gsub("\n", "\n  "))
     local st = ns.stats and ns.stats.lastRefresh
@@ -129,7 +129,7 @@ function BugReport.Errors()
     -- Newest by when each last happened: a repeat keeps its place in the log, so the log's order
     -- alone could leave out the error happening right now.
     local list = {}
-    for _, e in ipairs(type(PathwiseDB) == "table" and PathwiseDB.errors or {}) do list[#list + 1] = e end
+    for _, e in ipairs(type(QuestLogRouterDB) == "table" and QuestLogRouterDB.errors or {}) do list[#list + 1] = e end
     if #list == 0 then return nil end
     table.sort(list, function(a, b) return tostring(a.last or "") > tostring(b.last or "") end)
     local out = {}
@@ -148,7 +148,7 @@ function BugReport.Errors()
     return table.concat(out, "\n")
 end
 
----The plan as /pw debug shows it (compact), without the lines the environment already has.
+---The plan as /qlr debug shows it (compact), without the lines the environment already has.
 function BugReport.Route()
     local plan = ns.state and ns.state.plan
     if not plan then return "No plan yet." end
@@ -159,7 +159,7 @@ function BugReport.Route()
     if #text > BugReport.MAX_ROUTE then
         -- Cut at a line end, so no quest or zone name is split mid-character.
         local cut = text:sub(1, BugReport.MAX_ROUTE)
-        text = (cut:match("^(.*)\n") or cut) .. "\n...(cut; /pw debug has the rest)"
+        text = (cut:match("^(.*)\n") or cut) .. "\n...(cut; /qlr debug has the rest)"
     end
     return text
 end
@@ -186,7 +186,7 @@ function BugReport.Text(description, opts)
     add(description ~= "" and description or "(no description)")
     add("")
     if not opts.diagnostics then
-        add("Pathwise " .. tostring(ns.VERSION) .. " (no diagnostics included)")
+        add("Quest Log Router " .. tostring(ns.VERSION) .. " (no diagnostics included)")
         return table.concat(out, "\n")
     end
     add("### Environment")
@@ -205,7 +205,7 @@ function BugReport.Text(description, opts)
     if opts.route then
         add("")
         add("### Route")
-        add(folded("The plan when this was reported (/pw debug)", BugReport.Route()))
+        add(folded("The plan when this was reported (/qlr debug)", BugReport.Route()))
     end
     return table.concat(out, "\n")
 end
@@ -266,7 +266,7 @@ end
 
 local function build()
     Theme = ns.Theme
-    local f = CreateFrame("Frame", "PathwiseBugReport", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "QuestLogRouterBugReport", UIParent, "BackdropTemplate")
     Theme.Panel(f, Theme.C.bg, Theme.C.border)
     f:SetSize(560, 500)
     f:SetPoint("CENTER")
@@ -277,9 +277,9 @@ local function build()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    if UISpecialFrames then table.insert(UISpecialFrames, "PathwiseBugReport") end
+    if UISpecialFrames then table.insert(UISpecialFrames, "QuestLogRouterBugReport") end
 
-    f.title = text(f, "title", "Report a Pathwise bug")
+    f.title = text(f, "title", "Report a Quest Log Router bug")
     f.title:SetPoint("TOPLEFT", 16, -12)
     local close = Theme.Button(f, "Close", "plain", function() f:Hide() end)
     close:SetPoint("TOPRIGHT", -8, -8)
@@ -305,13 +305,13 @@ local function build()
         return cb
     end
     add(check(form, "Include diagnostic data", "diagnostics"), 22)
-    local note = text(form, "small", "Pathwise and game version, your level, class, race and zone, the addons you have"
-        .. " loaded and Pathwise's settings. Nothing is sent anywhere: you see all of it before you copy it.")
+    local note = text(form, "small", "Quest Log Router and game version, your level, class, race and zone, the addons you have"
+        .. " loaded and Quest Log Router's settings. Nothing is sent anywhere: you see all of it before you copy it.")
     note:SetPoint("TOPLEFT", form, "TOPLEFT", 28, y)
     note:SetPoint("RIGHT", form, "RIGHT", 0, 0)
     if note.SetWordWrap then note:SetWordWrap(true) end
     y = y - 34
-    add(check(form, "Recent Pathwise errors", "errors", 24))
+    add(check(form, "Recent Quest Log Router errors", "errors", 24))
     add(check(form, "Your current route (quest names and map positions)", "route", 24))
     add(check(form, "Your character's name and realm", "character", 24))
 
@@ -347,7 +347,7 @@ local function build()
     url:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     f.url = url
     local step3 = text(result, "body", "3. Give it a title and paste the report into the form. No GitHub account?"
-        .. " Paste it in a comment on Pathwise's CurseForge page instead.")
+        .. " Paste it in a comment on Quest Log Router's CurseForge page instead.")
     step3:SetPoint("TOPLEFT", url, "BOTTOMLEFT", -6, -8)
     step3:SetPoint("RIGHT", result, "RIGHT", 0, 0)
     if step3.SetWordWrap then step3:SetWordWrap(true) end
@@ -389,7 +389,7 @@ function BugReport.ShowReport()
     local description = win.description.edit:GetText() or ""
     local report = BugReport.Text(description, BugReport.Prefs())
     win.reportText = report
-    if type(PathwiseDB) == "table" then PathwiseDB.lastBugReport = report end -- also in the saved variables file
+    if type(QuestLogRouterDB) == "table" then QuestLogRouterDB.lastBugReport = report end -- also in the saved variables file
     win.form:Hide()
     win.result:Show()
     win:Show()
@@ -398,7 +398,7 @@ function BugReport.ShowReport()
     win.report.edit:HighlightText()
 end
 
----/pw bug [what happened]: opens the window, with what was typed already in the description.
+---/qlr bug [what happened]: opens the window, with what was typed already in the description.
 function BugReport.Open(description)
     if not win then build() end
     if description and description ~= "" then win.description.edit:SetText(description) end

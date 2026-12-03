@@ -1,14 +1,14 @@
-# Contributing to Pathwise
+# Contributing to Quest Log Router
 
-Thanks for helping. Pathwise is a small project run by one maintainer, so a short, focused change with
+Thanks for helping. Quest Log Router is a small project run by one maintainer, so a short, focused change with
 a test is the fastest to get merged.
 
 ## Ways to help
 
-- **Report a bug.** In game, `/pw bug` builds a report you paste into a
-  [bug report](https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml). Include what
-  you expected, what Pathwise did, and the quest names involved.
-- **Suggest an idea.** Open an [idea or request](https://github.com/bswatson/pathwise/issues/new?template=feature_request.yml).
+- **Report a bug.** In game, `/qlr bug` builds a report you paste into a
+  [bug report](https://github.com/bswatson/quest-log-router/issues/new?template=bug_report.yml). Include what
+  you expected, what Quest Log Router did, and the quest names involved.
+- **Suggest an idea.** Open an [idea or request](https://github.com/bswatson/quest-log-router/issues/new?template=feature_request.yml).
 - **Fix a bug or add a feature.** For anything bigger than a small fix, open an issue first so we can
   agree on the approach before you spend time on it.
 
@@ -34,20 +34,20 @@ Follow [docs/development.md](docs/development.md). In short: install LuaJIT and 
 - Lua 5.1, 4-space indents, LF line endings (`.editorconfig` sets this up in most editors).
 - Match the code around you: short functions, local names that say what they hold, and comments that
   explain *why*.
-- Player-facing text is plain and short: say what Pathwise does, not how it works inside.
+- Player-facing text is plain and short: say what Quest Log Router does, not how it works inside.
 - New WoW API globals go in `.luacheckrc`.
-- New files go in `Pathwise.toc`, in load order.
+- New files go in `QuestLogRouter.toc`, in load order.
 
 ### Data from other projects
 
-Pathwise is GPL-3.0 and can use data from other GPL-3.0 projects (Questie, QuestieDB, Shortest Path
+Quest Log Router is GPL-3.0 and can use data from other GPL-3.0 projects (Questie, QuestieDB, Shortest Path
 Forever). Say where any copied data or formula came from in the pull request and add it to
 `CREDITS.md`. Don't copy code or data under a license that doesn't allow it.
 
 ## License of contributions
 
 By submitting a pull request you agree that your contribution is licensed under the
-[GPL-3.0](LICENSE), the same as the rest of Pathwise.
+[GPL-3.0](LICENSE), the same as the rest of Quest Log Router.
 
 ## Reviews and releases
 

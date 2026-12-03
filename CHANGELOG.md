@@ -13,9 +13,9 @@ First public release.
 - Rare drops (like Infused Burning Gems) are farmed a share at a time at the stops near their mobs,
   finished at the last of them, instead of in one long grind.
 - Shift-click a quest to skip it for 30 minutes (an escort whose NPC isn't there) or never see it
-  again; bring it back from the Plan tab, `/pw unskip`, or the settings.
+  again; bring it back from the Plan tab, `/qlr unskip`, or the settings.
 - Debug snapshots, the debug log and the error log record the version (and commit) they came from.
-- `/pw bug` (or *Report a bug* in the window) builds a bug report to paste into the GitHub issue form.
+- `/qlr bug` (or *Report a bug* in the window) builds a bug report to paste into the GitHub issue form.
   Only the version and what you wrote go in unless you tick diagnostics (game and addon details,
   recent errors, your route), and your character's name only if you tick that too.
 - Escort quests are done straight after you pick them up, with nothing planned in between.
@@ -43,6 +43,6 @@ First public release.
 - Counts XP at the level you'll be for each hand-in and reorders around level-ups for more XP an hour.
 - Quest log room tracked along the whole route; dungeon quests only use room once you get there.
 - Dungeons tab (the dungeon to run now, everything near your level) and Attunements tab.
-- Pick up for later, abandon advice, `/pw why`, `/pw debug`, and a settings panel.
+- Pick up for later, abandon advice, `/qlr why`, `/qlr debug`, and a settings panel.
 - Only Questie is required; Shortest Path Forever, Forever Dungeon Journal, Attune, Auctionator,
   Syndicator, Pawn, GearQuest Forever and TomTom are optional enhancements.

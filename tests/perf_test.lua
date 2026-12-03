@@ -3,9 +3,9 @@
 -- A busy quest log in a busy zone: how much work is one full re-plan, and how much of it is saved
 -- by the caches on the second one?
 local ns = {}
-assert(loadfile("Core/Geo.lua"))("Pathwise", ns)
-assert(loadfile("Core/Planner.lua"))("Pathwise", ns)
-assert(loadfile("Core/Recommender.lua"))("Pathwise", ns)
+assert(loadfile("Core/Geo.lua"))("QuestLogRouter", ns)
+assert(loadfile("Core/Planner.lua"))("QuestLogRouter", ns)
+assert(loadfile("Core/Recommender.lua"))("QuestLogRouter", ns)
 local Rec = ns.Recommender
 
 local failures = 0

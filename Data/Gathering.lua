@@ -1,4 +1,4 @@
--- Pathwise: herb and ore nodes need Herbalism or Mining at a certain skill. Quest items gathered from
+-- Quest Log Router: herb and ore nodes need Herbalism or Mining at a certain skill. Quest items gathered from
 -- such nodes are only doable when you have that profession, high enough. The skill each node needs
 -- is the game's own (it is fixed, and the same in Classic and Forever); your skills come from the
 -- skill list the game keeps for you.

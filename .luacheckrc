@@ -33,19 +33,19 @@ ignore = {
     "631", -- line is too long
 }
 
--- Globals Pathwise writes: its saved variables and the slash/binding/popup tables WoW reads.
+-- Globals Quest Log Router writes: its saved variables and the slash/binding/popup tables WoW reads.
 globals = {
-    "BINDING_HEADER_PATHWISE",
-    "PathwiseDB",
-    "PathwisePlaces",
-    "SLASH_PATHWISE1",
-    "SLASH_PATHWISE2",
+    "BINDING_HEADER_QUESTLOGROUTER",
+    "QuestLogRouterDB",
+    "QuestLogRouterPlaces",
+    "SLASH_QUESTLOGROUTER1",
+    "SLASH_QUESTLOGROUTER2",
     "SlashCmdList",
     "StaticPopupDialogs",
 }
 
 read_globals = {
-    -- WoW API, frames and constants Pathwise reads. Add new ones here when luacheck reports W113.
+    -- WoW API, frames and constants Quest Log Router reads. Add new ones here when luacheck reports W113.
     "C_AddOns",
     "C_Container",
     "C_Item",
@@ -159,4 +159,4 @@ read_globals = {
 -- don't add new ones here.
 files["Core/Planner.lua"] = {ignore = {"311"}} -- 'best' reassigned before use
 files["UI/Panel.lua"] = {ignore = {"231", "311"}} -- pendingPlan, height, text
-files["Pathwise.lua"] = {ignore = {"581"}} -- not (x ~= false)
+files["QuestLogRouter.lua"] = {ignore = {"581"}} -- not (x ~= false)

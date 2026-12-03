@@ -1,5 +1,5 @@
 -- Run from the addon folder:  luajit tests/load_test.lua
--- Loads every file in Pathwise.toc, in order, against stubbed WoW and Questie globals, then logs in,
+-- Loads every file in QuestLogRouter.toc, in order, against stubbed WoW and Questie globals, then logs in,
 -- plans, renders the window and runs each slash command. Catches load-order mistakes and nil errors
 -- in the UI before you start the game. It does not prove the real Questie data is read correctly.
 local failures = 0
@@ -177,7 +177,7 @@ local modules = {
 QuestieLoader = {ImportModule = function(_, name) return assert(modules[name], "no stub for " .. name) end}
 
 ---------------------------------------------------------------------------------------------------
--- The data addons Pathwise depends on: Attune, Shortest Path Forever, Syndicator.
+-- The data addons Quest Log Router depends on: Attune, Shortest Path Forever, Syndicator.
 ---------------------------------------------------------------------------------------------------
 
 UnitFactionGroup = function() return "Horde" end
@@ -229,7 +229,7 @@ ShortestPathForever = {API = {
         guided = {owner = owner, stops = stops, options = options}; sends = sends + 1; guidedStop, guideEnded = 1, nil
         return true
     end,
-    CurrentStop = function(owner) if owner == "Pathwise" and guidedStop then return guidedStop end return nil, "none" end,
+    CurrentStop = function(owner) if owner == "QuestLogRouter" and guidedStop then return guidedStop end return nil, "none" end,
     Ended = function() if guideEnded then return guideEnded, 0 end return nil, "none" end,
 }}
 UnitClass = function() return "Warrior", "WARRIOR" end
@@ -250,8 +250,8 @@ print("Load every file listed in the TOC")
 
 local ns = {}
 local files = {}
--- PATHWISE_MINIMAL=1: only Questie installed (every other data addon is optional).
-local MINIMAL = os.getenv("PATHWISE_MINIMAL") == "1"
+-- QUESTLOGROUTER_MINIMAL=1: only Questie installed (every other data addon is optional).
+local MINIMAL = os.getenv("QUESTLOGROUTER_MINIMAL") == "1"
 if MINIMAL then
     Attune_Data, AttuneLang, Attune_DB, Attune_Select, Attune_SlashCommandHandler = nil, nil, nil, nil, nil
     ForeverDungeonJournal_NS, ForeverDungeonJournalFrame = nil, nil
@@ -260,14 +260,14 @@ if MINIMAL then
     print("(only Questie installed)")
 end
 
-for line in io.lines("Pathwise.toc") do
+for line in io.lines("QuestLogRouter.toc") do
     if not line:match("^%s*#") and line:match("%S") then files[#files + 1] = line:gsub("\\", "/"):gsub("%s+$", "") end
 end
 for _, file in ipairs(files) do
     local chunk, err = loadfile(file)
     check(chunk ~= nil, "parses " .. file .. (err and (": " .. err) or ""))
     if chunk then
-        local ok, runErr = pcall(chunk, "Pathwise", ns)
+        local ok, runErr = pcall(chunk, "QuestLogRouter", ns)
         check(ok, "runs " .. file .. (ok and "" or (": " .. tostring(runErr))))
     end
 end
@@ -280,7 +280,7 @@ for _, file in ipairs({"Core/Geo.lua", "Core/Planner.lua", "Core/Recommender.lua
 end
 
 -- Writing one of the game's own globals (even to its own value) taints it: everything that reads it
--- afterwards (popups, the Esc menu) is blocked as if Pathwise had run it.
+-- afterwards (popups, the Esc menu) is blocked as if Quest Log Router had run it.
 for _, file in ipairs(files) do
     local text = io.open(file):read("*a"):gsub("%-%-[^\n]*", "")
     for _, g in ipairs({"StaticPopupDialogs", "UISpecialFrames", "UIPanelWindows", "GameTooltip", "SlashCmdList",
@@ -298,30 +298,30 @@ print("Log in")
 ---------------------------------------------------------------------------------------------------
 
 local onEvent = eventFrame:GetScript("OnEvent")
-onEvent(eventFrame, "ADDON_LOADED", "Pathwise")
-check(type(PathwiseDB) == "table" and PathwiseDB.maxDetour == 900, "saved settings created with defaults")
+onEvent(eventFrame, "ADDON_LOADED", "QuestLogRouter")
+check(type(QuestLogRouterDB) == "table" and QuestLogRouterDB.maxDetour == 900, "saved settings created with defaults")
 onEvent(eventFrame, "PLAYER_LOGIN")
 check(ns.state.ready, "started once Questie is ready")
 check(ns.state.plan == nil, "nothing is computed on the spot at login")
 -- Run the background jobs (plan, zone index, zone counts) to completion.
 pump()
 check(ns.state.plan and not ns.state.plan.error, "first plan built in the background")
-check(maxFrameMs < 5, string.format("no frame did more than %.1f ms of Pathwise work (%d frames)", maxFrameMs, frameCount))
+check(maxFrameMs < 5, string.format("no frame did more than %.1f ms of Quest Log Router work (%d frames)", maxFrameMs, frameCount))
 check(ns.Recommender.zoneIndex and ns.Recommender.zoneIndex[12], "zone index built in the background")
 if MINIMAL then
     local p = ns.state.plan
     check(p and p.stops and p.stops[1], "with only Questie, the route is still planned")
     for _, cmd in ipairs({"", "", "refresh", "dg", "sources", "debug", "why 2", "help"}) do
-        local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
+        local ok, err = pcall(SlashCmdList.QUESTLOGROUTER, cmd)
         pump()
-        check(ok, "/pw " .. cmd .. (ok and "" or (": " .. tostring(err))))
+        check(ok, "/qlr " .. cmd .. (ok and "" or (": " .. tostring(err))))
     end
     for _, tab in ipairs({"dungeons", "attunements", "plan"}) do
         check(pcall(ns.UI.ShowTab, tab), "the " .. tab .. " tab draws")
     end
     local logged = ns.ErrorText()
-    check(logged:find("No Pathwise errors"), "no errors without the optional addons" ..
-        (logged:find("No Pathwise errors") and "" or (":\n" .. logged)))
+    check(logged:find("No Quest Log Router errors"), "no errors without the optional addons" ..
+        (logged:find("No Quest Log Router errors") and "" or (":\n" .. logged)))
     print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
     os.exit(failures == 0 and 0 or 1)
 end
@@ -335,7 +335,7 @@ end
 check(planHas(plan, "fp:3310"), "a flight path you don't have, next to your route, is a stop: learn it")
 check(plan.stops[1] and plan.stops[1].steps[1].task.questId == 1, "the quest in the log is the first stop")
 check(plan.zones ~= nil, "zone advice computed")
-check(PathwiseDB.lastPlan and PathwiseDB.lastPlan.stops[1] and PathwiseDB.lastPlan.stops[1]:find("^1%. "), "the last plan is saved in words for checking later")
+check(QuestLogRouterDB.lastPlan and QuestLogRouterDB.lastPlan.stops[1] and QuestLogRouterDB.lastPlan.stops[1]:find("^1%. "), "the last plan is saved in words for checking later")
 check(plan.stops[1].eta == 42, "stop 1's travel time comes from Shortest Path Forever")
 check(plan.xp and plan.xp.toLevel == 4000 and plan.xp.seconds > 0, "the plan's XP and time are estimated")
 check(plan.nextLevelIn and plan.nextLevelIn > 0, "time to the next level is worked out")
@@ -350,7 +350,7 @@ do
     }
     ns.Waypoint.Update(plan)
     ns.Waypoint.Update(plan)
-    check(#added == 1 and added[1].map and added[1].x and added[1].opts.title:find("Pathwise", 1, true),
+    check(#added == 1 and added[1].map and added[1].x and added[1].opts.title:find("Quest Log Router", 1, true),
         "TomTom gets one waypoint on your next stop, not a new one every re-plan")
     local moved = {stops = {{loc = plan.stops[1].loc, map = 1414, x = 0.5, y = 0.25, steps = {{task = {kind = "turnin", name = "Other"}}}}}}
     ns.Waypoint.Update(moved)
@@ -358,7 +358,7 @@ do
         "when the next stop changes, the old waypoint goes and a new one is set")
     ns.settings.tomtom = false
     ns.Waypoint.Update(moved)
-    check(removed[2] == 2, "turning it off removes Pathwise's waypoint")
+    check(removed[2] == 2, "turning it off removes Quest Log Router's waypoint")
     ns.settings.tomtom = true
     TomTom = nil
 end
@@ -400,14 +400,14 @@ do
         "skipping a trainer stop leaves the trainer out for now")
     ns.state.skipTrainer, ns.state.skippedStops = nil, nil
     pump()
-    SlashCmdList.PATHWISE("guide")
-    check(ns.settings.guideShown == false, "/pw guide hides it")
-    SlashCmdList.PATHWISE("guide")
+    SlashCmdList.QUESTLOGROUTER("guide")
+    check(ns.settings.guideShown == false, "/qlr guide hides it")
+    SlashCmdList.QUESTLOGROUTER("guide")
     check(ns.settings.guideShown == true, "and shows it again")
     ns.Guide.Update(plan)
 end
 
--- Shortest Path Forever: once you ask Pathwise to guide you, the route follows the plan.
+-- Shortest Path Forever: once you ask Quest Log Router to guide you, the route follows the plan.
 do
     local function stopAt(x, name, questId)
         return {loc = plan.stops[1].loc, map = 1414, x = x, y = 0.5, steps = {{task = {kind = "pickup", name = name, questId = questId}}}}
@@ -415,7 +415,7 @@ do
     local planA = {stops = {stopAt(0.1, "A", 11), stopAt(0.2, "B", 12)}}
     ns.Waypoint.Update(planA)
     check(sends == 0, "nothing is handed to Shortest Path Forever until you ask to be guided")
-    check(ns.Waypoint.Guide(planA.stops, 1) and sends == 1 and guided.owner == "Pathwise" and #guided.stops == 2
+    check(ns.Waypoint.Guide(planA.stops, 1) and sends == 1 and guided.owner == "QuestLogRouter" and #guided.stops == 2
         and guided.stops[1].questIDs[1] == 11 and guided.stops[1].title:find("Pick up: A", 1, true),
         "clicking a stop hands the route over, with each stop's quests")
     check(guided.options and guided.options.fadeLaterLegs ~= false, "the legs past the next stop drawn faded, so the next one stands out")
@@ -440,7 +440,7 @@ do
     check(sends == 3 and guided.stops[1].questIDs[1] == 14, "at the route's last stop, it carries on with the next plan")
     guidedStop, guideEnded = nil, "replaced"
     ns.Waypoint.Update(planA)
-    check(sends == 3 and not ns.Waypoint.Following(), "if you pick somewhere else, Pathwise stops re-routing you")
+    check(sends == 3 and not ns.Waypoint.Following(), "if you pick somewhere else, Quest Log Router stops re-routing you")
     guidedStop, guideEnded = nil, nil
     -- Clicking stop 2 of 3: guidance starts there, says what it skips, and stays there on re-plans
     -- until that stop is done.
@@ -477,7 +477,7 @@ check(overview and overview[1] and overview[1].name == "Wailing Caverns" and ove
     "the dungeon overview lists Wailing Caverns from the Journal, its quest, and not the other faction's")
 check(ns.Providers.OpenJournal("Wailing Caverns", 3) and journalOpened and journalOpened.questId == 3,
     "a dungeon quest opens on its Dungeon Journal page")
-check(pcall(SlashCmdList.PATHWISE, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
+check(pcall(SlashCmdList.QUESTLOGROUTER, "dg") and pcall(ns.DungeonsUI.Render, plan), "the Dungeons window opens and draws")
 check(plan.attunementsAll and #plan.attunementsAll >= 1, "the Attunements tab has every chain, later ones included")
 local mcCard
 local cards = {}
@@ -508,7 +508,7 @@ ns.UI.ShowTab("plan")
 ns.Places.Record({x = 400, y = 600, inst = 0})
 check(ns.Places.NameAt({x = 450, y = 640, inst = 0}) == "Mirage Raceway", "a stop 60 yd away takes the local name you saw")
 check(ns.Places.NameAt({x = 900, y = 600, inst = 0}) == nil, "a stop 500 yd away does not")
-check(type(PathwisePlaces) == "table", "place names are saved for all characters")
+check(type(QuestLogRouterPlaces) == "table", "place names are saved for all characters")
 local woven = {}
 for _, stop in ipairs(plan.stops) do
     for _, step in ipairs(stop.steps) do
@@ -570,7 +570,7 @@ end
 local pace = ns.Pace.Calibration()
 check(pace and pace.fights == 5 and pace.xpPerKill == 100, "five fights timed, 100 XP a kill")
 check(pace and math.abs(pace.secondsPerKill - 35) < 5, string.format("about 35 s a kill, walk included (%.1f)", pace and pace.secondsPerKill or -1))
-SlashCmdList.PATHWISE("refresh")
+SlashCmdList.QUESTLOGROUTER("refresh")
 pump()
 check(ns.state.plan.xp.pace == pace or (ns.state.plan.xp.pace and ns.state.plan.xp.pace.fights == 5),
     "the plan's time estimate uses your kill timing")
@@ -656,14 +656,14 @@ local chatBefore = #chat
 local boom = ns.Safe("test", function() error("kaboom") end)
 local okBoom = pcall(boom)
 boom()
-check(okBoom, "an error inside Pathwise does not escape")
+check(okBoom, "an error inside Quest Log Router does not escape")
 check(ns.ErrorText():find("kaboom") and ns.ErrorText():find("x2"), "it is logged, repeats counted")
-check(#chat == chatBefore + 1 and chat[#chat]:find("/pw errors"), "and mentioned once in chat")
-check(pcall(SlashCmdList.PATHWISE, "errors"), "/pw errors opens the copyable log")
-SlashCmdList.PATHWISE("errors clear")
-check(ns.ErrorText():find("No Pathwise errors"), "/pw errors clear empties it")
+check(#chat == chatBefore + 1 and chat[#chat]:find("/qlr errors"), "and mentioned once in chat")
+check(pcall(SlashCmdList.QUESTLOGROUTER, "errors"), "/qlr errors opens the copyable log")
+SlashCmdList.QUESTLOGROUTER("errors clear")
+check(ns.ErrorText():find("No Quest Log Router errors"), "/qlr errors clear empties it")
 
--- /pw bug: a report to paste into the issue form. Only the version and the description unless the
+-- /qlr bug: a report to paste into the issue form. Only the version and the description unless the
 -- player ticks diagnostics; their character's name only with its own box.
 do
     local saved = {C_AddOns, UnitName, GetRealmName, UnitClass, UnitRace, GetBuildInfo}
@@ -674,18 +674,18 @@ do
     GetBuildInfo = function() return "1.15.7", "61582", "Oct 1 2026", 11507 end
     C_AddOns = {
         GetNumAddOns = function() return 3 end,
-        GetAddOnInfo = function(i) return ({"Questie", "TomTom", "Pathwise"})[i] end,
+        GetAddOnInfo = function(i) return ({"Questie", "TomTom", "QuestLogRouter"})[i] end,
         IsAddOnLoaded = function() return true end,
         GetAddOnMetadata = function(name, field) return name == "Questie" and field == "Version" and "9.9.1" or nil end,
     }
     local BR = ns.BugReport
     local prefs = BR.Prefs()
     check(prefs.diagnostics == false and prefs.character == false, "diagnostics and the character's name start unticked")
-    check(pcall(SlashCmdList.PATHWISE, "bug The Route sends me Away"), "/pw bug opens the report window")
+    check(pcall(SlashCmdList.QUESTLOGROUTER, "bug The Route sends me Away"), "/qlr bug opens the report window")
     check(pcall(BR.ShowReport), "and Create report shows the report")
     -- Slash commands and buttons log errors instead of raising them, so look in the log too.
-    check(ns.ErrorText():find("No Pathwise errors", 1, true), "with no errors logged opening or filling the window")
-    check(type(PathwiseDB.lastBugReport) == "string" and PathwiseDB.lastBugReport:find(tostring(ns.VERSION), 1, true),
+    check(ns.ErrorText():find("No Quest Log Router errors", 1, true), "with no errors logged opening or filling the window")
+    check(type(QuestLogRouterDB.lastBugReport) == "string" and QuestLogRouterDB.lastBugReport:find(tostring(ns.VERSION), 1, true),
         "the report is kept in the saved variables too")
 
     local plain = BR.Text("  The route is wrong  ", {diagnostics = false, errors = true, route = true, character = true})
@@ -696,7 +696,7 @@ do
 
     ns.LogError("test", "report me")
     -- An old error that's happening again comes first, though it keeps its place in the log.
-    PathwiseDB.errors = {
+    QuestLogRouterDB.errors = {
         {where = "a", message = "newer once", count = 1, first = "2026-12-01 10:00:00", last = "2026-12-01 10:00:00"},
         {where = "b", message = "old one", count = 1, first = "2026-11-01 10:00:00", last = "2026-11-01 10:00:00"},
         {where = "c", message = "happening now", count = 9, first = "2026-10-01 10:00:00", last = "2026-12-03 10:00:00"},
@@ -710,7 +710,7 @@ do
     local saveMax = BR.MAX_ROUTE
     BR.MAX_ROUTE = 50
     local cut = BR.Text("x", {diagnostics = true, route = true})
-    check(cut:find("...(cut; /pw debug has the rest)", 1, true), "a long route is cut")
+    check(cut:find("...(cut; /qlr debug has the rest)", 1, true), "a long route is cut")
     BR.MAX_ROUTE = saveMax
     local realText = ns.Debug.Text
     ns.Debug.Text = function() error("route boom") end
@@ -722,15 +722,15 @@ do
     check(full:find("WARRIOR", 1, true) and full:find("Questie 9.9.1", 1, true) and full:find("TomTom", 1, true)
         and full:find("1.15.7", 1, true) and full:find("Settings: maxStops=", 1, true),
         "with diagnostics: class, game build, addons with versions and settings")
-    check(not full:find("Other addons loaded %(%d+%):[^\n]*Pathwise"), "Pathwise isn't listed among the other addons")
+    check(not full:find("Other addons loaded %(%d+%):[^\n]*QuestLogRouter"), "Quest Log Router isn't listed among the other addons")
     check(full:find("report me", 1, true) and full:find("== Route", 1, true), "recent errors and the route, when ticked")
     check(not full:find("Grumtusk", 1, true), "no character name unless that box is ticked")
-    check(full:find("### Environment\n```\nPathwise ", 1, true) and full:find("<details><summary>Other addons loaded (2)", 1, true)
+    check(full:find("### Environment\n```\nQuest Log Router ", 1, true) and full:find("<details><summary>Other addons loaded (2)", 1, true)
         and full:find("<details><summary>The plan when this was reported", 1, true) and select(2, full:gsub("```", "")) % 2 == 0,
         "the short facts show up front; the addons and the route fold away")
     check(select(2, full:gsub("\nSettings: ", "")) == 1, "the settings are listed once, not again with the route")
     check(full:find("AN OLDER VERSION", 1, true) == nil, "an error from this version isn't flagged as older")
-    PathwiseDB.errors[1].version = "0.9"
+    QuestLogRouterDB.errors[1].version = "0.9"
     check(BR.Text("x", {diagnostics = true, errors = true}):find("version 0.9 - AN OLDER VERSION", 1, true),
         "an error from another version is flagged, so it isn't chased if it's already fixed")
 
@@ -739,15 +739,15 @@ do
     local named = BR.Text("x", {diagnostics = true, character = true})
     check(named:find("Grumtusk-Forever", 1, true), "the name and realm, when that box is ticked")
     ns.ClearErrors()
-    PathwiseDB.lastBugReport = nil
+    QuestLogRouterDB.lastBugReport = nil
     C_AddOns, UnitName, GetRealmName, UnitClass, UnitRace, GetBuildInfo = unpack(saved, 1, 6)
 end
 
--- In combat Pathwise does nothing (some values are secret then); a re-plan waits for the fight to end.
+-- In combat Quest Log Router does nothing (some values are secret then); a re-plan waits for the fight to end.
 inCombat = true
 issecretvalue = function() return true end
 local planBeforeFight = ns.state.plan
-SlashCmdList.PATHWISE("refresh")
+SlashCmdList.QUESTLOGROUTER("refresh")
 pump()
 check(ns.state.plan == planBeforeFight, "no re-planning during combat")
 inCombat = false
@@ -761,9 +761,9 @@ inCombat = true
 local okRender = pcall(ns.UI.Render, ns.state.plan)
 check(okRender, "rendering in combat works")
 local shownBefore = ns.settings.shown
-SlashCmdList.PATHWISE("")
+SlashCmdList.QUESTLOGROUTER("")
 check(ns.settings.shown ~= shownBefore, "the planner opens and closes in combat")
-SlashCmdList.PATHWISE("")
+SlashCmdList.QUESTLOGROUTER("")
 inCombat = false
 
 -- Standing still with nothing changing (opening the map fires QUEST_LOG_UPDATE, for one): no re-plan.
@@ -816,14 +816,14 @@ check(ns.Flights.Knows({x = 650, y = 600, inst = 0}) == nil or ns.Flights.Knows(
 do
     -- Forever's flight map puts Ratchet's node far from Bragok: matched by the zone in its name.
     local zone = ns.Source.ZoneName(12)
-    local saved = PathwiseDB.taxi
-    PathwiseDB.taxi = {
+    local saved = QuestLogRouterDB.taxi
+    QuestLogRouterDB.taxi = {
         ["1414:Far Town, " .. zone] = {map = 1414, x = 0.10, y = 0.90, name = "Far Town, " .. zone, known = true},
         ["1414:Elsewhere, Other Zone"] = {map = 1414, x = 0.50, y = 0.50, name = "Elsewhere, Other Zone", known = false},
     }
     check(ns.Flights.Knows({x = 450, y = 600, inst = 0, areaId = 12}) == true,
         "a flight master is matched to the node named for its zone, even when another node is nearer")
-    PathwiseDB.taxi = saved
+    QuestLogRouterDB.taxi = saved
 end
 check(ns.Flights.Knows({x = 100, y = 120, inst = 1}) == nil, "on a continent whose flight map you haven't seen: can't tell")
 C_TaxiMap = {GetTaxiNodesForMap = function() return {{position = {x = 0.7, y = 0.3}, state = 1, name = "Every FP"}} end}
@@ -835,7 +835,7 @@ gameTime = gameTime + 10
 ns.Refresh()
 pump()
 check(not planHas(ns.state.plan, "fp:3310"), "once you've learned it, the stop goes away")
-check(PathwiseDB.taxi["1414:Camp C"] and not PathwiseDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
+check(QuestLogRouterDB.taxi["1414:Camp C"] and not QuestLogRouterDB.taxi["1414:Camp C"].known, "unlearned flight path saved but not used")
 
 -- Rides: plan from where a flight, zeppelin or boat lands, not from where you are on the way.
 do
@@ -877,13 +877,13 @@ end
 
 for _, cmd in ipairs({"", "", "refresh", "flights", "flights forget", "timing", "pvp", "pvp", "recipes", "sources", "pace", "help", "depth 2", "detour 500", "dungeons", "check", "reset", "arrow", "arrow", "why", "why 1", "why nothing like this", "debug", "spare 1", "spare 2", "options", "help"}) do
     local before = #chat
-    local ok, err = pcall(SlashCmdList.PATHWISE, cmd)
+    local ok, err = pcall(SlashCmdList.QUESTLOGROUTER, cmd)
     pump()
-    check(ok, "/pw " .. cmd .. (ok and "" or (": " .. tostring(err))))
+    check(ok, "/qlr " .. cmd .. (ok and "" or (": " .. tostring(err))))
     if cmd == "check" then
         local out = table.concat(chat, "\n", before + 1)
-        check(out:find("game:     40.00, 60.00", 1, true) and out:find("pathwise: 40.00, 60.00", 1, true),
-            "/pw check shows matching game and Pathwise positions")
+        check(out:find("game:     40.00, 60.00", 1, true) and out:find("router:   40.00, 60.00", 1, true),
+            "/qlr check shows matching game and Quest Log Router positions")
     end
 end
 
@@ -892,16 +892,16 @@ do
     if os.getenv("SHOW_DEBUG") then print(text) end
     check(text:find("== Route", 1, true) and text:find("== Suggestions weighed", 1, true)
         and text:find("== Other quests near your route", 1, true) and text:find("1. ", 1, true),
-        "/pw debug lists the route, the suggestions weighed and the quests left out")
+        "/qlr debug lists the route, the suggestions weighed and the quests left out")
 end
 
 do
     local before = #chat
-    SlashCmdList.PATHWISE("detour 700")
+    SlashCmdList.QUESTLOGROUTER("detour 700")
     pump()
     local out = table.concat(chat, "\n", before + 1)
-    check(out:find("plan updated:", 1, true), "/pw detour re-plans and says so when it's done")
-    SlashCmdList.PATHWISE("detour 500")
+    check(out:find("plan updated:", 1, true), "/qlr detour re-plans and says so when it's done")
+    SlashCmdList.QUESTLOGROUTER("detour 500")
     pump()
 end
 
@@ -928,12 +928,12 @@ end
 -- The settings panel: built at load, shows the settings, and a change re-plans.
 do
     check(pcall(ns.Options.Refresh), "the settings panel fills in its values")
-    local panel = _G.PathwiseOptionsPanel or frames[#frames]
+    local panel = _G.QuestLogRouterOptionsPanel or frames[#frames]
     local before = #chat
     ns.settings.includePvP = true
-    SlashCmdList.PATHWISE("options")
+    SlashCmdList.QUESTLOGROUTER("options")
     pump()
-    check(true, "/pw options opens it")
+    check(true, "/qlr options opens it")
     ns.settings.includePvP = false
     before = #chat
     gameTime = gameTime + 10
@@ -959,13 +959,13 @@ end
 
 do
     -- The debug log: snapshots and events, only while it's on.
-    SlashCmdList.PATHWISE("log on")
+    SlashCmdList.QUESTLOGROUTER("log on")
     pump()
     onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
     onEvent(eventFrame, "CHAT_MSG_COMBAT_XP_GAIN")
     onEvent(eventFrame, "QUEST_TURNED_IN", 1, 450)
     pump()
-    local l = PathwiseDB.debugRecord
+    local l = QuestLogRouterDB.debugRecord
     local last = ""
     for _, e in ipairs(l and l.events or {}) do if e:find("handed in", 1, true) then last = e end end
     check(l and #l.snapshots >= 1 and l.snapshots[1].text:find("== Route", 1, true)
@@ -973,17 +973,17 @@ do
         "with the log on, a snapshot of the plan is saved (the short version)")
     check(last:find("handed in", 1, true) and last:find("+450 XP", 1, true) and last:find("(2 kills since the last line)", 1, true),
         "hand-ins are logged with their XP, kills counted into the next line: " .. last)
-    SlashCmdList.PATHWISE("log off")
+    SlashCmdList.QUESTLOGROUTER("log off")
     local n = #l.events
     onEvent(eventFrame, "QUEST_TURNED_IN", 1, 450)
     pump()
-    check(#PathwiseDB.debugRecord.events == n, "with the log off, nothing more is written")
-    SlashCmdList.PATHWISE("log clear")
-    check(PathwiseDB.debugRecord == nil, "/pw log clear empties it")    SlashCmdList.PATHWISE("debug snapshot Route sends me over the Hill")
-    local snap = PathwiseDB.debugRecord and PathwiseDB.debugRecord.snapshots[1]
+    check(#QuestLogRouterDB.debugRecord.events == n, "with the log off, nothing more is written")
+    SlashCmdList.QUESTLOGROUTER("log clear")
+    check(QuestLogRouterDB.debugRecord == nil, "/qlr log clear empties it")    SlashCmdList.QUESTLOGROUTER("debug snapshot Route sends me over the Hill")
+    local snap = QuestLogRouterDB.debugRecord and QuestLogRouterDB.debugRecord.snapshots[1]
     check(snap and snap.reason == "you: Route sends me over the Hill" and snap.text:find("Other quests near your route", 1, true),
-        "/pw debug snapshot saves the full debug text now, with your note, even with the log off")
-    SlashCmdList.PATHWISE("log clear")
+        "/qlr debug snapshot saves the full debug text now, with your note, even with the log off")
+    SlashCmdList.QUESTLOGROUTER("log clear")
 end
 
 -- A long route is shown in areas ("legs"), the first two open, the rest folded to one line.
@@ -1011,19 +1011,19 @@ do
     onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "SomeAddon", "CastSpellByName()")
     local said = table.concat(chat, "\n", before + 1)
     local _, count = said:gsub("came from SomeAddon", "")
-    check(count == 1 and said:find("not Pathwise", 1, true) and not ns.ErrorText():find("SomeAddon", 1, true),
-        "another addon's blocked action is named once in chat, and kept out of /pw errors")
-    onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "Pathwise", "PathwiseFrame:StopMovingOrSizing()")
-    check(ns.ErrorText():find("Pathwise tried PathwiseFrame:StopMovingOrSizing()", 1, true),
-        "Pathwise's own goes in /pw errors")
+    check(count == 1 and said:find("not Quest Log Router", 1, true) and not ns.ErrorText():find("SomeAddon", 1, true),
+        "another addon's blocked action is named once in chat, and kept out of /qlr errors")
+    onEvent(eventFrame, "ADDON_ACTION_BLOCKED", "QuestLogRouter", "QuestLogRouterFrame:StopMovingOrSizing()")
+    check(ns.ErrorText():find("QuestLogRouter tried QuestLogRouterFrame:StopMovingOrSizing()", 1, true),
+        "Quest Log Router's own goes in /qlr errors")
     ns.ClearErrors()
     ns.ClearErrors()
 end
 
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.
 local logged = ns.ErrorText()
-check(logged:find("No Pathwise errors"), "no errors were logged during the whole run" ..
-    (logged:find("No Pathwise errors") and "" or (":\n" .. logged)))
+check(logged:find("No Quest Log Router errors"), "no errors were logged during the whole run" ..
+    (logged:find("No Quest Log Router errors") and "" or (":\n" .. logged)))
 
 print(failures == 0 and "ALL PASSED" or (failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

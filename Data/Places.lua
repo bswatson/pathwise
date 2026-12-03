@@ -1,8 +1,8 @@
--- Pathwise: local place names ("Mirage Raceway") for points on the map.
+-- Quest Log Router: local place names ("Mirage Raceway") for points on the map.
 -- The game only tells you the name of the place you are standing in (GetSubZoneText); there is no way
--- to ask it for the name at another point, and no data addon ships one. So Pathwise learns them as you
+-- to ask it for the name at another point, and no data addon ships one. So Quest Log Router learns them as you
 -- travel: every few seconds it notes the local name at your position, on a grid, and names a stop
--- after the closest place you have been. Saved for all your characters (PathwisePlaces).
+-- after the closest place you have been. Saved for all your characters (QuestLogRouterPlaces).
 local _, ns = ...
 
 local Places = {}
@@ -12,8 +12,8 @@ local CELL = 40         -- yards per grid square
 local REACH = 2         -- look this many squares around a stop for a name (about 100 yards)
 
 local function store()
-    PathwisePlaces = PathwisePlaces or {}
-    return PathwisePlaces
+    QuestLogRouterPlaces = QuestLogRouterPlaces or {}
+    return QuestLogRouterPlaces
 end
 
 local function key(inst, i, j) return inst .. ":" .. i .. ":" .. j end

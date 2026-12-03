@@ -1,6 +1,6 @@
--- Pathwise: a small button that targets who or what your next stop is about: the quest giver to pick
+-- Quest Log Router: a small button that targets who or what your next stop is about: the quest giver to pick
 -- it up from, the NPC to hand it in to, or the mobs its objective sends you after. Click it, or bind
--- a key to it (Key Bindings > AddOns > Pathwise). Addons can only target through a secure button you
+-- a key to it (Key Bindings > AddOns > Quest Log Router). Addons can only target through a secure button you
 -- press, and its target can't change during a fight: it catches up once the fight is over.
 local _, ns = ...
 
@@ -11,8 +11,8 @@ local MAX_NAMES = 4
 local frame, button
 local pendingNames -- names to set once combat ends
 
-BINDING_HEADER_PATHWISE = "Pathwise"
-_G["BINDING_NAME_CLICK PathwiseTargetButton:LeftButton"] = "Target the next quest NPC or mob"
+BINDING_HEADER_QUESTLOGROUTER = "Quest Log Router"
+_G["BINDING_NAME_CLICK QuestLogRouterTargetButton:LeftButton"] = "Target the next quest NPC or mob"
 
 local function inCombat() return InCombatLockdown and InCombatLockdown() end
 
@@ -66,7 +66,7 @@ end
 
 local function create()
     if frame then return end
-    frame = CreateFrame("Frame", "PathwiseTargetFrame", UIParent, "BackdropTemplate")
+    frame = CreateFrame("Frame", "QuestLogRouterTargetFrame", UIParent, "BackdropTemplate")
     frame:SetSize(220, 30)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
@@ -97,7 +97,7 @@ local function create()
         frame:SetPoint("TOP", UIParent, "TOP", 0, -140)
     end
 
-    button = CreateFrame("Button", "PathwiseTargetButton", frame, "SecureActionButtonTemplate")
+    button = CreateFrame("Button", "QuestLogRouterTargetButton", frame, "SecureActionButtonTemplate")
     button:SetPoint("TOPLEFT", 4, -4)
     button:SetPoint("BOTTOMRIGHT", -4, 4)
     button:RegisterForClicks("AnyUp", "AnyDown")
@@ -111,7 +111,7 @@ local function create()
     button.label:SetJustifyH("LEFT")
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:SetText("Pathwise: target", 1, 0.82, 0)
+        GameTooltip:SetText("Quest Log Router: target", 1, 0.82, 0)
         local names = self.names or {}
         if #names == 0 then
             GameTooltip:AddLine("Nothing to target at your next stop.", 1, 1, 1, true)
@@ -119,7 +119,7 @@ local function create()
             GameTooltip:AddLine("Targets whichever of these is nearby (the last one first):", 1, 1, 1, true)
             for i = #names, 1, -1 do GameTooltip:AddLine("  " .. names[i], 1, 1, 1) end
         end
-        GameTooltip:AddLine("Bind a key to it under Key Bindings > AddOns > Pathwise. It sits on the guide (drag the guide to move both); /pw target hides it.",
+        GameTooltip:AddLine("Bind a key to it under Key Bindings > AddOns > Quest Log Router. It sits on the guide (drag the guide to move both); /qlr target hides it.",
             0.5, 0.5, 0.5, true)
         GameTooltip:Show()
     end)
