@@ -683,6 +683,8 @@ do
     check(prefs.diagnostics == false and prefs.character == false, "diagnostics and the character's name start unticked")
     check(pcall(SlashCmdList.PATHWISE, "bug The Route sends me Away"), "/pw bug opens the report window")
     check(pcall(BR.ShowReport), "and Create report shows the report")
+    -- Slash commands and buttons log errors instead of raising them, so look in the log too.
+    check(ns.ErrorText():find("No Pathwise errors", 1, true), "with no errors logged opening or filling the window")
     check(type(PathwiseDB.lastBugReport) == "string" and PathwiseDB.lastBugReport:find(tostring(ns.VERSION), 1, true),
         "the report is kept in the saved variables too")
 
@@ -693,6 +695,29 @@ do
         and not plain:find("== Route", 1, true), "and nothing else, whatever the boxes under it say")
 
     ns.LogError("test", "report me")
+    -- An old error that's happening again comes first, though it keeps its place in the log.
+    PathwiseDB.errors = {
+        {where = "a", message = "newer once", count = 1, first = "2026-12-01 10:00:00", last = "2026-12-01 10:00:00"},
+        {where = "b", message = "old one", count = 1, first = "2026-11-01 10:00:00", last = "2026-11-01 10:00:00"},
+        {where = "c", message = "happening now", count = 9, first = "2026-10-01 10:00:00", last = "2026-12-03 10:00:00"},
+    }
+    local ordered = BR.Text("x", {diagnostics = true, errors = true})
+    check(ordered:find("happening now", 1, true) < ordered:find("newer once", 1, true)
+        and ordered:find("newer once", 1, true) < ordered:find("old one", 1, true),
+        "errors are listed by when each last happened")
+    ns.ClearErrors()
+    ns.LogError("test", "report me")
+    local saveMax = BR.MAX_ROUTE
+    BR.MAX_ROUTE = 50
+    local cut = BR.Text("x", {diagnostics = true, route = true})
+    check(cut:find("...(cut; /pw debug has the rest)", 1, true), "a long route is cut")
+    BR.MAX_ROUTE = saveMax
+    local realText = ns.Debug.Text
+    ns.Debug.Text = function() error("route boom") end
+    local failed = BR.Text("x", {diagnostics = true, route = true})
+    ns.Debug.Text = realText
+    check(failed:find("building it failed", 1, true) and failed:find("route boom", 1, true),
+        "a route that fails to build says so, with the error")
     local full = BR.Text("x", {diagnostics = true, errors = true, route = true, character = false})
     check(full:find("WARRIOR", 1, true) and full:find("Questie 9.9.1", 1, true) and full:find("TomTom", 1, true)
         and full:find("1.15.7", 1, true) and full:find("Settings: maxStops=", 1, true),

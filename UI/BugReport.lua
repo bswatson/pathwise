@@ -109,7 +109,11 @@ function BugReport.Diagnostics(opts)
 
     if opts.errors then
         add("")
-        local list = type(PathwiseDB) == "table" and PathwiseDB.errors or {}
+        -- Newest by when each last happened: a repeat keeps its place in the log, so the log's order
+        -- alone could leave out the error happening right now.
+        local list = {}
+        for _, e in ipairs(type(PathwiseDB) == "table" and PathwiseDB.errors or {}) do list[#list + 1] = e end
+        table.sort(list, function(a, b) return tostring(a.last or "") > tostring(b.last or "") end)
         if #list == 0 then
             add("== Errors: none logged")
         else
@@ -127,9 +131,19 @@ function BugReport.Diagnostics(opts)
     if opts.route then
         add("")
         local plan = ns.state and ns.state.plan
-        local text = plan and ns.Debug and call(ns.Debug.Text, plan, true) or "No plan yet."
+        local text
+        if not plan then
+            text = "No plan yet."
+        elseif not (ns.Debug and ns.Debug.Text) then
+            text = "Route: not available."
+        else
+            local ok, res = pcall(ns.Debug.Text, plan, true)
+            text = ok and tostring(res) or ("Route: building it failed: " .. tostring(res))
+        end
         if #text > BugReport.MAX_ROUTE then
-            text = text:sub(1, BugReport.MAX_ROUTE) .. "\n...(cut; /pw debug has the rest)"
+            -- Cut at a line end, so no quest or zone name is split mid-character.
+            local cut = text:sub(1, BugReport.MAX_ROUTE)
+            text = (cut:match("^(.*)\n") or cut) .. "\n...(cut; /pw debug has the rest)"
         end
         add(text)
     end
@@ -175,7 +189,7 @@ local function text(parent, kind, label)
     return fs
 end
 
--- A box of text with a scroll bar. `readOnly`: typing puts the text back (it's there to copy).
+-- A box of text with a scroll bar; clicking anywhere in it puts the cursor in it.
 local function textBox(parent, height)
     local holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     Theme.Panel(holder, Theme.C.panel, Theme.C.border)
