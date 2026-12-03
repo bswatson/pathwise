@@ -4,6 +4,10 @@ ignore:
   - AGENTS.md
   - CLAUDE.md
   - Makefile
+  - CONTRIBUTING.md
+  - CODE_OF_CONDUCT.md
+  - SECURITY.md
+  - SUPPORT.md
   - tests
   - docs
   - README.md

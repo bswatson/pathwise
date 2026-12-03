@@ -17,7 +17,7 @@ and the packager fills in the tag.
 
    A tag with `alpha` or `beta` in it (`v1.1.0-beta1`) is published as a beta.
 
-The **Release** workflow then runs the CI checks, builds `Pathwise-v1.0.1.zip`, creates the GitHub
+The **Release** workflow then runs the CI checks, builds `Pathwise-v1.0.1-forever.zip`, creates the GitHub
 release with `CHANGELOG.md` as its notes, and uploads to CurseForge once that's set up.
 
 To preview a release locally, run `make package`; the ZIP lands in `.release/`.

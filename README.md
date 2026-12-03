@@ -1,11 +1,25 @@
 # Pathwise
 
+[![CI](https://github.com/bswatson/pathwise/actions/workflows/ci.yml/badge.svg)](https://github.com/bswatson/pathwise/actions/workflows/ci.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+
 A quest route planner for **WoW Forever**. Pathwise looks at your quest log and the quests around you,
 keeps only the ones you can actually finish, and orders them so you travel as little as possible and
 earn the most XP an hour. It suggests quests worth picking up along the way, steers you toward the
 dungeons and attunements at your level, and hands the route to Shortest Path Forever to guide you.
 
 Only **Questie** is required. Every other addon below adds something when it's installed.
+
+## Install
+
+Pathwise runs on the **WoW Forever** client and needs [Questie](https://github.com/Questie/Questie).
+
+1. Download the ZIP from the latest release on [Releases](https://github.com/bswatson/pathwise/releases).
+2. Unzip it into your game's `Interface/AddOns` folder, so you have `Interface/AddOns/Pathwise/Pathwise.toc`.
+3. Restart the game (or `/reload`) and type `/pw`.
+
+Don't use GitHub's green *Code > Download ZIP* button: that's the source, without the version stamped
+in. A CurseForge listing is coming.
 
 ## What it does
 
@@ -71,6 +85,20 @@ character's name and realm. Addons can't send anything, so nothing leaves your c
 report and paste it into a [new issue](https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml),
 or into a comment on the CurseForge page if you don't have a GitHub account.
 
+## Help and feedback
+
+- **Something's wrong:** `/pw bug` (above), or a [bug report](https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml).
+- **An idea:** an [idea or request](https://github.com/bswatson/pathwise/issues/new?template=feature_request.yml).
+- **A quest Pathwise gets wrong:** `/pw why <quest>` explains its reasoning; paste that into the report.
+
+See [SUPPORT.md](SUPPORT.md) for more, and [SECURITY.md](SECURITY.md) for anything security-related.
+
+## Contributing
+
+Bug fixes, new data and ideas are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up and
+for what makes a pull request easy to merge. Everyone taking part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
+
 ## Development
 
 The planning code is plain Lua with no game calls, tested with LuaJIT (the same Lua 5.1 as the game):
@@ -87,4 +115,10 @@ download. See [docs/development.md](docs/development.md) for setup and
 
 ## License
 
-GPL-3.0. See `LICENSE` and `CREDITS.md`.
+Pathwise is free software under the [GNU General Public License v3.0](LICENSE): you can use, study,
+share and change it, and anything you distribute that's built on it must be GPL-3.0 too.
+Contributions are accepted under the same license.
+
+It builds on data and formulas from Questie, QuestieDB and Shortest Path Forever (all GPL-3.0); see
+[CREDITS.md](CREDITS.md). World of Warcraft is a trademark of Blizzard Entertainment; Pathwise isn't
+affiliated with or endorsed by Blizzard.

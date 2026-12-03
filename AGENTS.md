@@ -37,4 +37,4 @@ docs/            development and release guides
 - Add a test scenario with each bug fix, and a `CHANGELOG.md` line for anything players notice.
 - License is GPL-3.0; credit borrowed data or formulas in `CREDITS.md`.
 
-See `docs/development.md` and `docs/release-guide.md`.
+See `CONTRIBUTING.md`, `docs/development.md` and `docs/release-guide.md`.

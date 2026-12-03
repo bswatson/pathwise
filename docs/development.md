@@ -87,5 +87,5 @@ for anything players will notice, in plain words.
 
 ## Pull requests
 
-Contributions are GPL-3.0, like the rest of Pathwise. The pull request template asks for the issue,
-the change, `make check`, and what you tried in game.
+See [CONTRIBUTING.md](../CONTRIBUTING.md). Contributions are GPL-3.0, like the rest of Pathwise. The
+pull request template asks for the issue, the change, `make check`, and what you tried in game.
