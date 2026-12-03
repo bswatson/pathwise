@@ -70,6 +70,7 @@ jobs:
         with:
           name: Pathwise-${{ github.sha }}
           path: .release/*.zip
+          include-hidden-files: true # .release is a dot folder
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
