@@ -1,0 +1,15 @@
+# WoW reads LF and CRLF alike; keep the repository LF so diffs stay clean on every OS.
+* text=auto eol=lf
+
+*.lua text
+*.toc text
+*.xml text
+*.md  text
+*.sh  text eol=lf
+*.yml text
+
+*.png binary
+*.jpg binary
+*.tga binary
+*.blp binary
+*.ogg binary

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.1",
+  "workspace.ignoreDir": [".github", ".release", ".vscode", ".impeccable", "docs"],
+  "workspace.checkThirdParty": false,
+  "diagnostics.disable": ["undefined-global", "lowercase-global", "redefined-local"],
+  "hint.enable": false
+}
