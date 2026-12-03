@@ -725,7 +725,14 @@ do
     check(not full:find("Other addons loaded %(%d+%):[^\n]*Pathwise"), "Pathwise isn't listed among the other addons")
     check(full:find("report me", 1, true) and full:find("== Route", 1, true), "recent errors and the route, when ticked")
     check(not full:find("Grumtusk", 1, true), "no character name unless that box is ticked")
-    check(full:find("<details>", 1, true) and select(2, full:gsub("```", "")) == 2, "the diagnostics fold away in the issue")
+    check(full:find("### Environment\n```\nPathwise ", 1, true) and full:find("<details><summary>Other addons loaded (2)", 1, true)
+        and full:find("<details><summary>The plan when this was reported", 1, true) and select(2, full:gsub("```", "")) % 2 == 0,
+        "the short facts show up front; the addons and the route fold away")
+    check(select(2, full:gsub("\nSettings: ", "")) == 1, "the settings are listed once, not again with the route")
+    check(full:find("AN OLDER VERSION", 1, true) == nil, "an error from this version isn't flagged as older")
+    PathwiseDB.errors[1].version = "0.9"
+    check(BR.Text("x", {diagnostics = true, errors = true}):find("version 0.9 - AN OLDER VERSION", 1, true),
+        "an error from another version is flagged, so it isn't chased if it's already fixed")
 
     local lean = BR.Text("x", {diagnostics = true, errors = false, route = false})
     check(not lean:find("report me", 1, true) and not lean:find("== Route", 1, true), "errors and route can each be left out")

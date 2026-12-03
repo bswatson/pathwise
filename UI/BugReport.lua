@@ -61,14 +61,31 @@ function BugReport.LoadedAddons()
     return names
 end
 
-local function settingsLine()
+local function settingsList()
     local s, parts = ns.settings or {}, {}
     for _, k in ipairs(ns.Debug and ns.Debug.SETTINGS or {}) do parts[#parts + 1] = k .. "=" .. tostring(s[k]) end
-    return table.concat(parts, ", ")
+    return parts
 end
 
----The diagnostics block, one fact a line. `opts`: errors, route, character (each true to include).
-function BugReport.Diagnostics(opts)
+-- "a, b, c, ..." broken into lines of about `width` characters, for a list that would otherwise be one
+-- very long line.
+local function wrap(items, width)
+    local lines, line = {}, ""
+    for _, item in ipairs(items) do
+        local piece = line == "" and item or (line .. ", " .. item)
+        if line ~= "" and #piece > width then
+            lines[#lines + 1] = line .. ","
+            line = item
+        else
+            line = piece
+        end
+    end
+    if line ~= "" then lines[#lines + 1] = line end
+    return table.concat(lines, "\n")
+end
+
+---The short facts about the game, the character and Pathwise, one a line.
+function BugReport.Environment(opts)
     opts = opts or {}
     local out = {}
     local function add(line) out[#out + 1] = line end
@@ -101,75 +118,94 @@ function BugReport.Diagnostics(opts)
         parts[#parts + 1] = "TomTom " .. ((TomTom and TomTom.AddWaypoint) and "yes" or "no")
         add("Used by Pathwise: " .. table.concat(parts, ", "))
     end
-    local addons = BugReport.LoadedAddons()
-    add(string.format("Other addons loaded (%d): %s", #addons, #addons > 0 and table.concat(addons, ", ") or "none"))
-    add("Settings: " .. settingsLine())
+    add("Settings: " .. wrap(settingsList(), 100):gsub("\n", "\n  "))
     local st = ns.stats and ns.stats.lastRefresh
     if st then add(string.format("Last re-plan: %.0f ms of work over %d frame(s)", st.cpu or 0, st.slices or 0)) end
+    return table.concat(out, "\n")
+end
 
-    if opts.errors then
-        add("")
-        -- Newest by when each last happened: a repeat keeps its place in the log, so the log's order
-        -- alone could leave out the error happening right now.
-        local list = {}
-        for _, e in ipairs(type(PathwiseDB) == "table" and PathwiseDB.errors or {}) do list[#list + 1] = e end
-        table.sort(list, function(a, b) return tostring(a.last or "") > tostring(b.last or "") end)
-        if #list == 0 then
-            add("== Errors: none logged")
-        else
-            add(string.format("== Errors (the %d most recent of %d)", math.min(#list, BugReport.MAX_ERRORS), #list))
-            for i = 1, math.min(#list, BugReport.MAX_ERRORS) do
-                local e = list[i]
-                add(string.format("[%s] x%d in %s (first %s, version %s)", tostring(e.last), e.count or 1,
-                    tostring(e.where), tostring(e.first), tostring(e.version)))
-                add(tostring(e.message))
-                if e.stack and e.stack ~= "" then add(e.stack) end
-            end
-        end
-    end
-
-    if opts.route then
-        add("")
-        local plan = ns.state and ns.state.plan
-        local text
-        if not plan then
-            text = "No plan yet."
-        elseif not (ns.Debug and ns.Debug.Text) then
-            text = "Route: not available."
-        else
-            local ok, res = pcall(ns.Debug.Text, plan, true)
-            text = ok and tostring(res) or ("Route: building it failed: " .. tostring(res))
-        end
-        if #text > BugReport.MAX_ROUTE then
-            -- Cut at a line end, so no quest or zone name is split mid-character.
-            local cut = text:sub(1, BugReport.MAX_ROUTE)
-            text = (cut:match("^(.*)\n") or cut) .. "\n...(cut; /pw debug has the rest)"
-        end
-        add(text)
+---The most recent errors, newest first, or nil when none are logged.
+function BugReport.Errors()
+    -- Newest by when each last happened: a repeat keeps its place in the log, so the log's order
+    -- alone could leave out the error happening right now.
+    local list = {}
+    for _, e in ipairs(type(PathwiseDB) == "table" and PathwiseDB.errors or {}) do list[#list + 1] = e end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b) return tostring(a.last or "") > tostring(b.last or "") end)
+    local out = {}
+    out[#out + 1] = string.format("The %d most recent of %d:", math.min(#list, BugReport.MAX_ERRORS), #list)
+    for i = 1, math.min(#list, BugReport.MAX_ERRORS) do
+        local e = list[i]
+        -- An error from another version may already be fixed: say so, so it isn't chased.
+        local v = e.version and tostring(e.version) or "unknown"
+        local older = e.version ~= ns.VERSION and " - AN OLDER VERSION" or ""
+        out[#out + 1] = ""
+        out[#out + 1] = string.format("[%s] x%d in %s (first %s, version %s%s)", tostring(e.last), e.count or 1,
+            tostring(e.where), tostring(e.first), v, older)
+        out[#out + 1] = tostring(e.message)
+        if e.stack and e.stack ~= "" then out[#out + 1] = (tostring(e.stack):gsub("%s+$", "")) end
     end
     return table.concat(out, "\n")
 end
 
+---The plan as /pw debug shows it (compact), without the lines the environment already has.
+function BugReport.Route()
+    local plan = ns.state and ns.state.plan
+    if not plan then return "No plan yet." end
+    if not (ns.Debug and ns.Debug.Text) then return "Route: not available." end
+    local ok, text = pcall(ns.Debug.Text, plan, true)
+    if not ok then return "Route: building it failed: " .. tostring(text) end
+    text = tostring(text):gsub("\nSettings: [^\n]*", "")
+    if #text > BugReport.MAX_ROUTE then
+        -- Cut at a line end, so no quest or zone name is split mid-character.
+        local cut = text:sub(1, BugReport.MAX_ROUTE)
+        text = (cut:match("^(.*)\n") or cut) .. "\n...(cut; /pw debug has the rest)"
+    end
+    return text
+end
+
+-- A block of text that GitHub shows as is. Three backticks inside would end it early.
+local function code(text)
+    return "```\n" .. tostring(text):gsub("```", "'''") .. "\n```"
+end
+
+-- The same, folded away under `summary` until clicked.
+local function folded(summary, text)
+    return "<details><summary>" .. summary .. "</summary>\n\n" .. code(text) .. "\n</details>"
+end
+
 ---The whole report, ready to paste into the issue form. `description` is what the player wrote; `opts`
 ---says what else goes in (see BugReport.Prefs): nothing but the version unless `opts.diagnostics`.
+---The short facts show up front; the long parts (other addons, the route) fold away.
 function BugReport.Text(description, opts)
     opts = opts or {}
     description = tostring(description or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local out = {}
-    out[#out + 1] = "### What happened"
-    out[#out + 1] = description ~= "" and description or "(no description)"
-    out[#out + 1] = ""
-    if opts.diagnostics then
-        out[#out + 1] = "### Diagnostics"
-        out[#out + 1] = "<details><summary>From /pw bug</summary>"
-        out[#out + 1] = ""
-        out[#out + 1] = "```"
-        -- Three backticks in an error or a quest name would end the block early.
-        out[#out + 1] = (BugReport.Diagnostics(opts):gsub("```", "'''"))
-        out[#out + 1] = "```"
-        out[#out + 1] = "</details>"
-    else
-        out[#out + 1] = "Pathwise " .. tostring(ns.VERSION) .. " (no diagnostics included)"
+    local function add(s) out[#out + 1] = s end
+    add("### What happened")
+    add(description ~= "" and description or "(no description)")
+    add("")
+    if not opts.diagnostics then
+        add("Pathwise " .. tostring(ns.VERSION) .. " (no diagnostics included)")
+        return table.concat(out, "\n")
+    end
+    add("### Environment")
+    add(code(BugReport.Environment(opts)))
+    local addons = BugReport.LoadedAddons()
+    if #addons > 0 then
+        add("")
+        add(folded(string.format("Other addons loaded (%d)", #addons), wrap(addons, 100)))
+    end
+    if opts.errors then
+        add("")
+        add("### Errors")
+        local errors = BugReport.Errors()
+        add(errors and code(errors) or "None logged.")
+    end
+    if opts.route then
+        add("")
+        add("### Route")
+        add(folded("The plan when this was reported (/pw debug)", BugReport.Route()))
     end
     return table.concat(out, "\n")
 end
