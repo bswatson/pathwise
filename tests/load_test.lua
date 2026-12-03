@@ -663,6 +663,54 @@ check(pcall(SlashCmdList.PATHWISE, "errors"), "/pw errors opens the copyable log
 SlashCmdList.PATHWISE("errors clear")
 check(ns.ErrorText():find("No Pathwise errors"), "/pw errors clear empties it")
 
+-- /pw bug: a report to paste into the issue form. Only the version and the description unless the
+-- player ticks diagnostics; their character's name only with its own box.
+do
+    local saved = {C_AddOns, UnitName, GetRealmName, UnitClass, UnitRace, GetBuildInfo}
+    UnitName = function() return "Grumtusk", "" end
+    GetRealmName = function() return "Forever" end
+    UnitClass = function() return "Warrior", "WARRIOR" end
+    UnitRace = function() return "Orc", "Orc" end
+    GetBuildInfo = function() return "1.15.7", "61582", "Oct 1 2026", 11507 end
+    C_AddOns = {
+        GetNumAddOns = function() return 3 end,
+        GetAddOnInfo = function(i) return ({"Questie", "TomTom", "Pathwise"})[i] end,
+        IsAddOnLoaded = function() return true end,
+        GetAddOnMetadata = function(name, field) return name == "Questie" and field == "Version" and "9.9.1" or nil end,
+    }
+    local BR = ns.BugReport
+    local prefs = BR.Prefs()
+    check(prefs.diagnostics == false and prefs.character == false, "diagnostics and the character's name start unticked")
+    check(pcall(SlashCmdList.PATHWISE, "bug The Route sends me Away"), "/pw bug opens the report window")
+    check(pcall(BR.ShowReport), "and Create report shows the report")
+    check(type(PathwiseDB.lastBugReport) == "string" and PathwiseDB.lastBugReport:find(tostring(ns.VERSION), 1, true),
+        "the report is kept in the saved variables too")
+
+    local plain = BR.Text("  The route is wrong  ", {diagnostics = false, errors = true, route = true, character = true})
+    check(plain:find("The route is wrong", 1, true) and plain:find(tostring(ns.VERSION), 1, true),
+        "without diagnostics: the description and the version")
+    check(not plain:find("Grumtusk", 1, true) and not plain:find("WARRIOR", 1, true) and not plain:find("Questie", 1, true)
+        and not plain:find("== Route", 1, true), "and nothing else, whatever the boxes under it say")
+
+    ns.LogError("test", "report me")
+    local full = BR.Text("x", {diagnostics = true, errors = true, route = true, character = false})
+    check(full:find("WARRIOR", 1, true) and full:find("Questie 9.9.1", 1, true) and full:find("TomTom", 1, true)
+        and full:find("1.15.7", 1, true) and full:find("Settings: maxStops=", 1, true),
+        "with diagnostics: class, game build, addons with versions and settings")
+    check(not full:find("Other addons loaded %(%d+%):[^\n]*Pathwise"), "Pathwise isn't listed among the other addons")
+    check(full:find("report me", 1, true) and full:find("== Route", 1, true), "recent errors and the route, when ticked")
+    check(not full:find("Grumtusk", 1, true), "no character name unless that box is ticked")
+    check(full:find("<details>", 1, true) and select(2, full:gsub("```", "")) == 2, "the diagnostics fold away in the issue")
+
+    local lean = BR.Text("x", {diagnostics = true, errors = false, route = false})
+    check(not lean:find("report me", 1, true) and not lean:find("== Route", 1, true), "errors and route can each be left out")
+    local named = BR.Text("x", {diagnostics = true, character = true})
+    check(named:find("Grumtusk-Forever", 1, true), "the name and realm, when that box is ticked")
+    ns.ClearErrors()
+    PathwiseDB.lastBugReport = nil
+    C_AddOns, UnitName, GetRealmName, UnitClass, UnitRace, GetBuildInfo = unpack(saved, 1, 6)
+end
+
 -- In combat Pathwise does nothing (some values are secret then); a re-plan waits for the fight to end.
 inCombat = true
 issecretvalue = function() return true end
