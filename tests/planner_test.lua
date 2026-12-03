@@ -290,6 +290,40 @@ do
     check(not again and same[1].task.id == "T:turnin", "and nothing moves when it's already first")
 end
 
+print("Quest items where you stand are looted first (Threat from Below, issue #3)")
+do
+    -- You stand among Threat from Below's three items on the Scuttle Coast. From The Wreckage's tools
+    -- are 107 yd away and were first in the last plan; both hand in at Razor Hill.
+    local tasks = {
+        {id = "W:obj1", kind = "objective", candidates = {P(110, -25)}},
+        {id = "W:turnin", kind = "turnin", candidates = {P(-450, 0)}, after = {"W:obj1"}},
+        {id = "T:obj1", kind = "objective", candidates = {P(-66, 26)}},
+        {id = "T:obj2", kind = "objective", candidates = {P(0, -40)}},
+        {id = "T:obj3", kind = "objective", candidates = {P(2, 42)}},
+        {id = "T:turnin", kind = "turnin", candidates = {P(-450, 0)}, after = {"T:obj1", "T:obj2", "T:obj3"}},
+    }
+    local route = Planner.Plan(P(0, 0), tasks, "W:obj1")
+    local pos, ids = order(route)
+    check(pos["T:obj1"] <= 3 and pos["T:obj2"] <= 3 and pos["T:obj3"] <= 3,
+        "the items under your feet come before the tools 107 yd away (" .. ids .. ")")
+    -- On a finished route too, and at the spawn of an item nearest you, not the one the route chose.
+    local moved = {
+        {task = {id = "W:obj1", kind = "objective"}, loc = P(110, -25)},
+        {task = {id = "T:obj2", kind = "objective", candidates = {P(900, 0), P(0, -40)}}, loc = P(900, 0)},
+        {task = {id = "T:turnin", kind = "turnin", after = {"T:obj2"}}, loc = P(-450, 0)},
+    }
+    local fixed, changed = Planner.HereFirst(P(0, 0), moved)
+    check(changed and fixed[1].task.id == "T:obj2" and fixed[1].loc.x == 0,
+        "an objective you can do where you stand comes first, at the place where you stand")
+    -- Not one whose quest you haven't picked up yet.
+    local locked = {
+        {task = {id = "Q:pickup", kind = "pickup"}, loc = P(800, 0)},
+        {task = {id = "Q:obj1", kind = "objective", after = {"Q:pickup"}}, loc = P(20, 0)},
+    }
+    local _, lockedMoved = Planner.HereFirst(P(0, 0), locked)
+    check(not lockedMoved, "but not the work of a quest you still have to pick up")
+end
+
 print("A shuttle quest's hand-in comes straight after its work")
 do
     local tasks = {

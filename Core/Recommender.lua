@@ -1278,7 +1278,7 @@ function Rec.AddTrainer(plan, settings, trainers)
     return true
 end
 
----Last of all: a pickup or hand-in where you're standing goes first, whatever the steps after
+---Last of all: a pickup, hand-in or objective where you're standing goes first, whatever the steps after
 ---planning moved. Returns true when it changed the route.
 function Rec.HereFirst(plan, settings)
     if not plan.route or #plan.route < 2 or not plan.player then return false end
