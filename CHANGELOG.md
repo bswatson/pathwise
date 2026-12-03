@@ -21,7 +21,7 @@ First public release.
 - Escort quests are done straight after you pick them up, with nothing planned in between.
 - Hand-ins and quest givers in zones whose mobs are 4+ levels above you wait under Not now (towns
   with a flight master are fine).
-- Quests picked up or handed in where you're standing come first.
+- Quests picked up or handed in, and quest items or other objectives, where you're standing come first.
 - Kodo Roundup is planned as five round trips to Smeed, handed in straight after the last kodo.
 - A target button (with a key binding) for your next stop's quest giver, hand-in NPC or mobs; right-click
   targeting in the window works with the game's cast-on-key-down setting.

@@ -342,29 +342,56 @@ local function reverse(start, route, present)
     return improved
 end
 
--- A pickup or hand-in where you're standing is done first: it costs nothing now, and leaving it for
--- later means coming back (or, for a pickup, not having the quest while you're among its mobs).
+-- A pickup, hand-in or objective where you're standing is done first: it costs nothing now, and leaving
+-- it for later means coming back (or, for a pickup, not having the quest while you're among its mobs).
+-- Standing on a quest's items while the route sends you 100 yd away first reads as a mistake (Threat
+-- from Below), even when the yards come out about even.
 local HERE = 100
+local HERE_KINDS = {pickup = true, turnin = true, objective = true}
+
+-- Where a step can be done within HERE of you: the place the route chose, else the nearest of its other
+-- places. nil when none is that close.
+local function hereSpot(start, step)
+    if step.loc.inst == start.inst and Geo.Straight(start, step.loc) <= HERE then return step.loc end
+    local best, bestD
+    for _, c in ipairs(step.task.candidates or {}) do
+        if c.inst == start.inst then
+            local d = Geo.Straight(start, c)
+            if d <= HERE and (not bestD or d < bestD) then best, bestD = c, d end
+        end
+    end
+    return best
+end
+
 local function hereFirst(start, route, present)
     local moved = 0
     local i = 1
     while i <= #route do
         local step = route[i]
-        local k = step.task.kind
+        local spot = HERE_KINDS[step.task.kind] and hereSpot(start, step)
         -- Not a quest you can only take at a level you reach later on the route.
-        if i > moved + 1 and (k == "pickup" or k == "turnin") and not step.task.follows and not step.task.unlockedAt
-            and not Planner.Joined(route, i + 1) and step.loc.inst == start.inst
-            and Geo.Straight(start, step.loc) <= HERE then
+        if spot and i > moved + 1 and not step.task.follows and not step.task.unlockedAt
+            and not Planner.Joined(route, i + 1) then
             local candidate = {}
             for j = 1, moved do candidate[#candidate + 1] = route[j] end
-            candidate[#candidate + 1] = step
+            local here = step.loc == spot and step or {}
+            if here ~= step then
+                for k, v in pairs(step) do here[k] = v end
+                here.loc = spot
+            end
+            candidate[#candidate + 1] = here
             for j = moved + 1, #route do if j ~= i then candidate[#candidate + 1] = route[j] end end
             if isValid(candidate, present) then
                 route = candidate
                 moved = moved + 1
             end
-        elseif i == moved + 1 and (k == "pickup" or k == "turnin") and step.loc.inst == start.inst
-            and Geo.Straight(start, step.loc) <= HERE then
+        elseif spot and i == moved + 1 then
+            if step.loc ~= spot then
+                local here = {}
+                for k, v in pairs(step) do here[k] = v end
+                here.loc = spot
+                route[i] = here
+            end
             moved = moved + 1
         end
         i = i + 1
@@ -373,7 +400,7 @@ local function hereFirst(start, route, present)
 end
 
 ---hereFirst on a finished route: the steps added or moved after planning (XP order, farming, quests
----you level into) can leave a pickup or hand-in where you stand further down. Returns the route and
+---you level into) can leave a pickup, hand-in or objective where you stand further down. Returns the route and
 ---whether anything moved.
 function Planner.HereFirst(start, route)
     local present = {}
