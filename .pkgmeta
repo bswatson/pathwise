@@ -1,6 +1,9 @@
 package-as: Pathwise
 
 ignore:
+  - AGENTS.md
+  - CLAUDE.md
+  - Makefile
   - tests
   - docs
   - README.md

@@ -1,0 +1,40 @@
+name: Release
+
+# Push a tag like v1.0.1 (or v1.1.0-beta1) to release. Tests run first, then the BigWigs packager
+# stamps the version into the TOC and Core/Version.lua, builds the ZIP, creates the GitHub release
+# with CHANGELOG.md as its notes, and uploads to CurseForge when it's set up. See docs/release-guide.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    runs-on: ubuntu-latest
+    needs: ci
+    permissions:
+      contents: write # create the GitHub release
+    env:
+      GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Optional until CurseForge is set up: without it (or without X-Curse-Project-ID in the TOC)
+      # the packager skips the CurseForge upload and still makes the GitHub release.
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Package and publish
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0

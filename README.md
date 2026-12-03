@@ -65,12 +65,14 @@ Only **Questie** is required. Every other addon below adds something when it's i
 The planning code is plain Lua with no game calls, tested with LuaJIT (the same Lua 5.1 as the game):
 
 ```sh
-./tests/run.sh
+make check    # luacheck, then every test (./tests/run.sh)
 ```
 
 The tests load every file against stubbed WoW and Questie APIs, run the planner and recommender
 scenarios (including routes replayed from real play), check performance budgets, and run again with
-only Questie installed.
+only Questie installed. GitHub Actions runs the same checks on every push and leaves a test build to
+download. See [docs/development.md](docs/development.md) for setup and
+[docs/release-guide.md](docs/release-guide.md) for releasing.
 
 ## License
 
