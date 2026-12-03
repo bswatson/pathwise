@@ -61,13 +61,28 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the packager names the build from tags and commits
 
+      # On a branch push of a commit that already has a release tag, the packager refuses to build
+      # ("Found future tag") because the Release workflow builds that commit. Skip the test build then.
+      - name: Check for a release tag
+        id: tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          tag=$(git tag --points-at HEAD)
+          if [[ "$REF" == refs/heads/* && -n "$tag" ]]; then
+            echo "::notice::Commit is tagged $tag; the Release workflow builds it, so no test build here."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # Keep in step with the packager version in the Makefile.
       - name: Package (no upload)
+        if: steps.tag.outputs.skip != 'true'
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:
           args: -d
 
       - name: Upload test build
+        if: steps.tag.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: QuestLogRouter-${{ github.sha }}
