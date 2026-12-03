@@ -1,7 +1,7 @@
--- Pathwise: where you'll be when the ride you're on ends.
+-- Quest Log Router: where you'll be when the ride you're on ends.
 -- On a flight, a zeppelin or a boat, where you are right now says nothing about what to do next: the
 -- plan should start from where you'll get off. Flights say so when you take them (TakeTaxiNode).
--- Zeppelins and boats don't, so Pathwise watches for you moving faster than you can on the ground,
+-- Zeppelins and boats don't, so Quest Log Router watches for you moving faster than you can on the ground,
 -- right after standing at a dock, and the dock's route says where it lands.
 local _, ns = ...
 

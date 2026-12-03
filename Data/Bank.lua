@@ -1,6 +1,6 @@
--- Pathwise: what's in your bank, so a quest item you already have there counts.
+-- Quest Log Router: what's in your bank, so a quest item you already have there counts.
 -- Items in your bags already count toward a quest (the quest log's own progress); items in the bank
--- don't, and the game only shows the bank while it is open. So Pathwise saves its contents (per
+-- don't, and the game only shows the bank while it is open. So Quest Log Router saves its contents (per
 -- character) every time you open the bank, and keeps them up to date while it's open.
 local _, ns = ...
 
@@ -10,8 +10,8 @@ ns.Bank = Bank
 local BANK_CONTAINER = -1
 
 local function store()
-    PathwiseDB.bank = PathwiseDB.bank or {}
-    return PathwiseDB.bank
+    QuestLogRouterDB.bank = QuestLogRouterDB.bank or {}
+    return QuestLogRouterDB.bank
 end
 
 local function slotCount(bag)
@@ -49,7 +49,7 @@ function Bank.Record()
     end
     local kinds = 0
     for _ in pairs(counts) do kinds = kinds + 1 end
-    PathwiseDB.bank = counts
+    QuestLogRouterDB.bank = counts
     return kinds
 end
 

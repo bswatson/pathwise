@@ -1,4 +1,4 @@
--- Pathwise: learns how fast you actually kill and how much XP your kills really give, so the plan's time
+-- Quest Log Router: learns how fast you actually kill and how much XP your kills really give, so the plan's time
 -- and XP estimates match how you play (see Rec.EstimateXP).
 --
 -- Each fight is one sample: how many kills gave XP (one XP message per kill), how much XP the fight gave
@@ -19,8 +19,8 @@ local fight            -- the fight under way: {start, xp, xpMax, level, rested,
 local lastFightEnd
 
 local function samples()
-    PathwiseDB.pace = PathwiseDB.pace or {}
-    return PathwiseDB.pace
+    QuestLogRouterDB.pace = QuestLogRouterDB.pace or {}
+    return QuestLogRouterDB.pace
 end
 
 local function now() return GetTime and GetTime() or 0 end
@@ -71,7 +71,7 @@ function Pace.Calibration()
 end
 
 function Pace.Reset()
-    PathwiseDB.pace = {}
+    QuestLogRouterDB.pace = {}
 end
 
 ---------------------------------------------------------------------------------------------------

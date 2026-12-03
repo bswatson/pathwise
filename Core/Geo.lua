@@ -1,11 +1,11 @@
--- Pathwise: geometry helpers. Pure Lua, no WoW API calls, so it can be tested outside the game.
+-- Quest Log Router: geometry helpers. Pure Lua, no WoW API calls, so it can be tested outside the game.
 -- A "point" is {x = yards, y = yards, inst = instance/continent id}.
 local _, ns = ...
 
 local Geo = {}
 ns.Geo = Geo
 
--- Long computations call ns.Yield() as they go. Outside the game (tests) it does nothing; Pathwise.lua
+-- Long computations call ns.Yield() as they go. Outside the game (tests) it does nothing; QuestLogRouter.lua
 -- replaces it with one that pauses the background job once it has used its share of the frame.
 ns.Yield = ns.Yield or function() end
 
@@ -15,7 +15,7 @@ Geo.CROSS_CONTINENT_COST = 50000
 
 local sqrt = math.sqrt
 
--- Flight paths. Every cost in Pathwise is in "ground yards": how far you could travel on foot (or
+-- Flight paths. Every cost in Quest Log Router is in "ground yards": how far you could travel on foot (or
 -- mounted) in the same time. A flight's cost is its time converted to ground yards.
 Geo.FLY_SPEED = 31          -- yards per second on a flight path, in a straight line
 Geo.FLIGHT_PATH_FACTOR = 1.3  -- flight routes bend around terrain and hop through nodes

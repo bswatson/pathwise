@@ -1,4 +1,4 @@
--- Pathwise: the look shared by the planner, the guide and the target button. Flat dark panels with a
+-- Quest Log Router: the look shared by the planner, the guide and the target button. Flat dark panels with a
 -- thin border, gold for headings, blue for actions, purple for a dungeon run you chose. Yellow, orange
 -- and red stay the quest log's difficulty colours (Panel.lua's questColor), and are used for nothing else.
 local _, ns = ...
@@ -46,7 +46,7 @@ Theme.FONT_NUMBER = "Fonts\\ARIALN.TTF"
 local fonts = {}
 local function font(name, path, size, flags, color)
     if fonts[name] then return fonts[name] end
-    local f = CreateFont and CreateFont("Pathwise" .. name)
+    local f = CreateFont and CreateFont("QuestLogRouter" .. name)
     if f and f.SetFont then
         f:SetFont(path, size, flags or "")
         if f.SetTextColor and color then f:SetTextColor(color[1], color[2], color[3], color[4] or 1) end

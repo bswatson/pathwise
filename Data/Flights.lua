@@ -1,4 +1,4 @@
--- Pathwise: the flight masters you know.
+-- Quest Log Router: the flight masters you know.
 -- The game only says which flight paths you have while the flight map is open, so every time you
 -- talk to a flight master the whole map is saved (per character) and reused from then on.
 local _, ns = ...
@@ -7,8 +7,8 @@ local Flights = {}
 ns.Flights = Flights
 
 local function store()
-    PathwiseDB.taxi = PathwiseDB.taxi or {}
-    return PathwiseDB.taxi
+    QuestLogRouterDB.taxi = QuestLogRouterDB.taxi or {}
+    return QuestLogRouterDB.taxi
 end
 
 ---Reads the open flight map. Call on TAXIMAP_OPENED.
@@ -92,7 +92,7 @@ function Flights.NodeFor(point)
     return nil, bestD
 end
 
----Do you know the flight path a flight master at `point` serves? true or false when Pathwise can
+---Do you know the flight path a flight master at `point` serves? true or false when Quest Log Router can
 ---tell (from the flight map you opened, or the game's map of flight points), nil when it can't.
 function Flights.Knows(point)
     local seenHere = false
@@ -128,5 +128,5 @@ function Flights.Knows(point)
 end
 
 function Flights.Forget()
-    PathwiseDB.taxi = {}
+    QuestLogRouterDB.taxi = {}
 end

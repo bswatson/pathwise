@@ -1,7 +1,7 @@
--- Pathwise: its own errors are caught and logged instead of popping up mid-fight.
+-- Quest Log Router: its own errors are caught and logged instead of popping up mid-fight.
 -- Every entry point (events, timers, slash commands, clicks, background jobs) runs through ns.Safe, which
--- catches an error, keeps it (message, stack, time, how often) in PathwiseDB.errors, and says so once in
--- chat. /pw errors opens a window with the log, selected and ready to copy (Ctrl+C).
+-- catches an error, keeps it (message, stack, time, how often) in QuestLogRouterDB.errors, and says so once in
+-- chat. /qlr errors opens a window with the log, selected and ready to copy (Ctrl+C).
 local _, ns = ...
 
 local MAX_ERRORS = 30
@@ -11,9 +11,9 @@ local lastNotice = -CHAT_EVERY
 local box
 
 local function log()
-    if type(PathwiseDB) ~= "table" then return nil end
-    PathwiseDB.errors = PathwiseDB.errors or {}
-    return PathwiseDB.errors
+    if type(QuestLogRouterDB) ~= "table" then return nil end
+    QuestLogRouterDB.errors = QuestLogRouterDB.errors or {}
+    return QuestLogRouterDB.errors
 end
 
 ---Records an error. Repeats of the same message are counted, not stored again.
@@ -37,7 +37,7 @@ function ns.LogError(where, message, stack)
     local now = GetTime and GetTime() or 0
     if now - lastNotice >= CHAT_EVERY and DEFAULT_CHAT_FRAME then
         lastNotice = now
-        DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffPathwise|r: hit an error (logged, the game is unaffected). Type /pw errors to see it, or /pw bug to report it.")
+        DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffQuest Log Router|r: hit an error (logged, the game is unaffected). Type /qlr errors to see it, or /qlr bug to report it.")
     end
 end
 
@@ -59,7 +59,7 @@ end
 ---The log as plain text, newest first.
 function ns.ErrorText()
     local list = log() or {}
-    if #list == 0 then return "No Pathwise errors logged." end
+    if #list == 0 then return "No Quest Log Router errors logged." end
     local lines = {}
     for _, e in ipairs(list) do
         lines[#lines + 1] = string.format("[%s] x%d in %s (first %s, version %s)", e.last, e.count, e.where, e.first,
@@ -72,13 +72,13 @@ function ns.ErrorText()
 end
 
 function ns.ClearErrors()
-    if type(PathwiseDB) == "table" then PathwiseDB.errors = {} end
+    if type(QuestLogRouterDB) == "table" then QuestLogRouterDB.errors = {} end
 end
 
 ---Opens a window holding `text`, all of it selected, ready for Ctrl+C.
 function ns.ShowCopyWindow(titleText, text)
     if not box then
-        local f = CreateFrame("Frame", "PathwiseErrorLog", UIParent, "BackdropTemplate")
+        local f = CreateFrame("Frame", "QuestLogRouterErrorLog", UIParent, "BackdropTemplate")
         f:SetSize(640, 420)
         f:SetPoint("CENTER")
         f:SetFrameStrata("DIALOG")
@@ -121,5 +121,5 @@ end
 
 ---Opens a window with the error log, ready to copy.
 function ns.ShowErrors()
-    ns.ShowCopyWindow("Pathwise errors", ns.ErrorText())
+    ns.ShowCopyWindow("Quest Log Router errors", ns.ErrorText())
 end

@@ -1,6 +1,6 @@
-# AGENTS.md - Pathwise
+# AGENTS.md - Quest Log Router
 
-Pathwise is a World of Warcraft addon for WoW Forever (Classic-era client, `## Interface: 16001`),
+Quest Log Router is a World of Warcraft addon for WoW Forever (Classic-era client, `## Interface: 16001`),
 written in Lua 5.1. It plans a quest route from the player's quest log and suggests quests, dungeons
 and attunements. Questie is its only required dependency; every other addon it reads is optional.
 
@@ -17,8 +17,8 @@ make package          # release ZIP into .release/, no upload
 ## Layout
 
 ```
-Pathwise.toc     load order; every Lua file must be listed here
-Pathwise.lua     events, slash commands (/pw), saved variables
+QuestLogRouter.toc     load order; every Lua file must be listed here
+QuestLogRouter.lua     events, slash commands (/qlr), saved variables
 Core/            planner and recommender: pure Lua, no WoW API calls
 Data/            adapters for Questie/QuestieDB and optional addons (flights, market, bank, ...)
 UI/              window, guide, options, error log

@@ -1,9 +1,9 @@
-# Pathwise
+# Quest Log Router
 
-[![CI](https://github.com/bswatson/pathwise/actions/workflows/ci.yml/badge.svg)](https://github.com/bswatson/pathwise/actions/workflows/ci.yml)
+[![CI](https://github.com/bswatson/quest-log-router/actions/workflows/ci.yml/badge.svg)](https://github.com/bswatson/quest-log-router/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 
-A quest route planner for **WoW Forever**. Pathwise looks at your quest log and the quests around you,
+A quest route planner for **WoW Forever**. Quest Log Router looks at your quest log and the quests around you,
 keeps only the ones you can actually finish, and orders them so you travel as little as possible and
 earn the most XP an hour. It suggests quests worth picking up along the way, steers you toward the
 dungeons and attunements at your level, and hands the route to Shortest Path Forever to guide you.
@@ -12,11 +12,11 @@ Only **Questie** is required. Every other addon below adds something when it's i
 
 ## Install
 
-Pathwise runs on the **WoW Forever** client and needs [Questie](https://github.com/Questie/Questie).
+Quest Log Router runs on the **WoW Forever** client and needs [Questie](https://github.com/Questie/Questie).
 
-1. Download the ZIP from the latest release on [Releases](https://github.com/bswatson/pathwise/releases).
-2. Unzip it into your game's `Interface/AddOns` folder, so you have `Interface/AddOns/Pathwise/Pathwise.toc`.
-3. Restart the game (or `/reload`) and type `/pw`.
+1. Download the ZIP from the latest release on [Releases](https://github.com/bswatson/quest-log-router/releases).
+2. Unzip it into your game's `Interface/AddOns` folder, so you have `Interface/AddOns/QuestLogRouter/QuestLogRouter.toc`.
+3. Restart the game (or `/reload`) and type `/qlr`.
 
 Don't use GitHub's green *Code > Download ZIP* button: that's the source, without the version stamped
 in. A CurseForge listing is coming.
@@ -54,42 +54,42 @@ in. A CurseForge listing is coming.
 | GearQuest Forever | Quest rewards that are leveling gear picks for your spec |
 | TomTom | An arrow to your next stop |
 
-`/pw sources` shows which ones Pathwise is using.
+`/qlr sources` shows which ones Quest Log Router is using.
 
 ## Commands
 
 | Command | |
 | --- | --- |
-| `/pw` | Show or hide the window |
-| `/pw options` | Settings (also under Options > AddOns > Pathwise) |
-| `/pw refresh` | Plan again now |
-| `/pw guide` | Show or hide the guide: your next stop, on screen while you play |
-| `/pw target` | Show or hide the button that targets your next stop's NPC or mobs (bind a key under Key Bindings > AddOns) |
-| `/pw why <quest>` | Why a quest is or isn't in your plan |
-| `/pw skip <quest>` | Leave a quest out for 30 minutes (or shift-click it in the window) |
-| `/pw never <quest>` | Never plan or suggest a quest; `/pw unskip <quest\|all>` brings it back |
-| `/pw debug` | Everything behind the current plan, ready to copy |
-| `/pw dg` | The Dungeons tab |
-| `/pw detour <yards>`, `/pw spare 0-10`, `/pw depth 0-3` | Suggestion limits |
-| `/pw dungeons`, `/pw pvp`, `/pw arrow` | Toggles |
-| `/pw bug` | Report a bug (also the *Report a bug* button in the window) |
-| `/pw errors` | The error log, ready to copy |
+| `/qlr` | Show or hide the window |
+| `/qlr options` | Settings (also under Options > AddOns > Quest Log Router) |
+| `/qlr refresh` | Plan again now |
+| `/qlr guide` | Show or hide the guide: your next stop, on screen while you play |
+| `/qlr target` | Show or hide the button that targets your next stop's NPC or mobs (bind a key under Key Bindings > AddOns) |
+| `/qlr why <quest>` | Why a quest is or isn't in your plan |
+| `/qlr skip <quest>` | Leave a quest out for 30 minutes (or shift-click it in the window) |
+| `/qlr never <quest>` | Never plan or suggest a quest; `/qlr unskip <quest\|all>` brings it back |
+| `/qlr debug` | Everything behind the current plan, ready to copy |
+| `/qlr dg` | The Dungeons tab |
+| `/qlr detour <yards>`, `/qlr spare 0-10`, `/qlr depth 0-3` | Suggestion limits |
+| `/qlr dungeons`, `/qlr pvp`, `/qlr arrow` | Toggles |
+| `/qlr bug` | Report a bug (also the *Report a bug* button in the window) |
+| `/qlr errors` | The error log, ready to copy |
 
 ## Reporting a bug
 
-Type `/pw bug` (or click *Report a bug* at the top of the window), say what went wrong, and click
-*Create report*. You choose what goes in: by default only the Pathwise version and what you wrote.
+Type `/qlr bug` (or click *Report a bug* at the top of the window), say what went wrong, and click
+*Create report*. You choose what goes in: by default only the Quest Log Router version and what you wrote.
 Tick *Include diagnostic data* to add your game version, level, class, race and zone, your loaded
-addons, Pathwise's settings, and (each optional) recent Pathwise errors, your current route, and your
+addons, Quest Log Router's settings, and (each optional) recent Quest Log Router errors, your current route, and your
 character's name and realm. Addons can't send anything, so nothing leaves your computer: copy the
-report and paste it into a [new issue](https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml),
+report and paste it into a [new issue](https://github.com/bswatson/quest-log-router/issues/new?template=bug_report.yml),
 or into a comment on the CurseForge page if you don't have a GitHub account.
 
 ## Help and feedback
 
-- **Something's wrong:** `/pw bug` (above), or a [bug report](https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml).
-- **An idea:** an [idea or request](https://github.com/bswatson/pathwise/issues/new?template=feature_request.yml).
-- **A quest Pathwise gets wrong:** `/pw why <quest>` explains its reasoning; paste that into the report.
+- **Something's wrong:** `/qlr bug` (above), or a [bug report](https://github.com/bswatson/quest-log-router/issues/new?template=bug_report.yml).
+- **An idea:** an [idea or request](https://github.com/bswatson/quest-log-router/issues/new?template=feature_request.yml).
+- **A quest Quest Log Router gets wrong:** `/qlr why <quest>` explains its reasoning; paste that into the report.
 
 See [SUPPORT.md](SUPPORT.md) for more, and [SECURITY.md](SECURITY.md) for anything security-related.
 
@@ -115,10 +115,10 @@ download. See [docs/development.md](docs/development.md) for setup and
 
 ## License
 
-Pathwise is free software under the [GNU General Public License v3.0](LICENSE): you can use, study,
+Quest Log Router is free software under the [GNU General Public License v3.0](LICENSE): you can use, study,
 share and change it, and anything you distribute that's built on it must be GPL-3.0 too.
 Contributions are accepted under the same license.
 
 It builds on data and formulas from Questie, QuestieDB and Shortest Path Forever (all GPL-3.0); see
-[CREDITS.md](CREDITS.md). World of Warcraft is a trademark of Blizzard Entertainment; Pathwise isn't
+[CREDITS.md](CREDITS.md). World of Warcraft is a trademark of Blizzard Entertainment; Quest Log Router isn't
 affiliated with or endorsed by Blizzard.

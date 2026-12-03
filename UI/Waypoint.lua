@@ -1,14 +1,14 @@
--- Pathwise: hands your route to the addons that draw the way there.
+-- Quest Log Router: hands your route to the addons that draw the way there.
 --
--- Shortest Path Forever: when you click a stop, Pathwise hands it the route from there on. Each stop is
+-- Shortest Path Forever: when you click a stop, Quest Log Router hands it the route from there on. Each stop is
 -- held: reaching it doesn't move guidance on, finishing what's there does (the next plan drops it). While it is
 -- guiding that route, every new plan is handed over again, so the route always matches the plan: stops
 -- the plan adds (a follow-up quest you'll pick up on the way, a quest that just became doable) join it,
 -- and stops it drops leave it. Shortest Path Forever keeps its place when nothing really moved. When you
 -- reach the route's last stop, the route goes on with the next plan's stops. If you cancel it, or pick
--- somewhere else, Pathwise stops handing it routes until you click a stop again.
+-- somewhere else, Quest Log Router stops handing it routes until you click a stop again.
 --
--- TomTom (optional): a waypoint on your next stop, moved on as stops are done. Only Pathwise's own
+-- TomTom (optional): a waypoint on your next stop, moved on as stops are done. Only Quest Log Router's own
 -- waypoint is ever removed: ones you set yourself are left alone.
 local _, ns = ...
 
@@ -18,12 +18,12 @@ ns.Waypoint = Waypoint
 local VERBS = {pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon", trainer = "Train",
     flightpath = "Flight path"}
 
----"Pathwise - Hand in: Wanted: Gnoll Leaders (+1 more)".
+---"Quest Log Router - Hand in: Wanted: Gnoll Leaders (+1 more)".
 function Waypoint.Title(stop)
     local first = stop.steps and stop.steps[1]
-    if not first then return "Pathwise: next stop" end
+    if not first then return "Quest Log Router: next stop" end
     local t = first.task
-    local title = "Pathwise - " .. (VERBS[t.kind] or "Go") .. ": " .. tostring(t.name or "?")
+    local title = "Quest Log Router - " .. (VERBS[t.kind] or "Go") .. ": " .. tostring(t.name or "?")
     if #stop.steps > 1 then title = title .. " (+" .. (#stop.steps - 1) .. " more)" end
     return title
 end
@@ -44,7 +44,7 @@ end
 -- Shortest Path Forever
 ---------------------------------------------------------------------------------------------------
 
-local following = false -- you asked Pathwise to guide you, and haven't cancelled it
+local following = false -- you asked Quest Log Router to guide you, and haven't cancelled it
 local sentKey           -- what was last handed over, so an unchanged plan isn't sent again
 local anchorId          -- the first step of the stop you clicked, when it wasn't stop 1: guidance starts there
 
@@ -67,7 +67,7 @@ function Waypoint.Route(stops, first)
         -- No quests (a flight master, a dungeon entrance): no list at all. Shortest Path Forever refuses
         -- the whole route over one empty list.
         -- hold: Shortest Path Forever stays on a stop when you reach it, instead of moving on as soon as you
-        -- touch it. Pathwise moves it on: once the stop's work is done the plan drops it, and the new route
+        -- touch it. Quest Log Router moves it on: once the stop's work is done the plan drops it, and the new route
         -- is handed over. Inside the stop's quest area its guidance pauses while you work.
         route[#route + 1] = {map = map, x = x, y = y, title = Waypoint.Title(s), questIDs = #questIDs > 0 and questIDs or nil,
             hold = true, radius = Waypoint.HOLD_RADIUS}
@@ -180,13 +180,13 @@ function Waypoint.UpdateTomTom(plan)
     local from = stop.flight and stop.flight.from
     if from and from.map and from.mapX then
         map, x, y = from.map, from.mapX, from.mapY
-        title = "Pathwise - Fly: " .. tostring(from.name) .. " to " .. tostring(stop.flight.to and stop.flight.to.name)
+        title = "Quest Log Router - Fly: " .. tostring(from.name) .. " to " .. tostring(stop.flight.to and stop.flight.to.name)
     end
     local key = string.format("%d:%.3f:%.3f:%s", map, x, y, title)
     if current and current.key == key then return end
     Waypoint.Clear()
     local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x, y,
-        {title = title, from = "Pathwise", persistent = false, minimap = true, world = true, crazy = true})
+        {title = title, from = "Quest Log Router", persistent = false, minimap = true, world = true, crazy = true})
     if ok and uid then current = {uid = uid, key = key} end
 end
 

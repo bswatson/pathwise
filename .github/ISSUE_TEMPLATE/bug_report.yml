@@ -1,12 +1,12 @@
 name: Bug report
-description: Something in Pathwise is wrong or broken. Start with /pw bug in the game.
+description: Something in Quest Log Router is wrong or broken. Start with /qlr bug in the game.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! The quickest way: type `/pw bug` in the game (or click **Report a bug**
-        at the top of the Pathwise window), describe the problem, choose what to include, click
+        Thanks for reporting! The quickest way: type `/qlr bug` in the game (or click **Report a bug**
+        at the top of the Quest Log Router window), describe the problem, choose what to include, click
         **Create report**, and paste the result below.
 
         Nothing is sent from the game: you see everything in the report before you paste it, and your
@@ -14,7 +14,7 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: Report from /pw bug
+      label: Report from /qlr bug
       description: Paste the whole report here. If you can't open the game, describe what happened instead.
       placeholder: |
         ### What happened
@@ -35,8 +35,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Pathwise version
-      description: Already in the report if you used /pw bug. Otherwise, type /pw help in the game and copy the first line.
+      label: Quest Log Router version
+      description: Already in the report if you used /qlr bug. Otherwise, type /qlr help in the game and copy the first line.
       placeholder: 1.0.0
     validations:
       required: false

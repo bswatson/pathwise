@@ -1,4 +1,4 @@
--- Pathwise: the version you're running, for debug snapshots, logs and error reports, so a report can
+-- Quest Log Router: the version you're running, for debug snapshots, logs and error reports, so a report can
 -- be matched to the code it came from (and to whether it's fixed since).
 -- A release has its version and commit stamped in by the packager; a development copy says which
 -- commit it's at (Core/DevBuild.lua).

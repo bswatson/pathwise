@@ -1,4 +1,4 @@
--- Pathwise: turns the quest log into a plan, and finds quests and zones worth adding.
+-- Quest Log Router: turns the quest log into a plan, and finds quests and zones worth adding.
 -- Reads data only through ns.Source, so it can be tested with a fake source.
 local _, ns = ...
 
@@ -733,7 +733,7 @@ end
 -- Plan
 ---------------------------------------------------------------------------------------------------
 
----@param mark fun(phase: string)? called after each phase, for /pw timing
+---@param mark fun(phase: string)? called after each phase, for /qlr timing
 ---@param log table[]? the quest log, if the caller already read it
 ---@param extra table[]? suggestions to include in the route (see Rec.BuildTasks)
 ---@param dungeonTarget table? see Rec.BuildTasks
@@ -1243,7 +1243,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Your class trainer
 ---------------------------------------------------------------------------------------------------
--- New abilities come at every even level. Until Pathwise has seen you at your trainer with nothing
+-- New abilities come at every even level. Until Quest Log Router has seen you at your trainer with nothing
 -- left to learn (`trainedLevel`), an even level means a visit is due.
 
 ---Is a visit to your class trainer due?
@@ -1331,7 +1331,7 @@ function Rec.LogSignature(log)
 end
 
 ---Quests worth keeping however far you outlevel them: steps of an attunement or dungeon key chain
----(Pathwise's and Attune's), and dungeon quests and the chains that unlock them (Dungeon Journal).
+---(Quest Log Router's and Attune's), and dungeon quests and the chains that unlock them (Dungeon Journal).
 function Rec.ProtectedQuests()
     local set = {}
     for questId in pairs(Rec.attunementQuests or {}) do set[questId] = true end
@@ -1400,7 +1400,7 @@ function Rec.BuildZoneIndexAsync()
     zoneLevelCache = {}
 end
 
--- Answers that only change when you accept, hand in or abandon a quest or level up (Pathwise.lua calls
+-- Answers that only change when you accept, hand in or abandon a quest or level up (QuestLogRouter.lua calls
 -- Rec.ClearCaches then). Asking Questie whether a quest is doable is slow, and the same few hundred
 -- quests are asked about on every re-plan.
 local candidateCache, xpCache, chainCache = {}, {}, {}
@@ -1952,7 +1952,7 @@ function Rec.SuggestMore(plan, settings, chosen)
     return more
 end
 
----Adds the second-round candidates to what /pw debug shows: kept or cut.
+---Adds the second-round candidates to what /qlr debug shows: kept or cut.
 function Rec.RecordWeighed(more, taken)
     Rec.lastSuggestions = Rec.lastSuggestions or {}
     for i, m in ipairs(more) do
@@ -2041,7 +2041,7 @@ function Rec.IsLaterCandidate(questId, level, settings)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Why (or why not): /pw why <quest>
+-- Why (or why not): /qlr why <quest>
 ---------------------------------------------------------------------------------------------------
 
 ---Finds quests by id, or by name (whole or part, any case) among the quests near you and in your log.
@@ -2093,8 +2093,8 @@ function Rec.Explain(questId, plan, settings)
     end
     if src.IsTrivial(qLevel) then return no("it's grey for you") end
     if src.IsRepeatable(questId) then return no("it's repeatable") end
-    if not settings.includeDungeons and src.IsDungeonOrRaid(questId) then return no("it's a dungeon quest (/pw dungeons)") end
-    if not settings.includePvP and src.IsPvP(questId) then return no("it's a PvP quest (/pw pvp)") end
+    if not settings.includeDungeons and src.IsDungeonOrRaid(questId) then return no("it's a dungeon quest (/qlr dungeons)") end
+    if not settings.includePvP and src.IsPvP(questId) then return no("it's a PvP quest (/qlr pvp)") end
     if not src.HasWorldStarter(questId) then return no("it isn't started by someone in the world") end
     if not src.IsStarterFriendly(questId) then return no("its giver isn't friendly to you") end
     local can, verdict = Rec.CanComplete(questId, level, settings)
@@ -2115,7 +2115,7 @@ function Rec.Explain(questId, plan, settings)
         return no("its giver is in " .. tostring(src.ZoneName(area)) .. ", a zone your route doesn't go through")
     end
     local est = estimateDetour(questId, anchors, plan.player)
-    if not est then return no("Pathwise doesn't know where its giver is") end
+    if not est then return no("Quest Log Router doesn't know where its giver is") end
     local function from(anchor) return anchor and anchor.label or "the giver" end
     say(string.format("Giver: %d yd from %s. Objectives: %d yd from %s. Hand-in: %s.",
         math.floor(est.startDistance), from(est.startAnchor), math.floor(est.objectiveDistance or 0), from(est.objAnchor),
@@ -2490,7 +2490,7 @@ end
 Rec.ChainOf = chainOf
 
 ---The attunement chains to follow: from the Attune addon when it is loaded (its keys and raids,
----already for your faction, quests in order), else from Pathwise's own list (ns.Attunements), whose
+---already for your faction, quests in order), else from Quest Log Router's own list (ns.Attunements), whose
 ---chains are found by walking each goal quest's prerequisites.
 ---@return table[] {name, kind, unlocks, chain = {questId...}, complete}
 local function attunementChains()
@@ -2848,7 +2848,7 @@ Rec.DUNGEON_LEVELS_ABOVE = 2   -- ... until this many levels above its highest q
 ---A dungeon's level range is the range of its quests' levels.
 ---@return table[] {areaId, name, entranceAreaId, minLevel, maxLevel, inLog, available, done, total, lastChance}
 ---The dungeons to consider, each with its level range and quests: Attune's list when it is loaded
----(hand-kept ranges and quest lists, and the dungeons new in Forever), else Pathwise's own index,
+---(hand-kept ranges and quest lists, and the dungeons new in Forever), else Quest Log Router's own index,
 ---with a range taken from its quests' levels.
 local function dungeonSources()
     local src = S()

@@ -1,4 +1,4 @@
--- Pathwise: items you can get without a quest location: bought at the Auction House, or crafted.
+-- Quest Log Router: items you can get without a quest location: bought at the Auction House, or crafted.
 --   * Auction House: Auctionator's price database, when Auctionator is installed. An item it has seen
 --     listed in the last couple of weeks counts as buyable.
 --   * Crafting: like flight paths, the game only lists your recipes while a profession window is
@@ -8,7 +8,7 @@ local _, ns = ...
 local Market = {}
 ns.Market = Market
 
-local CALLER = "Pathwise"
+local CALLER = "QuestLogRouter"
 local MAX_AGE_DAYS = 14
 
 ---Last Auction House price (copper) Auctionator saw for the item, or nil if it has not seen it lately.
@@ -25,8 +25,8 @@ function Market.AuctionPrice(itemId)
 end
 
 local function recipes()
-    PathwiseDB.recipes = PathwiseDB.recipes or {}
-    return PathwiseDB.recipes
+    QuestLogRouterDB.recipes = QuestLogRouterDB.recipes or {}
+    return QuestLogRouterDB.recipes
 end
 
 ---The item a modern-UI recipe makes, or nil.

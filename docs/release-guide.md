@@ -1,4 +1,4 @@
-# Releasing Pathwise
+# Releasing Quest Log Router
 
 Releases are built by the [BigWigs packager](https://github.com/BigWigsMods/packager) from a git tag.
 Nothing in the source needs a version bump: the TOC and `Core/Version.lua` say `@project-version@`,
@@ -17,7 +17,7 @@ and the packager fills in the tag.
 
    A tag with `alpha` or `beta` in it (`v1.1.0-beta1`) is published as a beta.
 
-The **Release** workflow then runs the CI checks, builds `Pathwise-v1.0.1-forever.zip`, creates the GitHub
+The **Release** workflow then runs the CI checks, builds `QuestLogRouter-v1.0.1-forever.zip`, creates the GitHub
 release with `CHANGELOG.md` as its notes, and uploads to CurseForge once that's set up.
 
 To preview a release locally, run `make package`; the ZIP lands in `.release/`.
@@ -27,7 +27,7 @@ To preview a release locally, run `make package`; the ZIP lands in `.release/`.
 Until both of these exist, releases go to GitHub only.
 
 1. Create the project on CurseForge and note its **Project ID** (shown on the project page). Add it to
-   `Pathwise.toc`:
+   `QuestLogRouter.toc`:
 
    ```
    ## X-Curse-Project-ID: 123456
