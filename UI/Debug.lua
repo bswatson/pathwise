@@ -20,10 +20,11 @@ local function place(loc)
     return string.format("%s [world %.0f, %.0f, %s]", tostring(zone), loc.x or 0, loc.y or 0, tostring(loc.inst))
 end
 
-local SETTINGS = {"maxStops", "maxSuggestions", "maxDetour", "maxLevelAbove", "followUpDepth", "followUpRange",
+Debug.SETTINGS = {"maxStops", "maxSuggestions", "maxDetour", "maxLevelAbove", "followUpDepth", "followUpRange",
     "stopRadius", "onTheWay", "lowLevelMaxDetour", "lowLevelMaxSeconds", "questLogSize", "questLogSpare", "maxLater",
     "laterPickupRange", "includeDungeons", "includePvP", "allowGroup", "replanDistance", "xpTravelSlack",
     "learnFlightPaths", "flightPathDetour", "targetButton", "guideShown", "trainerStops", "tomtom", "preferNewContent", "preferGear"}
+local SETTINGS = Debug.SETTINGS
 
 local function stepText(step)
     local t = step.task

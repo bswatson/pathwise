@@ -32,5 +32,6 @@ UI\Waypoint.lua
 UI\Target.lua
 UI\Guide.lua
 UI\Debug.lua
+UI\BugReport.lua
 UI\Options.lua
 Pathwise.lua

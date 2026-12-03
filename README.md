@@ -58,7 +58,18 @@ Only **Questie** is required. Every other addon below adds something when it's i
 | `/pw dg` | The Dungeons tab |
 | `/pw detour <yards>`, `/pw spare 0-10`, `/pw depth 0-3` | Suggestion limits |
 | `/pw dungeons`, `/pw pvp`, `/pw arrow` | Toggles |
+| `/pw bug` | Report a bug (also the *Report a bug* button in the window) |
 | `/pw errors` | The error log, ready to copy |
+
+## Reporting a bug
+
+Type `/pw bug` (or click *Report a bug* at the top of the window), say what went wrong, and click
+*Create report*. You choose what goes in: by default only the Pathwise version and what you wrote.
+Tick *Include diagnostic data* to add your game version, level, class, race and zone, your loaded
+addons, Pathwise's settings, and (each optional) recent Pathwise errors, your current route, and your
+character's name and realm. Addons can't send anything, so nothing leaves your computer: copy the
+report and paste it into a [new issue](https://github.com/bswatson/pathwise/issues/new?template=bug_report.yml),
+or into a comment on the CurseForge page if you don't have a GitHub account.
 
 ## Development
 

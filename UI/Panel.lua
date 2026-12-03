@@ -1754,7 +1754,7 @@ function UI.Create()
         end)
     end
 
-    -- Title bar: the name, Refresh, close.
+    -- Title bar: the name, Report a bug, Refresh, close.
     local title = frame:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(Theme.Font("title"))
     title:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -11)
@@ -1767,6 +1767,8 @@ function UI.Create()
     close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -7)
     local refresh = Theme.Button(frame, "Refresh", "plain", function() ns.Refresh(true) end)
     refresh:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    local bug = Theme.Button(frame, "Report a bug", "plain", function() ns.BugReport.Open() end)
+    bug:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
     -- SetText keeps working for the busy state (UI.SetBusy).
     function refresh:SetText(t) Theme.SetButton(self, t, self.fn) end
     frame.refreshButton = refresh

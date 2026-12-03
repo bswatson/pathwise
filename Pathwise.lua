@@ -1020,6 +1020,9 @@ SlashCmdList.PATHWISE = function(msg)
         else
             ns.ShowErrors()
         end
+    elseif cmd == "bug" or cmd == "report" then
+        -- What follows the command, as typed (not lowercased), goes in the description.
+        ns.BugReport.Open((msg or ""):match("^%s*%S+%s*(.-)%s*$"))
     elseif cmd == "sources" then
         print("data from other addons:")
         for _, p in ipairs(ns.Providers.Status()) do
@@ -1057,6 +1060,7 @@ SlashCmdList.PATHWISE = function(msg)
         print("  /pw timing  - how much time Pathwise spends planning")
         print("  /pw recipes  - recipes Pathwise knows you can craft")
         print("  /pw sources  - which data addons Pathwise is using")
+        print("  /pw bug [what happened]  - report a bug: you choose what's included, then copy it to the issue form")
         print("  /pw errors  - Pathwise's error log, ready to copy (/pw errors clear to empty it)")
         print("  /pw pace  - your measured kill speed and mob XP (/pw pace reset to start over)")
         print("  /pw reset  - move the window back to its default spot")

@@ -663,6 +663,86 @@ check(pcall(SlashCmdList.PATHWISE, "errors"), "/pw errors opens the copyable log
 SlashCmdList.PATHWISE("errors clear")
 check(ns.ErrorText():find("No Pathwise errors"), "/pw errors clear empties it")
 
+-- /pw bug: a report to paste into the issue form. Only the version and the description unless the
+-- player ticks diagnostics; their character's name only with its own box.
+do
+    local saved = {C_AddOns, UnitName, GetRealmName, UnitClass, UnitRace, GetBuildInfo}
+    UnitName = function() return "Grumtusk", "" end
+    GetRealmName = function() return "Forever" end
+    UnitClass = function() return "Warrior", "WARRIOR" end
+    UnitRace = function() return "Orc", "Orc" end
+    GetBuildInfo = function() return "1.15.7", "61582", "Oct 1 2026", 11507 end
+    C_AddOns = {
+        GetNumAddOns = function() return 3 end,
+        GetAddOnInfo = function(i) return ({"Questie", "TomTom", "Pathwise"})[i] end,
+        IsAddOnLoaded = function() return true end,
+        GetAddOnMetadata = function(name, field) return name == "Questie" and field == "Version" and "9.9.1" or nil end,
+    }
+    local BR = ns.BugReport
+    local prefs = BR.Prefs()
+    check(prefs.diagnostics == false and prefs.character == false, "diagnostics and the character's name start unticked")
+    check(pcall(SlashCmdList.PATHWISE, "bug The Route sends me Away"), "/pw bug opens the report window")
+    check(pcall(BR.ShowReport), "and Create report shows the report")
+    -- Slash commands and buttons log errors instead of raising them, so look in the log too.
+    check(ns.ErrorText():find("No Pathwise errors", 1, true), "with no errors logged opening or filling the window")
+    check(type(PathwiseDB.lastBugReport) == "string" and PathwiseDB.lastBugReport:find(tostring(ns.VERSION), 1, true),
+        "the report is kept in the saved variables too")
+
+    local plain = BR.Text("  The route is wrong  ", {diagnostics = false, errors = true, route = true, character = true})
+    check(plain:find("The route is wrong", 1, true) and plain:find(tostring(ns.VERSION), 1, true),
+        "without diagnostics: the description and the version")
+    check(not plain:find("Grumtusk", 1, true) and not plain:find("WARRIOR", 1, true) and not plain:find("Questie", 1, true)
+        and not plain:find("== Route", 1, true), "and nothing else, whatever the boxes under it say")
+
+    ns.LogError("test", "report me")
+    -- An old error that's happening again comes first, though it keeps its place in the log.
+    PathwiseDB.errors = {
+        {where = "a", message = "newer once", count = 1, first = "2026-12-01 10:00:00", last = "2026-12-01 10:00:00"},
+        {where = "b", message = "old one", count = 1, first = "2026-11-01 10:00:00", last = "2026-11-01 10:00:00"},
+        {where = "c", message = "happening now", count = 9, first = "2026-10-01 10:00:00", last = "2026-12-03 10:00:00"},
+    }
+    local ordered = BR.Text("x", {diagnostics = true, errors = true})
+    check(ordered:find("happening now", 1, true) < ordered:find("newer once", 1, true)
+        and ordered:find("newer once", 1, true) < ordered:find("old one", 1, true),
+        "errors are listed by when each last happened")
+    ns.ClearErrors()
+    ns.LogError("test", "report me")
+    local saveMax = BR.MAX_ROUTE
+    BR.MAX_ROUTE = 50
+    local cut = BR.Text("x", {diagnostics = true, route = true})
+    check(cut:find("...(cut; /pw debug has the rest)", 1, true), "a long route is cut")
+    BR.MAX_ROUTE = saveMax
+    local realText = ns.Debug.Text
+    ns.Debug.Text = function() error("route boom") end
+    local failed = BR.Text("x", {diagnostics = true, route = true})
+    ns.Debug.Text = realText
+    check(failed:find("building it failed", 1, true) and failed:find("route boom", 1, true),
+        "a route that fails to build says so, with the error")
+    local full = BR.Text("x", {diagnostics = true, errors = true, route = true, character = false})
+    check(full:find("WARRIOR", 1, true) and full:find("Questie 9.9.1", 1, true) and full:find("TomTom", 1, true)
+        and full:find("1.15.7", 1, true) and full:find("Settings: maxStops=", 1, true),
+        "with diagnostics: class, game build, addons with versions and settings")
+    check(not full:find("Other addons loaded %(%d+%):[^\n]*Pathwise"), "Pathwise isn't listed among the other addons")
+    check(full:find("report me", 1, true) and full:find("== Route", 1, true), "recent errors and the route, when ticked")
+    check(not full:find("Grumtusk", 1, true), "no character name unless that box is ticked")
+    check(full:find("### Environment\n```\nPathwise ", 1, true) and full:find("<details><summary>Other addons loaded (2)", 1, true)
+        and full:find("<details><summary>The plan when this was reported", 1, true) and select(2, full:gsub("```", "")) % 2 == 0,
+        "the short facts show up front; the addons and the route fold away")
+    check(select(2, full:gsub("\nSettings: ", "")) == 1, "the settings are listed once, not again with the route")
+    check(full:find("AN OLDER VERSION", 1, true) == nil, "an error from this version isn't flagged as older")
+    PathwiseDB.errors[1].version = "0.9"
+    check(BR.Text("x", {diagnostics = true, errors = true}):find("version 0.9 - AN OLDER VERSION", 1, true),
+        "an error from another version is flagged, so it isn't chased if it's already fixed")
+
+    local lean = BR.Text("x", {diagnostics = true, errors = false, route = false})
+    check(not lean:find("report me", 1, true) and not lean:find("== Route", 1, true), "errors and route can each be left out")
+    local named = BR.Text("x", {diagnostics = true, character = true})
+    check(named:find("Grumtusk-Forever", 1, true), "the name and realm, when that box is ticked")
+    ns.ClearErrors()
+    PathwiseDB.lastBugReport = nil
+    C_AddOns, UnitName, GetRealmName, UnitClass, UnitRace, GetBuildInfo = unpack(saved, 1, 6)
+end
+
 -- In combat Pathwise does nothing (some values are secret then); a re-plan waits for the fight to end.
 inCombat = true
 issecretvalue = function() return true end
