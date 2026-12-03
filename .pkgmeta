@@ -10,6 +10,7 @@ ignore:
   - SUPPORT.md
   - tests
   - docs
+  - media
   - README.md
   - .impeccable
   - tools

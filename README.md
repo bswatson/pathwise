@@ -1,3 +1,5 @@
+<p align="center"><img src="media/logo.svg" alt="Quest Log Router logo" width="160"></p>
+
 # Quest Log Router
 
 [![CI](https://github.com/bswatson/quest-log-router/actions/workflows/ci.yml/badge.svg)](https://github.com/bswatson/quest-log-router/actions/workflows/ci.yml)
