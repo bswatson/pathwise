@@ -34,6 +34,12 @@ through two pieces of setup:
 
 If either is missing, the packager skips CurseForge and still makes the GitHub release.
 
+Each upload also lists Quest Log Router's dependencies on CurseForge, from `required-dependencies`
+(Questie) and `optional-dependencies` in `.pkgmeta`. Those take CurseForge slugs, the last part of an
+addon's CurseForge URL, which often differ from its folder name (ForeverDungeonJournal is
+`dungeonjournal`, ShortestPathForever is `shortest-path-forever`). When the addon starts or stops using
+another addon, update `.pkgmeta` and `## Dependencies` / `## OptionalDeps` in the TOC together.
+
 The game version is taken from `## Interface:` in the TOC (16001 is WoW Forever).
 
 ## If something goes wrong

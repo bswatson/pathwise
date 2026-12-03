@@ -16,6 +16,21 @@ ignore:
   - tools
   - .github
 
+# CurseForge relations for each upload (CurseForge slugs, not folder names). Keep these in step with
+# ## Dependencies / ## OptionalDeps in QuestLogRouter.toc. QuestieDB ships inside the Questie download.
+required-dependencies:
+  - questie
+
+optional-dependencies:
+  - attune
+  - shortest-path-forever
+  - dungeonjournal
+  - auctionator
+  - syndicator
+  - pawn
+  - gearquest-forever
+  - tomtom
+
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown
