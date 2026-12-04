@@ -118,6 +118,8 @@ local function taskLine(t)
         return T("blue", "Train new abilities") .. "  " .. T("mute", name)
     elseif t.kind == "flightpath" then
         return T("blue", "Learn the flight path") .. "  " .. T("mute", name)
+    elseif t.kind == "hearth" then
+        return T("blue", "Hearth to " .. name) .. "  " .. T("mute", "use your Hearthstone")
     end
     return T("text", name)
 end

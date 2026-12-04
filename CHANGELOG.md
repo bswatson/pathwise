@@ -8,6 +8,10 @@
 - A stop right next to you is no longer put off because the last plan started somewhere else: on a
   long route, the planner kept its old first stop (Kargath) even when that meant crossing the zone and
   coming back for a hand-in 200 yd away (Martek the Exiled).
+- Your Hearthstone is part of the route: when it's ready, the plan uses it if that saves real travel
+  or lets you hand in a batch of finished quests sooner and free quest log room (a stop says "Hearth to
+  Rog'mar"). It learns where your hearthstone goes when you bind at an innkeeper or land from a hearth,
+  and until then uses a flight path of the same name. An option turns it off.
 - A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
   Monastery: Beginnings of the Undead Threat"), not only the objective.
 

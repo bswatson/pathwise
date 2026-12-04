@@ -16,7 +16,7 @@ local Waypoint = {}
 ns.Waypoint = Waypoint
 
 local VERBS = {pickup = "Pick up", turnin = "Hand in", objective = "Do", dungeon = "Dungeon", trainer = "Train",
-    flightpath = "Flight path"}
+    flightpath = "Flight path", hearth = "Hearth to"}
 
 ---"Quest Log Router - Hand in: Wanted: Gnoll Leaders (+1 more)".
 function Waypoint.Title(stop)
@@ -57,6 +57,8 @@ function Waypoint.Route(stops, first)
     first = first or 1
     for i = first, math.min(#stops, first + Waypoint.MAX_ROUTE - 1) do
         local s = stops[i]
+        -- A hearthstone trip isn't a place to walk to: guidance stops before it.
+        if s.steps and s.steps[1] and s.steps[1].task.kind == "hearth" then break end
         local map, x, y = mapPoint(s)
         if not map then break end
         local questIDs, seen = {}, {}
@@ -173,6 +175,7 @@ function Waypoint.UpdateTomTom(plan)
     if not hasTomTom() then return end
     if not ns.settings.tomtom or not plan or plan.error then return Waypoint.Clear() end
     local stop = plan.stops and plan.stops[1]
+    if stop and stop.steps and stop.steps[1] and stop.steps[1].task.kind == "hearth" then return Waypoint.Clear() end
     local map, x, y = mapPoint(stop)
     if not map then return Waypoint.Clear() end
     local title = Waypoint.Title(stop)

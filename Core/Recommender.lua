@@ -845,6 +845,9 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
         if t.questId then t.level = (src.QuestLevels(t.questId)) end
         if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
+    -- Your hearthstone, when this plan may use it (Rec.hearth, see Rec.ChooseHearth): one step that takes
+    -- you to your bind location from wherever the route puts it.
+    if Rec.hearth then tasks[#tasks + 1] = Rec.HearthTask(Rec.hearth) end
     mark("quest steps")
     local route
     if dungeonTarget and dungeonTarget.focused then
@@ -2074,6 +2077,62 @@ function Rec.DropWorst(suggestions, n)
         table.remove(suggestions, at)
         worst.cut, worst.logFull = true, true
     end
+end
+
+---How far over `limit` your quest log is along the route, added up step by step: a quest over the limit
+---for ten steps counts ten. 0 when it always fits.
+function Rec.LogOverflow(plan, limit)
+    local count, over = #(plan.log or {}), 0
+    local all = {}
+    for _, stop in ipairs(plan.stops or {}) do all[#all + 1] = stop end
+    for _, stop in ipairs(plan.elsewhere or {}) do all[#all + 1] = stop end
+    for _, stop in ipairs(all) do
+        for _, step in ipairs(stop.steps) do
+            local kind = step.task.kind
+            if kind == "pickup" then
+                count = count + 1
+            elseif kind == "turnin" and not step.task.turnInOnly then
+                count = count - 1
+            end
+            if limit and count > limit then over = over + (count - limit) end
+        end
+    end
+    return over
+end
+
+-- The hearthstone has an hour's cooldown, so it's only worth using for a real saving: the route with it
+-- must come out at least HEARTH_MIN_SAVING yards shorter, counting each quest over the log's limit at
+-- each step as LOG_OVER_YARDS (a hearth home to hand in a batch of finished quests frees room sooner).
+Rec.HEARTH_MIN_SAVING = 600
+Rec.LOG_OVER_YARDS = 100
+
+---The planner task for a hearthstone trip to `hearth.loc`: done from anywhere, at the cast's cost.
+function Rec.HearthTask(hearth)
+    local l = hearth.loc
+    return {id = "hearth", kind = "hearth", name = hearth.name,
+        candidates = {{x = l.x, y = l.y, inst = l.inst, areaId = l.areaId, hearth = true}}}
+end
+
+---What a plan costs to follow, in yards: its travel, plus the quest log overflowing along the way.
+function Rec.PlanCost(plan, limit)
+    if plan.error or not plan.route then return math.huge end
+    return Planner.RouteCost(plan.player, plan.route) + Rec.LogOverflow(plan, limit) * Rec.LOG_OVER_YARDS
+end
+
+---Plans once more with your hearthstone in, and keeps it (Rec.hearth stays set, for the plans that follow)
+---only when that's clearly better. Returns the plan to go on with.
+function Rec.ChooseHearth(plan, hearth, limit, replan)
+    Rec.hearth = nil
+    if not hearth or plan.error then return plan end
+    local order = Rec.lastOrder
+    Rec.hearth = hearth
+    local with = replan()
+    if not with.error and Rec.PlanCost(with, limit) <= Rec.PlanCost(plan, limit) - Rec.HEARTH_MIN_SAVING then
+        return with
+    end
+    Rec.hearth = nil
+    Rec.lastOrder = order
+    return plan
 end
 
 ---The most quests your log will hold at any point along the route: every pickup adds one, every

@@ -31,6 +31,7 @@ local DEFAULTS = {
     preferGear = true,       -- quests whose rewards are upgrades for you count as worth more
     learnFlightPaths = true, -- add a stop to learn a new flight path near the route
     flightPathDetour = 300,  -- yards: ... when it costs at most this much extra walking
+    useHearth = true,        -- plan a hearthstone trip when it saves real travel or frees quest log room sooner
     xpTravelSlack = 0.075,  -- extra travel (fraction) allowed when reordering hand-ins for XP per hour
     maxZones = 3,
     moveOnBelow = 3,        -- suggest a new zone when fewer quests than this are left to pick up here
@@ -191,7 +192,15 @@ local function computePlan(force)
         return nil -- nothing changed
     end
     lastInputs = sig
+    Rec.hearth = nil
     local plan = Rec.Plan(settings, mark, log)
+    -- Your hearthstone, when it's ready: kept in this and the following plans only when it clearly helps.
+    local hearth = settings.useHearth ~= false and ns.Hearth.Available()
+    if hearth then
+        plan = Rec.ChooseHearth(plan, hearth, Rec.QuestLogSize(settings) - (settings.questLogSpare or 2),
+            function() return Rec.Plan(settings, mark, log) end)
+        mark("hearthstone")
+    end
     if not plan.error then
         -- Suggestions are found along the route of your own quests, then woven into it: the route is
         -- planned again with them in, so their pickups, work and hand-ins become stops like the rest.
@@ -303,7 +312,11 @@ local function computePlan(force)
                 local x, y = Source.ToZone(stop.loc)
                 if not map or not x then break end
                 stop.map, stop.x, stop.y = map, x / 100, y / 100
-                stop.eta = ns.Providers.TravelSeconds(map, x / 100, y / 100, fromMap, fx, fy)
+                if stop.steps[1] and stop.steps[1].task.kind == "hearth" then
+                    stop.eta = ns.Geo.HEARTH_SECONDS
+                else
+                    stop.eta = ns.Providers.TravelSeconds(map, x / 100, y / 100, fromMap, fx, fy)
+                end
                 fromMap, fx, fy = map, x / 100, y / 100
                 ns.Yield()
             end
@@ -575,7 +588,7 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("ADDON_ACTION_BLOCKED")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 local blockedSeen = {}
-events:SetScript("OnEvent", function(_, event, arg1, arg2)
+events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         local who, what = tostring(arg1), tostring(arg2)
         local text = string.format("%s: %s tried %s%s", event == "ADDON_ACTION_BLOCKED" and "blocked" or "forbidden",
@@ -627,9 +640,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED",
             "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CHAT_MSG_COMBAT_XP_GAIN",
             "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
-            "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED"}) do
+            "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "HEARTHSTONE_BOUND"}) do
             events:RegisterEvent(e)
         end
+        events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         -- The only moment the game lists your recipes. Read them once the list has filled in; the
         -- list event fires in bursts, so one read per burst.
@@ -731,6 +745,12 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             end
             ns.state.trainerAvailable = nil
         end
+    elseif event == "HEARTHSTONE_BOUND" then
+        -- You bound your hearthstone here: this is where it takes you from now on.
+        ns.Hearth.Record()
+        if ns.state.ready then ns.ScheduleRefresh(0.5) end
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if arg1 == "player" and ns.state.ready then ns.Hearth.Cast(arg3) end
     elseif event == "TAXIMAP_OPENED" then
         -- The only moment the game tells us which flight paths you know.
         if ns.state.ready then

@@ -1514,6 +1514,51 @@ do
     Rec.ClearZoneLevels()
 end
 
+print("The hearthstone: taken when it saves real travel or empties the quest log sooner")
+do
+    local Planner = ns.Planner
+    local function turnin(id, x) return {id = id, kind = "turnin", candidates = {P(x, 0)}} end
+    local function planner(base, log)
+        return function()
+            local tasks = {}
+            for i, t in ipairs(base) do tasks[i] = t end
+            if Rec.hearth then tasks[#tasks + 1] = Rec.HearthTask(Rec.hearth) end
+            local plan = {player = P(0, 0), route = Planner.Plan(P(0, 0), tasks), log = log or {}}
+            Rec.GroupStops(plan, settings({stopRadius = 90}))
+            return plan
+        end
+    end
+    Geo.SetFlightNetwork({})
+    local home = {name = "Rog'mar", loc = P(5000, 0)}
+    -- Finished quests to hand in next to the inn, far away; one more close by.
+    local base = {turnin("near", 100), turnin("a", 5000), turnin("b", 5010)}
+    local replan = planner(base)
+    local plan = Rec.ChooseHearth(replan(), home, 20, replan)
+    local kinds = {}
+    for _, step in ipairs(plan.route) do kinds[#kinds + 1] = step.task.id end
+    check(Rec.hearth == home and table.concat(kinds, ",") == "near,hearth,a,b",
+        "the close hand-in, then hearth home for the rest (" .. table.concat(kinds, ",") .. ")")
+    check(plan.route[2].travel == Geo.HEARTH_SECONDS * Geo.groundSpeed, "the trip home costs the cast, not the walk")
+    -- Home is out of the way: no hearth.
+    replan = planner({turnin("near", 100), turnin("c", 300)})
+    Rec.hearth = nil -- each re-plan starts without it (computePlan)
+    plan = Rec.ChooseHearth(replan(), home, 20, replan)
+    check(Rec.hearth == nil and #plan.route == 2, "not when everything is close by")
+    -- A little shorter isn't enough to spend an hour's cooldown on.
+    replan = planner({turnin("x", 700)})
+    Rec.hearth = nil
+    plan = Rec.ChooseHearth(replan(), {name = "Inn", loc = P(720, 0)}, 20, replan)
+    check(Rec.hearth == nil, "not for a few hundred yards")
+    -- The log over its limit counts: hearthing home to hand in first frees room before the pickups.
+    local log = {}
+    for i = 1, 20 do log[i] = {questId = i} end
+    local function pickup(id, x) return {id = id, kind = "pickup", candidates = {P(x, 0)}} end
+    local full = {pickup("p1", 50), pickup("p2", 60), pickup("p3", 70), turnin("h1", 900), turnin("h2", 910), turnin("h3", 920)}
+    local noHearth = planner(full, log)()
+    check(Rec.LogOverflow(noHearth, 20) > 0, "picking up first, the log goes over its limit")
+    Rec.hearth = nil
+end
+
 print("Rare drops are farmed along the way, near the mobs, and finished at the last visit")
 do
     local need = {kind = "item", name = "Infused Burning Gem", drops = {{id = 1, maxLevel = 38}}, dropRates = {[1] = 15}}
