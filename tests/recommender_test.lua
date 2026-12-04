@@ -1853,6 +1853,10 @@ do
     check(Rec.SourceQuest(need, 39, settings()) == 1714, "a quest whose reward is the item is a way to get it")
     Rec.Skip(1714, "Essence of the Exile", true)
     check(Rec.SourceQuest(need, 39, settings()) == nil, "not once you've chosen never to see it")
+    need.name, need.drops, need.objects, need.vendors, need.containers = "Essence of the Exile", {}, 0, {}, 0
+    local v = Rec.JudgeObjective(need, 39, settings())
+    check(v.status == "unknown" and v.reason == "Essence of the Exile: it comes from Essence of the Exile [1714], "
+        .. "which you hid (show it again to plan this)", "and the quest needing it says which quest you hid (" .. tostring(v.reason) .. ")")
     Rec.CanComplete = canDo
     ns.settings = saved
 end

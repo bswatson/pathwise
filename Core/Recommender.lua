@@ -240,7 +240,7 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
         if fromMobs and fromMobs.status == "ok" then return fromMobs end
         -- The reward of another quest you can do (Bloodbelly Fish from Fish in a Bucket): do that one.
-        local via = Rec.SourceQuest(need, level, settings)
+        local via, viaWhy = Rec.SourceQuest(need, level, settings)
         if via then return {status = "ok", viaQuest = via} end
         local blocked
         if need.objects > 0 then
@@ -285,7 +285,7 @@ function Rec.JudgeObjective(need, level, settings, remaining)
                 reason = string.format("buy %s on the Auction House (about %s)", name, Rec.Money(price))}
         end
         if fromMobs then return fromMobs end
-        return {status = "unknown", reason = "no known way to get " .. name}
+        return {status = "unknown", reason = viaWhy and (name .. ": " .. viaWhy) or ("no known way to get " .. name)}
     elseif need.kind == "reputation" then
         return {status = "unknown", reason = "needs reputation"}
     end
@@ -412,18 +412,24 @@ function Rec.SourceQuest(need, level, settings)
     if sourceDepth > 2 then return nil end -- a chain of quests rewarding each other's items: stop
     local src = S()
     sourceDepth = sourceDepth + 1
-    local found
+    local found, why
     for _, rq in ipairs(need.rewardOf) do
         local repeatable = src.IsRepeatable(rq)
+        local skip = Rec.SkipState(rq)
         -- A quest you skipped (for now or for good) is no way to get it.
-        if not Rec.SkipState(rq) and (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
+        if not skip and (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
             and Rec.CanComplete(rq, level, settings) then
             found = rq
             break
         end
+        -- Why not, for the quest that needs it: a quest you hid says so, rather than "no known way".
+        if skip and not why then
+            why = string.format("it comes from %s [%d], which you %s", tostring(src.QuestName(rq)), rq,
+                skip == "excluded" and "hid (show it again to plan this)" or "skipped for now")
+        end
     end
     sourceDepth = sourceDepth - 1
-    return found
+    return found, why
 end
 
 ---Judges a quest from its open objectives (`needs`, a list of Source.Requirement) and its level.

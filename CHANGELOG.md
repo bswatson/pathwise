@@ -12,6 +12,8 @@
   or lets you hand in a batch of finished quests sooner and free quest log room (a stop says "Hearth to
   Rog'mar"). It learns where your hearthstone goes when you bind at an innkeeper or land from a hearth,
   and until then uses a flight path of the same name. An option turns it off.
+- A quest held back because the item it needs comes from a quest you hid now says so (Cyclonian:
+  "Essence of the Exile comes from Essence of the Exile, which you hid"), instead of "no known way".
 - A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
   Monastery: Beginnings of the Undead Threat"), not only the objective.
 
