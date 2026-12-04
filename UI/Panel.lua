@@ -786,6 +786,11 @@ local function renderStop(stops, i)
         addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. tostring(stop.flight.from.name) .. " to " .. tostring(stop.flight.to.name)),
             tooltip = {"Go to the flight master at " .. tostring(stop.flight.from.name) .. " first, and fly to "
                 .. tostring(stop.flight.to.name) .. "."}})
+    elseif stop.danger then
+        addRow({indent = 1, text = c("warn", "Go around " .. ns.Source.ZoneName(stop.danger.areaId)
+            .. " (mobs around level " .. stop.danger.level .. ")"),
+            tooltip = {"The straight way here runs through " .. ns.Source.ZoneName(stop.danger.areaId) .. ",",
+                "far above your level, and no flight path you know goes around it."}})
     end
     for _, step in ipairs(stop.steps) do addStep(step, stop) end
     if levelUpAt[i] then

@@ -590,7 +590,7 @@ function Planner.Plan(start, tasks, keep, seed)
 end
 
 ---Merges consecutive steps that happen in the same spot into "stops", which is what the player sees.
----@return table[] stops {loc, steps = {...}, travel}
+---@return table[] stops {loc, steps = {...}, travel, flight?, danger?}
 function Planner.GroupIntoStops(route, radius)
     radius = radius or 90
     local stops = {}
@@ -599,7 +599,8 @@ function Planner.GroupIntoStops(route, radius)
         if last and last.loc.inst == step.loc.inst and Geo.Straight(last.loc, step.loc) <= radius then
             last.steps[#last.steps + 1] = step
         else
-            stops[#stops + 1] = {loc = step.loc, steps = {step}, travel = step.travel, flight = step.flight}
+            stops[#stops + 1] = {loc = step.loc, steps = {step}, travel = step.travel, flight = step.flight,
+                danger = step.danger}
         end
     end
     return stops

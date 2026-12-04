@@ -36,7 +36,8 @@ Rec.DANGER_LEVELS_ABOVE = 4 -- a zone whose mobs are this many levels above you,
 Rec.SAFE_NEAR_FLIGHT = 200  -- yards: a place this close to a flight master is a town
 
 local zoneLevelCache = {}
-function Rec.ClearZoneLevels() zoneLevelCache = {} end
+local areaAtCache = {}
+function Rec.ClearZoneLevels() zoneLevelCache = {}; areaAtCache = {} end
 
 ---The typical (middle) level of the mobs a zone's quests send you after, or nil when too few are known.
 function Rec.ZoneMobLevel(areaId)
@@ -89,6 +90,90 @@ function Rec.AllDangerous(points, level)
         if not worst or zl < worst then worst, area = zl, p.areaId end
     end
     return string.format("in %s, where the mobs are around level %d", tostring(ns.Source.ZoneName(area)), worst)
+end
+
+---The mob level of `areaId` when that whole zone is too dangerous at `level` (no town exemption: for
+---walking through it, or to a flight master you can't fly to yet).
+function Rec.ZoneTooHigh(areaId, level)
+    local zl = level and Rec.ZoneMobLevel(areaId)
+    if zl and zl >= level + Rec.DANGER_LEVELS_ABOVE then return zl end
+    return nil
+end
+
+-- The walk between two stops can be the danger too: from the north of Redridge to Kargath, the straight
+-- way runs through Burning Steppes (mobs around 53) at level 40. Points along the walk are checked for
+-- the zone they're in (Source.AreaAt; when it can't say, the walk counts as safe).
+Rec.DANGER_SAMPLE = 80 -- yards between the points checked along a walk
+local AREA_CELL = 40   -- yards: points this close share one zone lookup
+
+local function areaAt(p)
+    local key = p.inst .. ":" .. math.floor(p.x / AREA_CELL) .. ":" .. math.floor(p.y / AREA_CELL)
+    local v = areaAtCache[key]
+    if v == nil then
+        v = ns.Source.AreaAt and ns.Source.AreaAt(p) or false
+        areaAtCache[key] = v
+    end
+    return v or nil
+end
+
+---The first too-dangerous zone a straight walk from a to b goes through (not one it starts or ends in,
+---which the quest's own checks already weighed). Returns areaId, mob level; nil when it's safe.
+function Rec.WalkDanger(a, b, level)
+    if not level or not ns.Source.AreaAt or not a or not b or a.inst ~= b.inst then return nil end
+    local startArea, endArea = areaAt(a), areaAt(b)
+    local n = math.ceil(Geo.Straight(a, b) / Rec.DANGER_SAMPLE)
+    for i = 1, n - 1 do
+        local f = i / n
+        local area = areaAt({x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, inst = a.inst})
+        if area and area ~= startArea and area ~= endArea then
+            local zl = Rec.ZoneTooHigh(area, level)
+            if zl then return area, zl end
+        end
+    end
+    return nil
+end
+
+---Last of all: each walk through a zone too dangerous for you goes around it by flight when a flight
+---path you know can (walking safely to and from it); otherwise its stop says so (stop.danger).
+---@return integer changed walks that now fly or carry a warning
+function Rec.AvoidDangerousWalks(plan, settings)
+    local route, level = plan.route, plan.level
+    if not route or not plan.player or not level or not ns.Source.AreaAt then return 0 end
+    local changed, prev = 0, plan.player
+    for _, step in ipairs(route) do
+        step.danger = nil
+        if not step.flight then
+            local area, zl = Rec.WalkDanger(prev, step.loc, level)
+            if area then
+                local nodes = Geo.FlightNodes(prev.inst)
+                local fromOk, toOk = {}, {}
+                for _, n in ipairs(nodes) do
+                    fromOk[n] = not Rec.WalkDanger(prev, n, level)
+                    toOk[n] = not Rec.WalkDanger(n, step.loc, level)
+                end
+                local best, from, to
+                for _, x in ipairs(nodes) do
+                    if fromOk[x] then
+                        for _, y in ipairs(nodes) do
+                            if y ~= x and toOk[y] then
+                                local cost = Geo.Straight(prev, x) + Geo.FlightCost(x, y) + Geo.Straight(y, step.loc)
+                                if not best or cost < best then best, from, to = cost, x, y end
+                            end
+                        end
+                    end
+                end
+                if best then
+                    step.travel, step.flight = best, {from = from, to = to}
+                else
+                    step.danger = {areaId = area, level = zl}
+                end
+                changed = changed + 1
+            end
+        end
+        prev = step.loc
+    end
+    if changed > 0 then Rec.GroupStops(plan, settings) end
+    return changed
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1052,7 +1137,19 @@ function Rec.AddFlightPaths(plan, settings, masters)
     end
     local added = 0
     for _, fm in ipairs(masters) do
-        local bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc)
+        -- You walk to a flight path you don't have yet: not into a zone too dangerous for you, nor
+        -- through one (Vahgruk at Flame Crest, in Burning Steppes, at level 40).
+        local bestAt, bestCost
+        if not Rec.ZoneTooHigh(fm.loc.areaId, plan.level) then
+            bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc)
+        end
+        if bestCost and bestCost <= limit then
+            local before = bestAt == 1 and plan.player or route[bestAt - 1].loc
+            local after = route[bestAt] and route[bestAt].loc
+            if Rec.WalkDanger(before, fm.loc, plan.level) or (after and Rec.WalkDanger(fm.loc, after, plan.level)) then
+                bestCost = nil
+            end
+        end
         if bestCost and bestCost <= limit then
             table.insert(route, bestAt, {loc = fm.loc, task = {id = "fp:" .. fm.id, kind = "flightpath", name = fm.name,
                 who = fm.name}})
@@ -1397,7 +1494,7 @@ function Rec.BuildZoneIndexAsync()
     end
     Rec.zoneIndex = index
     Rec.dungeonIndex = dungeonIndex
-    zoneLevelCache = {}
+    zoneLevelCache = {}; areaAtCache = {}
 end
 
 -- Answers that only change when you accept, hand in or abandon a quest or level up (QuestLogRouter.lua calls

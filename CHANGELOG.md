@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- No more routes through zones far above your level: a walk that would cross one (Redridge to Badlands
+  through Burning Steppes at level 40) flies around it on flight paths you know, or the stop warns you
+  to go around. Flight paths in such zones are no longer added as stops to learn on the way.
+
 ## 1.0.0
 
 First public release.

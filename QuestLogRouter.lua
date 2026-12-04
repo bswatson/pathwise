@@ -274,6 +274,8 @@ local function computePlan(force)
         end
         -- Whatever moved after planning, a pickup, hand-in or objective where you stand still comes first.
         if not plan.error and Rec.HereFirst(plan, settings) then mark("here first") end
+        -- No walking through a zone far above your level: fly around it, or say so.
+        if not plan.error and Rec.AvoidDangerousWalks(plan, settings) > 0 then mark("dangerous zones") end
         -- What it sends you to first: kept first next time unless a new route is clearly better.
         Rec.lastFirstId = plan.route and plan.route[1] and plan.route[1].task.id or nil
         plan.suggestions = suggestions

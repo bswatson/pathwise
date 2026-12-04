@@ -45,6 +45,11 @@ function Geo.SetFlightNetwork(nodes)
     nearCache = setmetatable({}, {__mode = "k"})
 end
 
+---The flight masters you know on continent `inst` (the list Geo.SetFlightNetwork was given).
+function Geo.FlightNodes(inst)
+    return network[inst] or {}
+end
+
 function Geo.SetGroundSpeed(yardsPerSecond)
     if yardsPerSecond and yardsPerSecond > 0 and yardsPerSecond ~= Geo.groundSpeed then
         Geo.groundSpeed = yardsPerSecond

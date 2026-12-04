@@ -1456,6 +1456,63 @@ do
     check(#plan.stops == 3, "and the stops are regrouped")
 end
 
+print("No walking through a zone far above your level (Redridge to Badlands by Burning Steppes, at 40)")
+do
+    -- Zone A (x < 800), zone C (800 to 1200, mobs level 53), zone B (x > 1200).
+    local mobs = {}
+    for i = 1, 5 do mobs[i] = {id = 900 + i, maxLevel = 53} end
+    ns.Source = fakeSource({quests = {[901] = {name = "Steppes quest", level = 53, area = ZONE_C,
+        needs = {{kind = "kill", mobs = mobs}}}}})
+    ns.Source.AreaAt = function(p) return p.x < 800 and ZONE_A or p.x <= 1200 and ZONE_C or ZONE_B end
+    Rec.zoneIndex = {[ZONE_C] = {901}}
+    Rec.ClearZoneLevels()
+    check(Rec.ZoneTooHigh(ZONE_C, 40) == 53 and not Rec.ZoneTooHigh(ZONE_C, 50), "Zone C is too dangerous at 40, not at 50")
+    local area, zl = Rec.WalkDanger(P(0, 0), P(2000, 0, ZONE_B), 40)
+    check(area == ZONE_C and zl == 53, "the straight walk from zone A to zone B goes through zone C")
+    check(not Rec.WalkDanger(P(0, 0), P(700, 0), 40), "a walk inside zone A is safe")
+    check(not Rec.WalkDanger(P(0, 0), P(1000, 0, ZONE_C), 40), "a walk that ends in zone C is the quest's own business")
+
+    -- A flight master in zone C, or past it, is not a flight path to learn on the way.
+    local function step(id, x, areaId) return {task = {id = id, kind = "pickup"}, loc = P(x, 0, areaId)} end
+    local plan = {player = P(0, 0), level = 40, route = {step("a", 700), step("b", 1300, ZONE_B)}}
+    local added = Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {
+        {id = 1, name = "Flame Crest", loc = P(1000, 100, ZONE_C)},
+    })
+    check(added == 0, "no walking to a flight master in a zone far above your level")
+    plan = {player = P(0, 0), level = 40, route = {step("a", 100)}}
+    added = Rec.AddFlightPaths(plan, settings({stopRadius = 90, flightPathDetour = 5000}), {
+        {id = 2, name = "Kargath", loc = P(1300, 0, ZONE_B)},
+    })
+    check(added == 0, "nor to one whose walk runs through such a zone")
+    plan = {player = P(0, 0), level = 50, route = {step("a", 700), step("b", 1300, ZONE_B)}}
+    check(Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {{id = 1, name = "Flame Crest", loc = P(1000, 100, ZONE_C)}}) == 1,
+        "at level 50 it's fine")
+
+    -- A walk through zone C flies around it when flight paths you know can.
+    local function walkPlan()
+        local p = {player = P(0, 0), level = 40, route = {step("b", 2000, ZONE_B)}}
+        p.route[1].travel = 2000
+        return p
+    end
+    Geo.SetFlightNetwork({{x = 0, y = 900, inst = 0, name = "Home"}, {x = 2000, y = 900, inst = 0, name = "There"}})
+    plan = walkPlan()
+    check(Rec.AvoidDangerousWalks(plan, settings({stopRadius = 90})) == 1 and plan.stops[1].flight
+        and plan.stops[1].flight.from.name == "Home" and plan.stops[1].flight.to.name == "There" and not plan.stops[1].danger,
+        "flies Home to There instead of walking through zone C")
+    check(plan.stops[1].travel > 2000, "and the longer travel is counted")
+    -- No flight path around it: the stop says so.
+    Geo.SetFlightNetwork({})
+    plan = walkPlan()
+    Rec.AvoidDangerousWalks(plan, settings({stopRadius = 90}))
+    check(plan.stops[1].danger and plan.stops[1].danger.areaId == ZONE_C and plan.stops[1].danger.level == 53
+        and not plan.stops[1].flight, "no flight path around it: the stop warns about zone C")
+    plan = walkPlan()
+    plan.level = 50
+    check(Rec.AvoidDangerousWalks(plan, settings({stopRadius = 90})) == 0, "at level 50 the walk is fine")
+    Rec.zoneIndex = nil
+    Rec.ClearZoneLevels()
+end
+
 print("Rare drops are farmed along the way, near the mobs, and finished at the last visit")
 do
     local need = {kind = "item", name = "Infused Burning Gem", drops = {{id = 1, maxLevel = 38}}, dropRates = {[1] = 15}}
