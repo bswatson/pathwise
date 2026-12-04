@@ -1157,6 +1157,7 @@ do
     local t = byId(tasks)
     check(t["1602:obj1"] == nil and t["1602:turnin"] == nil, "objectives inside a dungeon aren't routed, nor the hand-in")
     check(info.notNow[1] and info.notNow[1].status == "dungeon", "it waits for the dungeon run")
+    check(info.notNow[1].reasons[1] == "done in Zone 717: Targorr slain", "and names the dungeon, not only the objective")
 end
 
 ---------------------------------------------------------------------------------------------------

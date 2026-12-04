@@ -720,7 +720,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                         elseif inDungeon then
                             -- Its spawns are inside a dungeon: the work is the dungeon run, not a stop.
                             stuck[#stuck + 1] = o.text or "an objective"
-                            stuck.dungeon = true
+                            stuck.dungeon = stuck.dungeon or c[1].dungeon or true
                         elseif #c > 0 then
                             local tid = id .. ":obj" .. o.index
                             tasks[#tasks + 1] = {
@@ -754,8 +754,11 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                 -- Its work can't be routed (inside a dungeon, or nowhere known): handing it in would send
                 -- you somewhere for nothing. Keep it off the route until the objectives are done.
                 local dungeon = stuck.dungeon or (src.IsDungeonQuest and src.IsDungeonQuest(id))
+                -- Name the dungeon, not just the objective ("Beginnings of the Undead Threat" is a book).
+                local where = type(stuck.dungeon) == "number" and ("done in " .. tostring(src.ZoneName(stuck.dungeon)) .. ": ")
+                    or "done in a dungeon: "
                 info.notNow[#info.notNow + 1] = {quest = q, status = dungeon and "dungeon" or "unknown",
-                    reasons = {(dungeon and "done in the dungeon: " or "no known place for: ") .. table.concat(stuck, ", ")}}
+                    reasons = {(dungeon and where or "no known place for: ") .. table.concat(stuck, ", ")}}
             elseif #finishers > 0 then
                 tasks[#tasks + 1] = {
                     id = turninId, kind = "turnin", questId = id, name = q.name, ready = q.complete == 1,

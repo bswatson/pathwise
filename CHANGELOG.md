@@ -8,6 +8,8 @@
 - A stop right next to you is no longer put off because the last plan started somewhere else: on a
   long route, the planner kept its old first stop (Kargath) even when that meant crossing the zone and
   coming back for a hand-in 200 yd away (Martek the Exiled).
+- A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
+  Monastery: Beginnings of the Undead Threat"), not only the objective.
 
 ## 1.0.0
 
