@@ -418,8 +418,23 @@ end
 -- Where the last plan sent you first stays first unless the new plan is clearly better: as you move,
 -- two nearly equal routes would otherwise swap places on every re-plan (Khan Dez'hepah, then Portals
 -- of the Legion, then Khan Dez'hepah again).
+-- The share is of the route's walking on this continent only: a hand-in on another continent counts as
+-- a flat 50,000 yards, and 3% of that kept Kargath first while a hand-in 200 yd away waited until you
+-- had crossed Badlands and come back. Never more than KEEP_FIRST_MAX extra, however long the route.
 Planner.KEEP_FIRST_SLACK = 0.03 -- of the route's cost ...
 Planner.KEEP_FIRST_MIN = 150    -- ... or this many yards, whichever is more
+Planner.KEEP_FIRST_MAX = 300    -- ... but at most this many
+
+-- The route's cost without the legs that cross to another continent.
+local function landCost(start, route)
+    local total, prev = 0, start
+    for i = 1, #route do
+        local loc = route[i].loc
+        if loc.inst == prev.inst then total = total + dist(prev, loc) end
+        prev = loc
+    end
+    return total
+end
 
 local function keepFirst(start, route, present, id)
     if not id or not route[1] or route[1].task.id == id then return route end
@@ -434,7 +449,9 @@ local function keepFirst(start, route, present, id)
     for i = 1, #route do if i < at or i > last then candidate[#candidate + 1] = route[i] end end
     if not isValid(candidate, present) then return route end
     local cost, other = routeCost(start, route), routeCost(start, candidate)
-    if other <= cost + math.max(Planner.KEEP_FIRST_MIN, cost * Planner.KEEP_FIRST_SLACK) then return candidate end
+    local slack = math.min(Planner.KEEP_FIRST_MAX,
+        math.max(Planner.KEEP_FIRST_MIN, landCost(start, route) * Planner.KEEP_FIRST_SLACK))
+    if other <= cost + slack then return candidate end
     return route
 end
 

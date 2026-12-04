@@ -5,6 +5,9 @@
 - No more routes through zones far above your level: a walk that would cross one (Redridge to Badlands
   through Burning Steppes at level 40) flies around it on flight paths you know, or the stop warns you
   to go around. Flight paths in such zones are no longer added as stops to learn on the way.
+- A stop right next to you is no longer put off because the last plan started somewhere else: on a
+  long route, the planner kept its old first stop (Kargath) even when that meant crossing the zone and
+  coming back for a hand-in 200 yd away (Martek the Exiled).
 
 ## 1.0.0
 
