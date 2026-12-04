@@ -1116,24 +1116,35 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
 end
 
 ---Where a stop at `loc` would add the least travel to the route, and how much: index, yards.
-function Rec.InsertionCost(start, route, loc)
+---With `early`, the first place that adds at most that many yards more than the least.
+function Rec.InsertionCost(start, route, loc, early)
     local function d(a, b)
         if a.inst ~= b.inst then return Geo.CROSS_CONTINENT_COST end
         return Geo.Straight(a, b)
     end
     local bestAt, bestCost
+    local costs = {}
     for i = 1, #route + 1 do
         if not Planner.Joined(route, i) then
             local prev = i == 1 and start or route[i - 1].loc
             local nextLoc = route[i] and route[i].loc
             local cost = d(prev, loc) + (nextLoc and (d(loc, nextLoc) - d(prev, nextLoc)) or 0)
+            costs[i] = cost
             if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
+        end
+    end
+    if early and bestAt then
+        for i = 1, bestAt - 1 do
+            if costs[i] and costs[i] <= bestCost + early then return i, costs[i] end
         end
     end
     return bestAt, bestCost
 end
 
 Rec.FLIGHT_PATH_DETOUR = 300 -- yards: learn a new flight path when it costs at most this much extra walking
+-- A new flight path is learned at the first chance that costs nearly nothing more than the cheapest: you
+-- standing next to Gorrik at Kargath learn it now, not at the fourth time the route comes back there.
+Rec.FLIGHT_PATH_EARLY = 50
 
 ---Adds a "learn the flight path" step for each flight master you don't know yet that's close to the
 ---route (each one opens faster ways to every later quest). It goes where it adds the least walking.
@@ -1153,7 +1164,7 @@ function Rec.AddFlightPaths(plan, settings, masters)
         -- through one (Vahgruk at Flame Crest, in Burning Steppes, at level 40).
         local bestAt, bestCost
         if not Rec.ZoneTooHigh(fm.loc.areaId, plan.level) then
-            bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc)
+            bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc, Rec.FLIGHT_PATH_EARLY)
         end
         if bestCost and bestCost <= limit then
             local before = bestAt == 1 and plan.player or route[bestAt - 1].loc

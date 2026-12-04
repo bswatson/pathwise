@@ -1455,6 +1455,11 @@ do
     check(added == 1 and plan.route[2].task.id == "fp:1" and plan.route[2].task.kind == "flightpath",
         "the near flight master goes between the stops it sits between; the far one is skipped")
     check(#plan.stops == 3, "and the stops are regrouped")
+    -- Standing next to one (Gorrik at Kargath): learned now, not when the route comes back to that spot.
+    plan = {player = P(0, 0), route = {step("a", 500), step("b", 10), step("c", 800), step("d", 15)}}
+    plan.route[4].loc = P(15, 15)
+    Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {{id = 3, name = "Gorrik", loc = P(15, 15)}})
+    check(plan.route[1].task.id == "fp:3", "the flight path you're standing at comes first (" .. plan.route[1].task.id .. ")")
 end
 
 print("No walking through a zone far above your level (Redridge to Badlands by Burning Steppes, at 40)")

@@ -14,6 +14,8 @@
   and until then uses a flight path of the same name. An option turns it off.
 - A quest held back because the item it needs comes from a quest you hid now says so (Cyclonian:
   "Essence of the Exile comes from Essence of the Exile, which you hid"), instead of "no known way".
+- A flight path you don't have is learned at the first chance that costs next to nothing: standing next
+  to Gorrik at Kargath, it's the first stop, not saved for a later pass through Kargath.
 - A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
   Monastery: Beginnings of the Undead Threat"), not only the objective.
 
