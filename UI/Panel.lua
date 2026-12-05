@@ -498,6 +498,10 @@ local function stepTooltip(step)
     if t.kind == "trainer" then
         return {"Train new abilities", "You have new abilities to learn at your class trainer" .. (t.who and (", " .. t.who) or "") .. "."}
     end
+    if t.kind == "hearth" then
+        return {"Hearth to " .. tostring(t.name), "Use your Hearthstone here: it takes you to " .. tostring(t.name)
+            .. " faster than travelling, or lets you hand in finished quests there sooner and free quest log room."}
+    end
     if t.kind == "flightpath" then
         tip[#tip + 1] = "A flight path you don't have yet, close to your route. Talk to " .. tostring(t.who)
             .. " to learn it: later trips can fly from here."
@@ -603,6 +607,9 @@ local function addStep(step, stop)
         spec.icon = ICON.flight
         spec.text = c("blue", "Learn the flight path") .. (t.who and c("grey", "  " .. t.who) or "")
         spec.onClick = function() openMap(areaId) end
+    elseif t.kind == "hearth" then
+        spec.icon = ICON.flight
+        spec.text = c("blue", "Hearth to " .. tostring(t.name)) .. c("grey", "  use your Hearthstone")
     elseif t.kind == "pickup" then
         spec.icon = ICON.pickup
         spec.text = questName(t.name, t.level) .. (t.who and c("grey", "  " .. t.who) or "") .. tags(t)
@@ -786,6 +793,11 @@ local function renderStop(stops, i)
         addRow({indent = 1, icon = ICON.flight, text = c("blue", "Fly " .. tostring(stop.flight.from.name) .. " to " .. tostring(stop.flight.to.name)),
             tooltip = {"Go to the flight master at " .. tostring(stop.flight.from.name) .. " first, and fly to "
                 .. tostring(stop.flight.to.name) .. "."}})
+    elseif stop.danger then
+        addRow({indent = 1, text = c("warn", "Go around " .. ns.Source.ZoneName(stop.danger.areaId)
+            .. " (mobs around level " .. stop.danger.level .. ")"),
+            tooltip = {"The straight way here runs through " .. ns.Source.ZoneName(stop.danger.areaId) .. ",",
+                "far above your level, and no flight path you know goes around it."}})
     end
     for _, step in ipairs(stop.steps) do addStep(step, stop) end
     if levelUpAt[i] then

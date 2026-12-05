@@ -67,6 +67,8 @@ read_globals = {
     "GetContainerNumSlots",
     "GetFramerate",
     "GetItemCount",
+    "GetItemCooldown",
+    "GetBindLocation",
     "GetItemInfo",
     "GetLocale",
     "GetMaxPlayerLevel",

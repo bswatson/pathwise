@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- No more routes through zones far above your level: a walk that would cross one (Redridge to Badlands
+  through Burning Steppes at level 40) flies around it on flight paths you know, or the stop warns you
+  to go around. Flight paths in such zones are no longer added as stops to learn on the way.
+- A stop right next to you is no longer put off because the last plan started somewhere else: on a
+  long route, the planner kept its old first stop (Kargath) even when that meant crossing the zone and
+  coming back for a hand-in 200 yd away (Martek the Exiled).
+- Your Hearthstone is part of the route: when it's ready, the plan uses it if that saves real travel
+  or lets you hand in a batch of finished quests sooner and free quest log room (a stop says "Hearth to
+  Rog'mar"). It learns where your hearthstone goes when you bind at an innkeeper or land from a hearth,
+  and until then uses a flight path of the same name. An option turns it off.
+- A quest held back because the item it needs comes from a quest you hid now says so (Cyclonian:
+  "Essence of the Exile comes from Essence of the Exile, which you hid"), instead of "no known way".
+- A flight path you don't have is learned at the first chance that costs next to nothing: standing next
+  to Gorrik at Kargath, it's the first stop, not saved for a later pass through Kargath.
+- Escort quests are planned as one piece, pickup to hand-in, so the route weighs where they start and
+  where they end together (Jom-jom's Escape: pick it up, walk Jom-jom to Bolder'ok, then hand in there
+  along with Land of Giants). "Help ... reach" and "...'s Escape" objectives now count as escorts.
+- A quest left out because its work is inside a dungeon now names the dungeon ("done in Scarlet
+  Monastery: Beginnings of the Undead Threat"), not only the objective.
+
 ## 1.0.0
 
 First public release.

@@ -246,6 +246,19 @@ do
     local joined = false
     for i = 2, #route do if Planner.Joined(route, i) then joined = true end end
     check(joined, "and the route knows nothing may go between them")
+
+    -- Jom-jom's Escape: picked up at (300, 300), it ends at Bolder'ok (0, 0), where it's handed in, and where
+    -- Land of Giants (last plan's first stop) is handed in too. Pick up, escort, then hand both in.
+    tasks = {
+        {id = "L:turnin", candidates = {P(0, 0)}},
+        {id = "J:pickup", candidates = {P(300, 300)}},
+        {id = "J:obj1", candidates = {P(5, 5)}, after = {"J:pickup"}, follows = "J:pickup"},
+        {id = "J:turnin", candidates = {P(5, 5)}, after = {"J:obj1"}, follows = "J:obj1"},
+    }
+    route = Planner.Plan(P(250, 450), tasks, "L:turnin")
+    pos, ids = order(route)
+    check(pos["J:pickup"] == 1 and pos["J:obj1"] == 2 and pos["J:turnin"] == 3 and pos["L:turnin"] == 4,
+        "pick up the escort, walk it to its end, and hand in there with the quest you'd have gone there for (" .. ids .. ")")
 end
 
 print("A pickup where you're standing comes first")
@@ -376,6 +389,22 @@ do
     -- But not when it's clearly worse: you've walked most of the way to the other one.
     route = Planner.Plan(P(-800, 0), tasks, "K:obj1")
     check(route[1].task.id == "P:obj1", "dropped when the other is clearly nearer now")
+
+    -- Martek the Exiled: a long route that ends on another continent (a flat 50,000 yards) made 3% of
+    -- it so big that Kargath stayed first while the hand-in 200 yd away waited for a trip back.
+    local badlands = {
+        {id = "Reagent:pickup", candidates = {P(-900, 0)}},
+        {id = "Neeka:turnin", candidates = {P(-880, 40)}},
+        {id = "Martek:turnin", candidates = {P(200, 50)}},
+        {id = "Indurium:pickup", candidates = {P(200, 50)}, after = {"Martek:turnin"}},
+        {id = "Pearl:pickup", candidates = {P(205, 50)}},
+        {id = "Hillsbrad:obj1", candidates = {P(0, 6000)}},
+        {id = "Arathi:obj1", candidates = {P(6000, 6000)}},
+        {id = "Tanaris:turnin", candidates = {P(0, 0, 1)}},
+    }
+    route = Planner.Plan(P(0, 0), badlands, "Reagent:pickup")
+    check(route[1].task.id ~= "Reagent:pickup" and route[1].loc.x > 0,
+        "the hand-in close by comes first, not the last plan's first stop across the zone (" .. route[1].task.id .. ")")
 end
 
 print("The optimiser's quick move checks agree with checking the whole route")

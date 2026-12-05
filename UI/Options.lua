@@ -227,6 +227,8 @@ local function build()
         "Adds a stop at a flight master you don't know yet when it's close to your route.")
     slider("flightPathDetour", "Most extra walking to learn a flight path",
         "How far out of the way Quest Log Router sends you for a new flight path.", 0, 1000, 50, " yd")
+    check("useHearth", "Use your Hearthstone in the route",
+        "When your Hearthstone is ready, plans a trip home with it if that saves real travel or lets you hand in finished quests sooner.")
     check("guideShown", "Show the guide",
         "The small panel with your next stop and what to do there, on screen while you play.")
     check("targetButton", "Show a button that targets your next stop's NPC or mobs",

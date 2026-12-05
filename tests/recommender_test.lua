@@ -1157,6 +1157,7 @@ do
     local t = byId(tasks)
     check(t["1602:obj1"] == nil and t["1602:turnin"] == nil, "objectives inside a dungeon aren't routed, nor the hand-in")
     check(info.notNow[1] and info.notNow[1].status == "dungeon", "it waits for the dungeon run")
+    check(info.notNow[1].reasons[1] == "done in Zone 717: Targorr slain", "and names the dungeon, not only the objective")
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1454,6 +1455,113 @@ do
     check(added == 1 and plan.route[2].task.id == "fp:1" and plan.route[2].task.kind == "flightpath",
         "the near flight master goes between the stops it sits between; the far one is skipped")
     check(#plan.stops == 3, "and the stops are regrouped")
+    -- Standing next to one (Gorrik at Kargath): learned now, not when the route comes back to that spot.
+    plan = {player = P(0, 0), route = {step("a", 500), step("b", 10), step("c", 800), step("d", 15)}}
+    plan.route[4].loc = P(15, 15)
+    Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {{id = 3, name = "Gorrik", loc = P(15, 15)}})
+    check(plan.route[1].task.id == "fp:3", "the flight path you're standing at comes first (" .. plan.route[1].task.id .. ")")
+end
+
+print("No walking through a zone far above your level (Redridge to Badlands by Burning Steppes, at 40)")
+do
+    -- Zone A (x < 800), zone C (800 to 1200, mobs level 53), zone B (x > 1200).
+    local mobs = {}
+    for i = 1, 5 do mobs[i] = {id = 900 + i, maxLevel = 53} end
+    ns.Source = fakeSource({quests = {[901] = {name = "Steppes quest", level = 53, area = ZONE_C,
+        needs = {{kind = "kill", mobs = mobs}}}}})
+    ns.Source.AreaAt = function(p) return p.x < 800 and ZONE_A or p.x <= 1200 and ZONE_C or ZONE_B end
+    Rec.zoneIndex = {[ZONE_C] = {901}}
+    Rec.ClearZoneLevels()
+    check(Rec.ZoneTooHigh(ZONE_C, 40) == 53 and not Rec.ZoneTooHigh(ZONE_C, 50), "Zone C is too dangerous at 40, not at 50")
+    local area, zl = Rec.WalkDanger(P(0, 0), P(2000, 0, ZONE_B), 40)
+    check(area == ZONE_C and zl == 53, "the straight walk from zone A to zone B goes through zone C")
+    check(not Rec.WalkDanger(P(0, 0), P(700, 0), 40), "a walk inside zone A is safe")
+    check(not Rec.WalkDanger(P(0, 0), P(1000, 0, ZONE_C), 40), "a walk that ends in zone C is the quest's own business")
+
+    -- A flight master in zone C, or past it, is not a flight path to learn on the way.
+    local function step(id, x, areaId) return {task = {id = id, kind = "pickup"}, loc = P(x, 0, areaId)} end
+    local plan = {player = P(0, 0), level = 40, route = {step("a", 700), step("b", 1300, ZONE_B)}}
+    local added = Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {
+        {id = 1, name = "Flame Crest", loc = P(1000, 100, ZONE_C)},
+    })
+    check(added == 0, "no walking to a flight master in a zone far above your level")
+    plan = {player = P(0, 0), level = 40, route = {step("a", 100)}}
+    added = Rec.AddFlightPaths(plan, settings({stopRadius = 90, flightPathDetour = 5000}), {
+        {id = 2, name = "Kargath", loc = P(1300, 0, ZONE_B)},
+    })
+    check(added == 0, "nor to one whose walk runs through such a zone")
+    plan = {player = P(0, 0), level = 50, route = {step("a", 700), step("b", 1300, ZONE_B)}}
+    check(Rec.AddFlightPaths(plan, settings({stopRadius = 90}), {{id = 1, name = "Flame Crest", loc = P(1000, 100, ZONE_C)}}) == 1,
+        "at level 50 it's fine")
+
+    -- A walk through zone C flies around it when flight paths you know can.
+    local function walkPlan()
+        local p = {player = P(0, 0), level = 40, route = {step("b", 2000, ZONE_B)}}
+        p.route[1].travel = 2000
+        return p
+    end
+    Geo.SetFlightNetwork({{x = 0, y = 900, inst = 0, name = "Home"}, {x = 2000, y = 900, inst = 0, name = "There"}})
+    plan = walkPlan()
+    check(Rec.AvoidDangerousWalks(plan, settings({stopRadius = 90})) == 1 and plan.stops[1].flight
+        and plan.stops[1].flight.from.name == "Home" and plan.stops[1].flight.to.name == "There" and not plan.stops[1].danger,
+        "flies Home to There instead of walking through zone C")
+    check(plan.stops[1].travel > 2000, "and the longer travel is counted")
+    -- No flight path around it: the stop says so.
+    Geo.SetFlightNetwork({})
+    plan = walkPlan()
+    Rec.AvoidDangerousWalks(plan, settings({stopRadius = 90}))
+    check(plan.stops[1].danger and plan.stops[1].danger.areaId == ZONE_C and plan.stops[1].danger.level == 53
+        and not plan.stops[1].flight, "no flight path around it: the stop warns about zone C")
+    plan = walkPlan()
+    plan.level = 50
+    check(Rec.AvoidDangerousWalks(plan, settings({stopRadius = 90})) == 0, "at level 50 the walk is fine")
+    Rec.zoneIndex = nil
+    Rec.ClearZoneLevels()
+end
+
+print("The hearthstone: taken when it saves real travel or empties the quest log sooner")
+do
+    local Planner = ns.Planner
+    local function turnin(id, x) return {id = id, kind = "turnin", candidates = {P(x, 0)}} end
+    local function planner(base, log)
+        return function()
+            local tasks = {}
+            for i, t in ipairs(base) do tasks[i] = t end
+            if Rec.hearth then tasks[#tasks + 1] = Rec.HearthTask(Rec.hearth) end
+            local plan = {player = P(0, 0), route = Planner.Plan(P(0, 0), tasks), log = log or {}}
+            Rec.GroupStops(plan, settings({stopRadius = 90}))
+            return plan
+        end
+    end
+    Geo.SetFlightNetwork({})
+    local home = {name = "Rog'mar", loc = P(5000, 0)}
+    -- Finished quests to hand in next to the inn, far away; one more close by.
+    local base = {turnin("near", 100), turnin("a", 5000), turnin("b", 5010)}
+    local replan = planner(base)
+    local plan = Rec.ChooseHearth(replan(), home, 20, replan)
+    local kinds = {}
+    for _, step in ipairs(plan.route) do kinds[#kinds + 1] = step.task.id end
+    check(Rec.hearth == home and table.concat(kinds, ",") == "near,hearth,a,b",
+        "the close hand-in, then hearth home for the rest (" .. table.concat(kinds, ",") .. ")")
+    check(plan.route[2].travel == Geo.HEARTH_SECONDS * Geo.groundSpeed, "the trip home costs the cast, not the walk")
+    -- Home is out of the way: no hearth.
+    replan = planner({turnin("near", 100), turnin("c", 300)})
+    Rec.hearth = nil -- each re-plan starts without it (computePlan)
+    plan = Rec.ChooseHearth(replan(), home, 20, replan)
+    check(Rec.hearth == nil and #plan.route == 2, "not when everything is close by")
+    -- A little shorter isn't enough to spend an hour's cooldown on.
+    replan = planner({turnin("x", 700)})
+    Rec.hearth = nil
+    plan = Rec.ChooseHearth(replan(), {name = "Inn", loc = P(720, 0)}, 20, replan)
+    check(Rec.hearth == nil, "not for a few hundred yards")
+    -- The log over its limit counts: hearthing home to hand in first frees room before the pickups.
+    local log = {}
+    for i = 1, 20 do log[i] = {questId = i} end
+    local function pickup(id, x) return {id = id, kind = "pickup", candidates = {P(x, 0)}} end
+    local full = {pickup("p1", 50), pickup("p2", 60), pickup("p3", 70), turnin("h1", 900), turnin("h2", 910), turnin("h3", 920)}
+    local noHearth = planner(full, log)()
+    check(Rec.LogOverflow(noHearth, 20) > 0, "picking up first, the log goes over its limit")
+    Rec.hearth = nil
 end
 
 print("Rare drops are farmed along the way, near the mobs, and finished at the last visit")
@@ -1544,6 +1652,8 @@ do
     check(Rec.IsEscort({text = "Escort Gizelton Caravan past Mannoroc Coven", need = {kind = "event"}}),
         "an escort objective is recognised")
     check(not Rec.IsEscort({text = "Explore the Ruins", need = {kind = "event"}}), "exploring isn't an escort")
+    check(Rec.IsEscort({text = "Help Jom-Jom reach Bolder'ok", need = {kind = "event"}}), "and so is helping someone reach a place")
+    check(Rec.IsEscort({text = "Galen's Escape", need = {kind = "event"}}), "and an event named for an escape")
 end
 
 print("Kodo Roundup: each kodo is a round trip to Smeed")
@@ -1750,6 +1860,10 @@ do
     check(Rec.SourceQuest(need, 39, settings()) == 1714, "a quest whose reward is the item is a way to get it")
     Rec.Skip(1714, "Essence of the Exile", true)
     check(Rec.SourceQuest(need, 39, settings()) == nil, "not once you've chosen never to see it")
+    need.name, need.drops, need.objects, need.vendors, need.containers = "Essence of the Exile", {}, 0, {}, 0
+    local v = Rec.JudgeObjective(need, 39, settings())
+    check(v.status == "unknown" and v.reason == "Essence of the Exile: it comes from Essence of the Exile [1714], "
+        .. "which you hid (show it again to plan this)", "and the quest needing it says which quest you hid (" .. tostring(v.reason) .. ")")
     Rec.CanComplete = canDo
     ns.settings = saved
 end

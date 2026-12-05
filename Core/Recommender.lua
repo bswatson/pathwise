@@ -36,7 +36,8 @@ Rec.DANGER_LEVELS_ABOVE = 4 -- a zone whose mobs are this many levels above you,
 Rec.SAFE_NEAR_FLIGHT = 200  -- yards: a place this close to a flight master is a town
 
 local zoneLevelCache = {}
-function Rec.ClearZoneLevels() zoneLevelCache = {} end
+local areaAtCache = {}
+function Rec.ClearZoneLevels() zoneLevelCache = {}; areaAtCache = {} end
 
 ---The typical (middle) level of the mobs a zone's quests send you after, or nil when too few are known.
 function Rec.ZoneMobLevel(areaId)
@@ -89,6 +90,90 @@ function Rec.AllDangerous(points, level)
         if not worst or zl < worst then worst, area = zl, p.areaId end
     end
     return string.format("in %s, where the mobs are around level %d", tostring(ns.Source.ZoneName(area)), worst)
+end
+
+---The mob level of `areaId` when that whole zone is too dangerous at `level` (no town exemption: for
+---walking through it, or to a flight master you can't fly to yet).
+function Rec.ZoneTooHigh(areaId, level)
+    local zl = level and Rec.ZoneMobLevel(areaId)
+    if zl and zl >= level + Rec.DANGER_LEVELS_ABOVE then return zl end
+    return nil
+end
+
+-- The walk between two stops can be the danger too: from the north of Redridge to Kargath, the straight
+-- way runs through Burning Steppes (mobs around 53) at level 40. Points along the walk are checked for
+-- the zone they're in (Source.AreaAt; when it can't say, the walk counts as safe).
+Rec.DANGER_SAMPLE = 80 -- yards between the points checked along a walk
+local AREA_CELL = 40   -- yards: points this close share one zone lookup
+
+local function areaAt(p)
+    local key = p.inst .. ":" .. math.floor(p.x / AREA_CELL) .. ":" .. math.floor(p.y / AREA_CELL)
+    local v = areaAtCache[key]
+    if v == nil then
+        v = ns.Source.AreaAt and ns.Source.AreaAt(p) or false
+        areaAtCache[key] = v
+    end
+    return v or nil
+end
+
+---The first too-dangerous zone a straight walk from a to b goes through (not one it starts or ends in,
+---which the quest's own checks already weighed). Returns areaId, mob level; nil when it's safe.
+function Rec.WalkDanger(a, b, level)
+    if not level or not ns.Source.AreaAt or not a or not b or a.inst ~= b.inst then return nil end
+    local startArea, endArea = areaAt(a), areaAt(b)
+    local n = math.ceil(Geo.Straight(a, b) / Rec.DANGER_SAMPLE)
+    for i = 1, n - 1 do
+        local f = i / n
+        local area = areaAt({x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, inst = a.inst})
+        if area and area ~= startArea and area ~= endArea then
+            local zl = Rec.ZoneTooHigh(area, level)
+            if zl then return area, zl end
+        end
+    end
+    return nil
+end
+
+---Last of all: each walk through a zone too dangerous for you goes around it by flight when a flight
+---path you know can (walking safely to and from it); otherwise its stop says so (stop.danger).
+---@return integer changed walks that now fly or carry a warning
+function Rec.AvoidDangerousWalks(plan, settings)
+    local route, level = plan.route, plan.level
+    if not route or not plan.player or not level or not ns.Source.AreaAt then return 0 end
+    local changed, prev = 0, plan.player
+    for _, step in ipairs(route) do
+        step.danger = nil
+        if not step.flight then
+            local area, zl = Rec.WalkDanger(prev, step.loc, level)
+            if area then
+                local nodes = Geo.FlightNodes(prev.inst)
+                local fromOk, toOk = {}, {}
+                for _, n in ipairs(nodes) do
+                    fromOk[n] = not Rec.WalkDanger(prev, n, level)
+                    toOk[n] = not Rec.WalkDanger(n, step.loc, level)
+                end
+                local best, from, to
+                for _, x in ipairs(nodes) do
+                    if fromOk[x] then
+                        for _, y in ipairs(nodes) do
+                            if y ~= x and toOk[y] then
+                                local cost = Geo.Straight(prev, x) + Geo.FlightCost(x, y) + Geo.Straight(y, step.loc)
+                                if not best or cost < best then best, from, to = cost, x, y end
+                            end
+                        end
+                    end
+                end
+                if best then
+                    step.travel, step.flight = best, {from = from, to = to}
+                else
+                    step.danger = {areaId = area, level = zl}
+                end
+                changed = changed + 1
+            end
+        end
+        prev = step.loc
+    end
+    if changed > 0 then Rec.GroupStops(plan, settings) end
+    return changed
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -155,7 +240,7 @@ function Rec.JudgeObjective(need, level, settings, remaining)
         if fromMobs and fromMobs.status == "group" and settings.allowGroup then fromMobs = {status = "ok"} end
         if fromMobs and fromMobs.status == "ok" then return fromMobs end
         -- The reward of another quest you can do (Bloodbelly Fish from Fish in a Bucket): do that one.
-        local via = Rec.SourceQuest(need, level, settings)
+        local via, viaWhy = Rec.SourceQuest(need, level, settings)
         if via then return {status = "ok", viaQuest = via} end
         local blocked
         if need.objects > 0 then
@@ -200,7 +285,7 @@ function Rec.JudgeObjective(need, level, settings, remaining)
                 reason = string.format("buy %s on the Auction House (about %s)", name, Rec.Money(price))}
         end
         if fromMobs then return fromMobs end
-        return {status = "unknown", reason = "no known way to get " .. name}
+        return {status = "unknown", reason = viaWhy and (name .. ": " .. viaWhy) or ("no known way to get " .. name)}
     elseif need.kind == "reputation" then
         return {status = "unknown", reason = "needs reputation"}
     end
@@ -327,18 +412,24 @@ function Rec.SourceQuest(need, level, settings)
     if sourceDepth > 2 then return nil end -- a chain of quests rewarding each other's items: stop
     local src = S()
     sourceDepth = sourceDepth + 1
-    local found
+    local found, why
     for _, rq in ipairs(need.rewardOf) do
         local repeatable = src.IsRepeatable(rq)
+        local skip = Rec.SkipState(rq)
         -- A quest you skipped (for now or for good) is no way to get it.
-        if not Rec.SkipState(rq) and (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
+        if not skip and (repeatable or not src.IsCompleted(rq)) and (src.InLog(rq) or repeatable or src.IsDoable(rq))
             and Rec.CanComplete(rq, level, settings) then
             found = rq
             break
         end
+        -- Why not, for the quest that needs it: a quest you hid says so, rather than "no known way".
+        if skip and not why then
+            why = string.format("it comes from %s [%d], which you %s", tostring(src.QuestName(rq)), rq,
+                skip == "excluded" and "hid (show it again to plan this)" or "skipped for now")
+        end
     end
     sourceDepth = sourceDepth - 1
-    return found
+    return found, why
 end
 
 ---Judges a quest from its open objectives (`needs`, a list of Source.Requirement) and its level.
@@ -460,12 +551,18 @@ local function markShuttle(tasks, questId, turnin)
     if #objs == 1 then turnin.follows = objs[1].id end
 end
 
+Rec.ESCORT_HANDIN_NEAR = 150 -- yards: an escort ending this close to its hand-in is handed in straight away
+
 ---Is this objective an escort (or anything else that starts when you take the quest)?
 function Rec.IsEscort(o)
     if not o or not o.need or o.need.kind ~= "event" then return false end
     local text = (o.text or ""):lower()
     return text:find("escort", 1, true) ~= nil or text:find("^protect") ~= nil or text:find("^lead ") ~= nil
-        or text:find("^guide ") ~= nil
+        or text:find("^guide ") ~= nil or text:find("^accompany ") ~= nil or text:find("safely", 1, true) ~= nil
+        -- "Help Jom-Jom reach Bolder'ok"
+        or text:find("^help .+ reach ") ~= nil
+        -- "Galen's Escape": an event named for someone's escape is walking them out
+        or text:find("escape", 1, true) ~= nil
 end
 
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly)
@@ -561,6 +658,14 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             candidates = finishers, after = deps, who = src.FinisherName(questId),
         }
         markShuttle(tasks, questId, tasks[#tasks])
+        -- An escort that ends where it's handed in: picked up, walked and handed in as one piece, so the
+        -- route weighs where it starts and where it ends together (Jom-jom's Escape ends at Bolder'ok).
+        local escort = #objTasks == 1 and #viaDeps == 0 and objTasks[1].escort and objTasks[1]
+        if escort then
+            local turnin = tasks[#tasks]
+            local _, d = Geo.Nearest(escort.candidates[1], finishers)
+            if d and d <= Rec.ESCORT_HANDIN_NEAR then turnin.follows = escort.id end
+        end
     end
     if depth > 1 and #finishers > 0 then
         for _, nextId in ipairs(src.FollowUps(questId, ctx.level)) do
@@ -635,7 +740,7 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                         elseif inDungeon then
                             -- Its spawns are inside a dungeon: the work is the dungeon run, not a stop.
                             stuck[#stuck + 1] = o.text or "an objective"
-                            stuck.dungeon = true
+                            stuck.dungeon = stuck.dungeon or c[1].dungeon or true
                         elseif #c > 0 then
                             local tid = id .. ":obj" .. o.index
                             tasks[#tasks + 1] = {
@@ -669,8 +774,11 @@ function Rec.BuildTasks(log, player, level, settings, extra, dungeonTarget)
                 -- Its work can't be routed (inside a dungeon, or nowhere known): handing it in would send
                 -- you somewhere for nothing. Keep it off the route until the objectives are done.
                 local dungeon = stuck.dungeon or (src.IsDungeonQuest and src.IsDungeonQuest(id))
+                -- Name the dungeon, not just the objective ("Beginnings of the Undead Threat" is a book).
+                local where = type(stuck.dungeon) == "number" and ("done in " .. tostring(src.ZoneName(stuck.dungeon)) .. ": ")
+                    or "done in a dungeon: "
                 info.notNow[#info.notNow + 1] = {quest = q, status = dungeon and "dungeon" or "unknown",
-                    reasons = {(dungeon and "done in the dungeon: " or "no known place for: ") .. table.concat(stuck, ", ")}}
+                    reasons = {(dungeon and where or "no known place for: ") .. table.concat(stuck, ", ")}}
             elseif #finishers > 0 then
                 tasks[#tasks + 1] = {
                     id = turninId, kind = "turnin", questId = id, name = q.name, ready = q.complete == 1,
@@ -757,6 +865,9 @@ function Rec.Plan(settings, mark, log, extra, dungeonTarget)
         if t.questId then t.level = (src.QuestLevels(t.questId)) end
         if t.kind == "turnin" then t.gear = Rec.RewardValue(t.questId, level) end
     end
+    -- Your hearthstone, when this plan may use it (Rec.hearth, see Rec.ChooseHearth): one step that takes
+    -- you to your bind location from wherever the route puts it.
+    if Rec.hearth then tasks[#tasks + 1] = Rec.HearthTask(Rec.hearth) end
     mark("quest steps")
     local route
     if dungeonTarget and dungeonTarget.focused then
@@ -1019,24 +1130,35 @@ function Rec.AddLevelUnlocked(plan, settings, player, perKill)
 end
 
 ---Where a stop at `loc` would add the least travel to the route, and how much: index, yards.
-function Rec.InsertionCost(start, route, loc)
+---With `early`, the first place that adds at most that many yards more than the least.
+function Rec.InsertionCost(start, route, loc, early)
     local function d(a, b)
         if a.inst ~= b.inst then return Geo.CROSS_CONTINENT_COST end
         return Geo.Straight(a, b)
     end
     local bestAt, bestCost
+    local costs = {}
     for i = 1, #route + 1 do
         if not Planner.Joined(route, i) then
             local prev = i == 1 and start or route[i - 1].loc
             local nextLoc = route[i] and route[i].loc
             local cost = d(prev, loc) + (nextLoc and (d(loc, nextLoc) - d(prev, nextLoc)) or 0)
+            costs[i] = cost
             if not bestCost or cost < bestCost then bestAt, bestCost = i, cost end
+        end
+    end
+    if early and bestAt then
+        for i = 1, bestAt - 1 do
+            if costs[i] and costs[i] <= bestCost + early then return i, costs[i] end
         end
     end
     return bestAt, bestCost
 end
 
 Rec.FLIGHT_PATH_DETOUR = 300 -- yards: learn a new flight path when it costs at most this much extra walking
+-- A new flight path is learned at the first chance that costs nearly nothing more than the cheapest: you
+-- standing next to Gorrik at Kargath learn it now, not at the fourth time the route comes back there.
+Rec.FLIGHT_PATH_EARLY = 50
 
 ---Adds a "learn the flight path" step for each flight master you don't know yet that's close to the
 ---route (each one opens faster ways to every later quest). It goes where it adds the least walking.
@@ -1052,7 +1174,19 @@ function Rec.AddFlightPaths(plan, settings, masters)
     end
     local added = 0
     for _, fm in ipairs(masters) do
-        local bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc)
+        -- You walk to a flight path you don't have yet: not into a zone too dangerous for you, nor
+        -- through one (Vahgruk at Flame Crest, in Burning Steppes, at level 40).
+        local bestAt, bestCost
+        if not Rec.ZoneTooHigh(fm.loc.areaId, plan.level) then
+            bestAt, bestCost = Rec.InsertionCost(plan.player, route, fm.loc, Rec.FLIGHT_PATH_EARLY)
+        end
+        if bestCost and bestCost <= limit then
+            local before = bestAt == 1 and plan.player or route[bestAt - 1].loc
+            local after = route[bestAt] and route[bestAt].loc
+            if Rec.WalkDanger(before, fm.loc, plan.level) or (after and Rec.WalkDanger(fm.loc, after, plan.level)) then
+                bestCost = nil
+            end
+        end
         if bestCost and bestCost <= limit then
             table.insert(route, bestAt, {loc = fm.loc, task = {id = "fp:" .. fm.id, kind = "flightpath", name = fm.name,
                 who = fm.name}})
@@ -1397,7 +1531,7 @@ function Rec.BuildZoneIndexAsync()
     end
     Rec.zoneIndex = index
     Rec.dungeonIndex = dungeonIndex
-    zoneLevelCache = {}
+    zoneLevelCache = {}; areaAtCache = {}
 end
 
 -- Answers that only change when you accept, hand in or abandon a quest or level up (QuestLogRouter.lua calls
@@ -1974,6 +2108,62 @@ function Rec.DropWorst(suggestions, n)
         table.remove(suggestions, at)
         worst.cut, worst.logFull = true, true
     end
+end
+
+---How far over `limit` your quest log is along the route, added up step by step: a quest over the limit
+---for ten steps counts ten. 0 when it always fits.
+function Rec.LogOverflow(plan, limit)
+    local count, over = #(plan.log or {}), 0
+    local all = {}
+    for _, stop in ipairs(plan.stops or {}) do all[#all + 1] = stop end
+    for _, stop in ipairs(plan.elsewhere or {}) do all[#all + 1] = stop end
+    for _, stop in ipairs(all) do
+        for _, step in ipairs(stop.steps) do
+            local kind = step.task.kind
+            if kind == "pickup" then
+                count = count + 1
+            elseif kind == "turnin" and not step.task.turnInOnly then
+                count = count - 1
+            end
+            if limit and count > limit then over = over + (count - limit) end
+        end
+    end
+    return over
+end
+
+-- The hearthstone has an hour's cooldown, so it's only worth using for a real saving: the route with it
+-- must come out at least HEARTH_MIN_SAVING yards shorter, counting each quest over the log's limit at
+-- each step as LOG_OVER_YARDS (a hearth home to hand in a batch of finished quests frees room sooner).
+Rec.HEARTH_MIN_SAVING = 600
+Rec.LOG_OVER_YARDS = 100
+
+---The planner task for a hearthstone trip to `hearth.loc`: done from anywhere, at the cast's cost.
+function Rec.HearthTask(hearth)
+    local l = hearth.loc
+    return {id = "hearth", kind = "hearth", name = hearth.name,
+        candidates = {{x = l.x, y = l.y, inst = l.inst, areaId = l.areaId, hearth = true}}}
+end
+
+---What a plan costs to follow, in yards: its travel, plus the quest log overflowing along the way.
+function Rec.PlanCost(plan, limit)
+    if plan.error or not plan.route then return math.huge end
+    return Planner.RouteCost(plan.player, plan.route) + Rec.LogOverflow(plan, limit) * Rec.LOG_OVER_YARDS
+end
+
+---Plans once more with your hearthstone in, and keeps it (Rec.hearth stays set, for the plans that follow)
+---only when that's clearly better. Returns the plan to go on with.
+function Rec.ChooseHearth(plan, hearth, limit, replan)
+    Rec.hearth = nil
+    if not hearth or plan.error then return plan end
+    local order = Rec.lastOrder
+    Rec.hearth = hearth
+    local with = replan()
+    if not with.error and Rec.PlanCost(with, limit) <= Rec.PlanCost(plan, limit) - Rec.HEARTH_MIN_SAVING then
+        return with
+    end
+    Rec.hearth = nil
+    Rec.lastOrder = order
+    return plan
 end
 
 ---The most quests your log will hold at any point along the route: every pickup adds one, every

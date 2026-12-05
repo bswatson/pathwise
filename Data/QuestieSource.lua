@@ -138,6 +138,24 @@ function Source.WorldToMap(point)
     return uiMapId, x, y
 end
 
+local areaByUiMap = {}
+
+---The zone (area id) a world point is in, from the continent map; nil when the game can't say.
+function Source.AreaAt(point)
+    if not (C_Map and C_Map.GetMapInfoAtPosition and ZoneDB.GetAreaIdByUiMapId) then return nil end
+    local mapId, x, y = Source.WorldToMap(point)
+    if not mapId or x < 0 or x > 1 or y < 0 or y > 1 then return nil end
+    local info = C_Map.GetMapInfoAtPosition(mapId, x, y)
+    local uiMapId = info and info.mapID
+    if not uiMapId or uiMapId == mapId then return nil end
+    local area = areaByUiMap[uiMapId]
+    if area == nil then
+        area = ZoneDB:GetAreaIdByUiMapId(uiMapId) or false
+        areaByUiMap[uiMapId] = area
+    end
+    return area or nil
+end
+
 ---The most quests your log can hold, from the game (nil if it doesn't say).
 function Source.QuestLogMax()
     if C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept then

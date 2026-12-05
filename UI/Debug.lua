@@ -112,7 +112,9 @@ function Debug.Text(plan, compact)
     add("== Route (" .. #(plan.stops or {}) .. " stops; Shortest Path Forever times the first " .. tostring(s.maxStops) .. ")")
     for i, stop in ipairs(plan.stops or {}) do
         local flight = stop.flight and string.format(" by flight %s -> %s", tostring(stop.flight.from.name),
-            tostring(stop.flight.to.name)) or ""
+            tostring(stop.flight.to.name))
+            or stop.danger and string.format(" (straight way through %s, mobs around level %d)",
+                tostring(ns.Source.ZoneName(stop.danger.areaId)), stop.danger.level) or ""
         add(string.format("%d. %s, %s yd from the last stop%s%s", i, place(stop.loc), yd(stop.travel), flight,
             stop.eta and string.format(", %.0f s by Shortest Path Forever", stop.eta) or ""))
         for _, step in ipairs(stop.steps) do add("     " .. stepText(step)) end

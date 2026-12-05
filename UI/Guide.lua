@@ -118,6 +118,8 @@ local function taskLine(t)
         return T("blue", "Train new abilities") .. "  " .. T("mute", name)
     elseif t.kind == "flightpath" then
         return T("blue", "Learn the flight path") .. "  " .. T("mute", name)
+    elseif t.kind == "hearth" then
+        return T("blue", "Hearth to " .. name) .. "  " .. T("mute", "use your Hearthstone")
     end
     return T("text", name)
 end
@@ -310,6 +312,9 @@ function Guide.Update(plan)
             -- Get there by flight: the flight master comes first, so say so before the place.
             line(T("blue", "Fly") .. "  " .. T("text", tostring(stop.flight.from.name)) .. T("mute", "  to  ")
                 .. T("text", tostring(stop.flight.to.name)), nil, "body", 3)
+        elseif stop.danger then
+            line(T("warn", "Go around " .. ns.Source.ZoneName(stop.danger.areaId)) .. T("mute", "  mobs around level "
+                .. stop.danger.level), nil, "body", 3)
         end
         line(T("text", placeName(stop.loc)), nil, "heading", 6)
         local shown = 0

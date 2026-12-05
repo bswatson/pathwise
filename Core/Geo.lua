@@ -21,6 +21,7 @@ Geo.FLY_SPEED = 31          -- yards per second on a flight path, in a straight 
 Geo.FLIGHT_PATH_FACTOR = 1.3  -- flight routes bend around terrain and hop through nodes
 Geo.FLIGHT_OVERHEAD = 25    -- seconds: talking to the flight master, take-off and landing
 Geo.groundSpeed = 7         -- yards per second on the ground (running); raised when you are mounted
+Geo.HEARTH_SECONDS = 25     -- a hearthstone: the cast and the loading screen
 
 local function straight(a, b)
     local dx, dy = a.x - b.x, a.y - b.y
@@ -43,6 +44,11 @@ function Geo.SetFlightNetwork(nodes)
         list[#list + 1] = n
     end
     nearCache = setmetatable({}, {__mode = "k"})
+end
+
+---The flight masters you know on continent `inst` (the list Geo.SetFlightNetwork was given).
+function Geo.FlightNodes(inst)
+    return network[inst] or {}
 end
 
 function Geo.SetGroundSpeed(yardsPerSecond)
@@ -84,6 +90,8 @@ end
 ---@return table? fromNode flight master to fly from, when flying is quicker
 ---@return table? toNode flight master to land at
 function Geo.Leg(a, b)
+    -- Your hearthstone's destination (a point marked `hearth`): the same short cast from anywhere.
+    if b.hearth then return Geo.HEARTH_SECONDS * Geo.groundSpeed end
     if a.inst ~= b.inst then
         return Geo.CROSS_CONTINENT_COST
     end

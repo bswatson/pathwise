@@ -1020,6 +1020,23 @@ do
     ns.ClearErrors()
 end
 
+do
+    -- The hearthstone: where it goes is saved when you bind, and it's offered while it's ready.
+    GetBindLocation = function() return "Mirage Raceway" end
+    GetItemCount = function(id) return id == 6948 and 1 or 0 end
+    local onCooldown = false
+    GetItemCooldown = function() if onCooldown then return gameTime - 10, 3600, 1 end return 0, 0, 1 end
+    onEvent(eventFrame, "HEARTHSTONE_BOUND")
+    local h = ns.Hearth.Available()
+    check(h and h.name == "Mirage Raceway" and h.loc.x == 400 and h.loc.y == 600, "bound here: the hearthstone comes back here")
+    onCooldown = true
+    check(ns.Hearth.Available() == nil and ns.Hearth.CooldownLeft() > 3500, "not while it's on cooldown")
+    onCooldown = false
+    GetBindLocation = function() return "Somewhere Else" end
+    check(ns.Hearth.Available() == nil, "bound somewhere it hasn't seen (and no flight path by that name): not offered")
+    GetBindLocation, GetItemCount, GetItemCooldown = nil, nil, nil
+end
+
 -- Errors are now logged rather than raised, so make sure nothing above quietly failed.
 local logged = ns.ErrorText()
 check(logged:find("No Quest Log Router errors"), "no errors were logged during the whole run" ..
