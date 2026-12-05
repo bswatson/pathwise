@@ -551,12 +551,18 @@ local function markShuttle(tasks, questId, turnin)
     if #objs == 1 then turnin.follows = objs[1].id end
 end
 
+Rec.ESCORT_HANDIN_NEAR = 150 -- yards: an escort ending this close to its hand-in is handed in straight away
+
 ---Is this objective an escort (or anything else that starts when you take the quest)?
 function Rec.IsEscort(o)
     if not o or not o.need or o.need.kind ~= "event" then return false end
     local text = (o.text or ""):lower()
     return text:find("escort", 1, true) ~= nil or text:find("^protect") ~= nil or text:find("^lead ") ~= nil
-        or text:find("^guide ") ~= nil
+        or text:find("^guide ") ~= nil or text:find("^accompany ") ~= nil or text:find("safely", 1, true) ~= nil
+        -- "Help Jom-Jom reach Bolder'ok"
+        or text:find("^help .+ reach ") ~= nil
+        -- "Galen's Escape": an event named for someone's escape is walking them out
+        or text:find("escape", 1, true) ~= nil
 end
 
 local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, pickupOnly)
@@ -652,6 +658,14 @@ local function addProjected(tasks, ctx, questId, afterId, fromQuestName, depth, 
             candidates = finishers, after = deps, who = src.FinisherName(questId),
         }
         markShuttle(tasks, questId, tasks[#tasks])
+        -- An escort that ends where it's handed in: picked up, walked and handed in as one piece, so the
+        -- route weighs where it starts and where it ends together (Jom-jom's Escape ends at Bolder'ok).
+        local escort = #objTasks == 1 and #viaDeps == 0 and objTasks[1].escort and objTasks[1]
+        if escort then
+            local turnin = tasks[#tasks]
+            local _, d = Geo.Nearest(escort.candidates[1], finishers)
+            if d and d <= Rec.ESCORT_HANDIN_NEAR then turnin.follows = escort.id end
+        end
     end
     if depth > 1 and #finishers > 0 then
         for _, nextId in ipairs(src.FollowUps(questId, ctx.level)) do

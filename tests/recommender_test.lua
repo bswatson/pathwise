@@ -1652,6 +1652,8 @@ do
     check(Rec.IsEscort({text = "Escort Gizelton Caravan past Mannoroc Coven", need = {kind = "event"}}),
         "an escort objective is recognised")
     check(not Rec.IsEscort({text = "Explore the Ruins", need = {kind = "event"}}), "exploring isn't an escort")
+    check(Rec.IsEscort({text = "Help Jom-Jom reach Bolder'ok", need = {kind = "event"}}), "and so is helping someone reach a place")
+    check(Rec.IsEscort({text = "Galen's Escape", need = {kind = "event"}}), "and an event named for an escape")
 end
 
 print("Kodo Roundup: each kodo is a round trip to Smeed")
